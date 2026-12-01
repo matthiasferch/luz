@@ -144,6 +144,7 @@ export type { OverlayCategory } from './debug/colors'
 
 export {
   DEFAULT_RENDERING_SETTINGS,
+  SHADOW_RESOLUTIONS,
   DEFAULT_ENVIRONMENT_SETTINGS,
   createRenderingSettings,
   normalizeRenderingSettings,
@@ -165,6 +166,7 @@ export type {
   AntialiasingMode,
   LightingSettings,
   ShadowSettings,
+  ShadowQuality,
   PlanarReflectionSettings,
   AntialiasingSettings,
   AmbientOcclusionSettings,

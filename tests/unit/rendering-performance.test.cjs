@@ -35,8 +35,9 @@ it('reuses each light shadow map across views, refreshes every frame, and releas
 
   const spotBatch = { light: spotLight, entities: [entity] }
   const pointBatch = { light: pointLight, entities: [entity] }
+  const settings = createRenderingSettings().shadows
 
-  renderer.beginFrame([spotLight, pointLight], true)
+  renderer.beginFrame([spotLight, pointLight], settings)
 
   const spotTexture = renderer.render(spotBatch, pipeline)
   const pointTexture = renderer.render(pointBatch, pipeline)
@@ -47,13 +48,13 @@ it('reuses each light shadow map across views, refreshes every frame, and releas
   assert.equal(renderer.render(spotBatch, pipeline), spotTexture)
   assert.equal(renderer.render(pointBatch, pipeline), pointTexture)
   assert.equal(backend.events.length, 7)
-  renderer.beginFrame([spotLight, pointLight], true)
+  renderer.beginFrame([spotLight, pointLight], settings)
   renderer.render(spotBatch, pipeline)
   assert.equal(backend.events.length, 8)
-  renderer.beginFrame([pointLight], true)
+  renderer.beginFrame([pointLight], settings)
   assert.equal(backend.allocations.has(spotTexture), false)
   assert.equal(backend.allocations.has(pointTexture), true)
-  renderer.beginFrame([pointLight], false)
+  renderer.beginFrame([pointLight], { ...settings, isEnabled: false })
   assert.equal(backend.allocations.size, 0)
   renderer.destroy()
   renderer.destroy()
@@ -185,6 +186,26 @@ it('omits all depth-of-field passes for a zero radius and all shadow maps when s
     assert.ok(backend.events.every((event) => !event.pipeline.includes('depth-of-field')))
     assert.ok(backend.events.every((event) => event.target.width !== 2048))
     assert.ok([...backend.allocations].every((resource) => resource.width !== 2048))
+    renderer.setRenderingSetting('shadows', 'isEnabled', true)
+
+    for (const [quality, resolution] of [
+      ['high', 2048],
+      ['low', 512],
+      ['medium', 1024],
+      ['high', 2048]
+    ]) {
+      backend.events.length = 0
+
+      renderer.setRenderingSetting('shadows', 'quality', quality)
+      renderer.render(scene, { camera, target: { width: 64, height: 48 }, time: 0 })
+      assert.ok(backend.events.some(({ target }) => target.width === resolution && target.height === resolution))
+      assert.deepEqual(
+        [...backend.allocations]
+          .filter((resource) => resource.format === 'depth' && [512, 1024, 2048].includes(resource.width))
+          .map((resource) => resource.width),
+        [resolution]
+      )
+    }
   } finally {
     renderer.destroy()
   }
@@ -285,12 +306,13 @@ it('releases failed shadow allocations and retries failed rendering without reus
   const pipeline = new RenderPipeline({ vertexShader: '', fragmentShader: 'shadow' })
   const attach = backend.buffers.attach
   const createBuffer = backend.buffers.create
+  const settings = createRenderingSettings().shadows
 
   backend.buffers.create = () => {
     throw new Error('allocation failed')
   }
 
-  renderer.beginFrame([light], true)
+  renderer.beginFrame([light], settings)
   assert.throws(() => renderer.render(batch, pipeline), /allocation failed/)
   assert.equal(backend.allocations.size, 0)
 
@@ -299,7 +321,7 @@ it('releases failed shadow allocations and retries failed rendering without reus
     throw new Error('attachment failed')
   }
 
-  renderer.beginFrame([light], true)
+  renderer.beginFrame([light], settings)
   assert.throws(() => renderer.render(batch, pipeline), /attachment failed/)
   assert.equal(backend.allocations.size, 0)
 

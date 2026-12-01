@@ -648,7 +648,7 @@ export class SceneRenderer {
         ? (batch: LightBatch) => this.shadows.render(batch, shadowPipeline)
         : undefined
 
-    this.shadows.beginFrame(allLights, areShadowsEnabled)
+    this.shadows.beginFrame(allLights, this.renderingSettings.shadows)
 
     const volumeProfile = VOLUMETRIC_QUALITY[this.renderingSettings.volumetricLighting.quality]
     const areVolumesEnabled =

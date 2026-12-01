@@ -5,6 +5,10 @@ import type { VolumetricQuality } from './volumetric-quality'
 export type AmbientOcclusionQuality = 'low' | 'medium' | 'high'
 export type AntialiasingMode = 'off' | 'fxaa' | 'taa'
 
+export const SHADOW_RESOLUTIONS = { low: 512, medium: 1024, high: 2048 } as const
+
+export type ShadowQuality = keyof typeof SHADOW_RESOLUTIONS
+
 export const isAmbientOcclusionQuality = (value: unknown): value is AmbientOcclusionQuality =>
   value === 'low' || value === 'medium' || value === 'high'
 
@@ -17,6 +21,7 @@ export interface LightingSettings {
 }
 export interface ShadowSettings {
   isEnabled: boolean
+  quality: ShadowQuality
   softness: number
   grain: number
 }
@@ -139,6 +144,7 @@ export const DEFAULT_RENDERING_SETTINGS: Readonly<RenderingSettings> = {
   },
   shadows: {
     isEnabled: true,
+    quality: 'high',
     softness: 0.15,
     grain: 0.7
   },
@@ -285,6 +291,9 @@ export function normalizeRenderingSetting<
     }
   } else if (
     (path === 'antialiasing.method' && isAntialiasingMode(value)) ||
+    (path === 'shadows.quality' &&
+      typeof value === 'string' &&
+      Object.prototype.hasOwnProperty.call(SHADOW_RESOLUTIONS, value)) ||
     (path === 'ambientOcclusion.quality' && isAmbientOcclusionQuality(value)) ||
     (path === 'volumetricLighting.quality' && isVolumetricQuality(value))
   ) {

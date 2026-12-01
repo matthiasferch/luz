@@ -8,6 +8,7 @@ import type { RenderPipeline } from '../renderer/render-pipeline'
 import type { RenderTarget } from '../renderer/render-target'
 import { ResourceScope } from '../resources/resource-scope'
 import type { Texture } from '../types/texture'
+import { SHADOW_RESOLUTIONS, type ShadowSettings } from './settings'
 
 interface ShadowMap {
   texture: Texture
@@ -20,18 +21,22 @@ export class ShadowRenderer {
   private readonly maps = new Map<Light, ShadowMap>()
   private readonly renderedLights = new Set<Light>()
 
+  private resolution: number = SHADOW_RESOLUTIONS.high
+
   constructor(backend: RenderBackend, models: ModelCompiler) {
     this.scope = new ResourceScope(backend)
     this.renderer = new FrameRenderer(backend, (model) => models.requireCompiledModel(model))
   }
 
-  beginFrame(lights: readonly Light[], isEnabled: boolean): void {
-    const activeLights = new Set(isEnabled ? lights : [])
+  beginFrame(lights: readonly Light[], settings: ShadowSettings): void {
+    const activeLights = new Set(settings.isEnabled ? lights : [])
+
+    this.resolution = SHADOW_RESOLUTIONS[settings.quality]
 
     this.renderedLights.clear()
 
     for (const [light, map] of this.maps) {
-      if (!activeLights.has(light)) {
+      if (!activeLights.has(light) || map.texture.width !== this.resolution) {
         this.scope.backend.buffers.destroy(map.target.frameBuffer!)
         this.scope.backend.textures.destroy(map.texture)
         this.maps.delete(light)
@@ -44,7 +49,12 @@ export class ShadowRenderer {
 
     if (!map) {
       const { textures, buffers } = this.scope.backend
-      const texture = textures.create({ width: 2048, height: 2048, format: 'depth', precision: 32 })
+      const texture = textures.create({
+        width: this.resolution,
+        height: this.resolution,
+        format: 'depth',
+        precision: 32
+      })
 
       let frameBuffer: FrameBuffer | undefined
 
