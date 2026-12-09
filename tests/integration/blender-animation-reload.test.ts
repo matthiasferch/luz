@@ -2,6 +2,9 @@ import { expect } from 'chai'
 import { readFile } from 'fs/promises'
 import { pathToFileURL } from 'url'
 import { Scene } from '@luz/scene'
+import type { Camera } from '@luz/core'
+import { Vector3 } from '@luz/math'
+import type { Body } from '@luz/physics'
 import { EntityLoader, ModelLoader } from '@luz/graphics'
 
 const manifestPath = process.env.LUZ_BLENDER_ANIMATION_FIXTURE
@@ -76,6 +79,20 @@ if (manifestPath) {
           }
         }
       }
+
+      const lens = scene.entities['Tracking camera'].components['Tracking lens'] as Camera
+      const fallingBody = scene.entities.Dynamic.components.Body as Body
+      const aimPoint = scene.entities.Dynamic.children['Aim/~']
+
+      fallingBody.applyImpulse(new Vector3([7, 3, 0]))
+      scene.update(scene.fixedTimeStep)
+
+      const viewPosition = lens.viewMatrix.transformVector3(aimPoint.worldTranslation)
+
+      expect(scene.entities.Dynamic.translation.x).to.be.greaterThan(30)
+      expect(viewPosition.x).to.be.closeTo(0, 1e-5)
+      expect(viewPosition.y).to.be.closeTo(0, 1e-5)
+      expect(viewPosition.z).to.be.lessThan(0)
     })
   })
 }

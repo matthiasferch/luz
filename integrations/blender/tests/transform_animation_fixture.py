@@ -67,6 +67,13 @@ def main(output):
     falling.location = (30, 0, 8)
     falling.select_set(False)
     scene.rigidbody_world.enabled = True
+    tracking_camera = bpy.data.objects.new('Tracking camera', bpy.data.cameras.new('Tracking lens'))
+    scene.collection.objects.link(tracking_camera)
+    tracking_camera.location = (20, -5, 4)
+    aim_point = empty('Aim/~', scene.collection)
+    aim_point.parent = falling
+    tracking = tracking_camera.constraints.new('TRACK_TO')
+    tracking.target, tracking.track_axis, tracking.up_axis = aim_point, 'TRACK_NEGATIVE_Z', 'UP_Y'
 
     passive = mesh('Static', scene.collection)
     bpy.context.view_layer.objects.active = passive
@@ -118,6 +125,7 @@ def main(output):
     assert 'scale' not in platform_animation['tracks']
     assert 'Timeline' not in data['entities']['Dynamic']['components']
     assert data['entities']['Dynamic']['components']['Body']['motionType'] == 'dynamic'
+    assert data['entities']['Tracking camera']['components']['Tracking lens']['trackTargetPath'] == '1/Dynamic/Aim~1~0'
     for name in ['Static', 'CustomStatic']:
         assert data['entities'][name]['components']['Body']['motionType'] == 'static'
         assert data['entities'][name]['components']['Body']['mass'] == 0
@@ -197,7 +205,15 @@ def main(output):
     snapshot_path = os.path.join(output, 'snapshot', 'snapshot.scene.json')
     exporter.export_luz_scene(bpy.context, snapshot_path)
     with open(snapshot_path, encoding='utf-8') as file:
-        assert 'Timeline' not in json.load(file)['entities']['Assembly']['components']
+        snapshot = json.load(file)['entities']
+        assert 'Timeline' not in snapshot['Assembly']['components']
+        assert snapshot['Tracking camera']['components']['Tracking lens']['trackTargetPath'] == '1/Dynamic/Aim~1~0'
+    tracking.influence = 0.5
+    assert exporter.camera_tracking_constraint(tracking_camera) is None
+    tracking.influence = 1
+    tracking.keyframe_insert(data_path='influence', frame=1)
+    assert exporter.camera_tracking_constraint(tracking_camera) is None
+    tracking_camera.animation_data_clear()
     assert scene.frame_current == 4 and scene.frame_subframe == 0.25
 
     bad_path = os.path.join(output, 'failures', 'bad.scene.json')

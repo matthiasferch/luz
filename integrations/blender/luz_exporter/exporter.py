@@ -1741,14 +1741,54 @@ def triangulate_mesh(mesh):
     triangulated_mesh.free()
 
 
-def validate_object_action_dependencies(obj, action, key):
+def camera_tracking_constraint(obj):
+    constraints = [constraint for constraint in obj.constraints if not constraint.mute]
+    if not constraints:
+        return None
+    constraint = constraints[-1]
+    if (
+        constraint.type != 'TRACK_TO'
+        or not constraint.target
+        or constraint.target == obj
+        or constraint.subtarget
+        or constraint.track_axis != 'TRACK_NEGATIVE_Z'
+        or constraint.up_axis != 'UP_Y'
+        or constraint.use_target_z
+        or constraint.owner_space != 'WORLD'
+        or constraint.target_space != 'WORLD'
+        or constraint.influence != 1
+    ):
+        return None
+    animation = obj.animation_data
+    if animation:
+        actions = [(animation.action, animation.action_slot)]
+        for track in animation.nla_tracks:
+            for strip in track.strips:
+                if strip.type == 'META':
+                    return None
+                if strip.type == 'CLIP':
+                    actions.append((strip.action, strip.action_slot))
+        curves = list(animation.drivers)
+        for action, slot in actions:
+            if action and slot:
+                for layer in action.layers:
+                    for strip in layer.strips:
+                        bag = strip.channelbag(slot)
+                        if bag:
+                            curves.extend(bag.fcurves)
+        if any(curve.data_path.startswith('constraints[') for curve in curves):
+            return None
+    return constraint
+
+
+def validate_object_action_dependencies(obj, action, key, tracking_constraint=None):
     dependencies = []
     parent = obj.parent
     while parent:
         dependencies.append(parent)
         parent = parent.parent
     for constraint in obj.constraints:
-        if constraint.mute:
+        if constraint.mute or constraint == tracking_constraint:
             continue
         for prop in constraint.bl_rna.properties:
             if prop.type == 'POINTER':
@@ -3250,6 +3290,7 @@ class EntityHierarchyExporter:
         self.in_place = in_place
         self.animation_nodes = []
         self.animation_references = {}
+        self.tracking_constraints = {}
         self.pending_documents = []
         self.pending_models = []
         self.skeletons = []
@@ -3315,7 +3356,12 @@ class EntityHierarchyExporter:
                     parent = parent.parent
         roots = [obj for obj in included if obj.parent not in included]
 
-        def build(obj, key, parent_world=None):
+        paths = {}
+        tracking_cameras = []
+
+        def build(obj, path, parent_world=None):
+            paths[obj] = path
+            key = '/'.join(path)
             world = self.world(obj)
             if parent_world is not None:
                 try:
@@ -3328,7 +3374,7 @@ class EntityHierarchyExporter:
             if obj.parent_type == 'BONE':
                 raise RuntimeError(f"'{key}' uses bone parenting, which entity export does not support")
             children = {
-                name: build(child, key + '/' + name, world)
+                name: build(child, (*path, name), world)
                 for name, child in self.keys([child for child in included if child.parent == obj]).items()
             }
             components = {}
@@ -3376,6 +3422,12 @@ class EntityHierarchyExporter:
             elif visible and obj.type == 'LIGHT':
                 components[obj.data.name] = light_component_from_object(obj)
             result = dict(transform, components=components)
+            if visible and obj.type == 'CAMERA':
+                constraint = camera_tracking_constraint(obj)
+                if constraint:
+                    tracking_cameras.append((obj, result, constraint))
+                elif any(item.type == 'TRACK_TO' and not item.mute for item in obj.constraints):
+                    print(f"[luz Export] Camera '{obj.name}' uses evaluated rotation for this Track To configuration")
             if children:
                 result['children'] = children
             if self.bake_animation:
@@ -3391,7 +3443,24 @@ class EntityHierarchyExporter:
                 )
             return result
 
-        return {name: build(obj, name) for name, obj in self.keys(roots).items()}
+        entities = {name: build(obj, (name,)) for name, obj in self.keys(roots).items()}
+        for obj, node, constraint in tracking_cameras:
+            target_path = paths.get(constraint.target)
+            if target_path is None:
+                print(
+                    f"[luz Export] Camera '{obj.name}' uses evaluated rotation because its Track To target "
+                    f"'{constraint.target.name}' is outside the exported hierarchy"
+                )
+                continue
+            camera_path = paths[obj]
+            shared = 0
+            while shared < min(len(camera_path), len(target_path)) and camera_path[shared] == target_path[shared]:
+                shared += 1
+            tokens = [str(len(camera_path) - shared)]
+            tokens.extend(name.replace('~', '~0').replace('/', '~1') for name in target_path[shared:])
+            node['components'][obj.data.name]['trackTargetPath'] = '/'.join(tokens)
+            self.tracking_constraints[id(node)] = constraint
+        return entities
 
     @staticmethod
     def add_generated_component(components, name, component):
@@ -3688,7 +3757,7 @@ class EntityHierarchyExporter:
                     raise RuntimeError(
                         f"'{key}', action '{action.name}': object actions require transform channels only; use Timeline for mixed bone/object or custom-property animation"
                     )
-                validate_object_action_dependencies(obj, action, key)
+                validate_object_action_dependencies(obj, action, key, self.tracking_constraints.get(id(node)))
                 frame_start = math.floor(action.frame_range[0])
                 frame_end = max(frame_start + 1, math.ceil(action.frame_range[1]))
                 track = []

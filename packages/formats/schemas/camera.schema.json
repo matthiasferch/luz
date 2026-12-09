@@ -9,6 +9,11 @@
       "type": "string",
       "const": "camera"
     },
+    "trackTargetPath": {
+      "description": "Relative entity path from the camera. Start with the number of ancestors to ascend, then append slash-separated entity names escaped as JSON Pointer tokens.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)(/([^~/]|~[01])+)*$"
+    },
     "aspect": {
       "type": "number",
       "minimum": 0.0,

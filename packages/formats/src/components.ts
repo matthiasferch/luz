@@ -17,6 +17,7 @@ export interface CameraDefinition {
   $schema?: string
   type: 'camera'
   aspect?: number
+  trackTargetPath?: string
 
   // Degrees, vertical field of view.
   fieldOfView: number

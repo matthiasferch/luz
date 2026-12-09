@@ -8,7 +8,7 @@ const Ajv = require('ajv')
 const { Scene } = require('@luz/scene')
 const { RenderPipeline } = require('@luz/graphics')
 const { Body, Biped, Sphere, Cuboid, Ellipsoid, Cylinder, Plane, Ray, Polygon } = require('@luz/physics')
-const { Entity } = require('@luz/core')
+const { Camera, Entity } = require('@luz/core')
 const { Vector3 } = require('@luz/math')
 const { materialNodeLayouts } = require('@luz/formats')
 
@@ -133,6 +133,28 @@ describe('JSON schemas', () => {
     }
 
     assert.equal(validate({ ...document, clearStencil: 1.5 }), false)
+  })
+  it('validates and round-trips camera target paths without storing runtime references', async () => {
+    const validate = ajv.getSchema('camera.schema.json')
+    const definition = { type: 'camera', fieldOfView: 50, clipPlanes: [0.1, 100], trackTargetPath: '2/Body~1A/Aim~0' }
+    const camera = await Camera.deserialize(definition)
+
+    camera.trackingTarget = new Entity()
+
+    const document = camera.serialize()
+
+    assert.ok(validate(document), ajv.errorsText(validate.errors))
+    assert.equal(document.trackTargetPath, definition.trackTargetPath)
+    assert.equal(Object.hasOwn(document, 'trackingTarget'), false)
+    assert.equal(Object.hasOwn(new Camera().serialize(), 'trackTargetPath'), false)
+
+    for (const trackTargetPath of [null, 1, '', '../Body', '2/Bad~2Name', '1//Body']) {
+      const invalidCamera = { ...definition, trackTargetPath }
+
+      assert.equal(validate(invalidCamera), false)
+
+      await assert.rejects(Camera.deserialize(invalidCamera), /trackTargetPath/)
+    }
   })
   it('requires explicit body motion types and positive dynamic mass', () => {
     for (const type of ['body', 'biped']) {

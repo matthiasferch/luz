@@ -48,6 +48,11 @@ def run(output):
     target.location = (2, 3, 4)
     child.constraints.new('COPY_LOCATION').target = target
     child.driver_add('rotation_euler', 2).driver.expression = 'frame / 40'
+    camera = bpy.data.objects.new('Camera', bpy.data.cameras.new('Lens'))
+    scene.collection.objects.link(camera)
+    constraint = camera.constraints.new('TRACK_TO')
+    constraint.target, constraint.track_axis, constraint.up_axis = platform, 'TRACK_NEGATIVE_Z', 'UP_Y'
+    create_action(camera, 'Dolly', 'location', [(1, (1, -8, 2)), (9, (1, -5, 2))])
 
     action, slot = horizontal
     second_slot = action.slots.new(id_type='OBJECT', name='Other')
@@ -86,6 +91,9 @@ def run(output):
     exporter.export_luz_entity(bpy.context, str(entity_path), bake_animation=True, animation_source='actions')
     check_state()
     document = json.loads(scene_path.read_text())
+    camera_components = document['entities']['Camera']['components']
+    assert camera_components['Lens']['trackTargetPath'] == '1/Platform'
+    assert 'translation' in camera_components['Dolly']['tracks']
     components = document['entities']['Platform']['components']
     assert {'Horizontal', 'Horizontal.001', 'Vertical', 'Hold', 'Turn'} <= components.keys()
     assert components['Vertical']['duration'] == 2

@@ -96,4 +96,18 @@ animation** names an exported clip. Use **Loop animations by default** on the ob
 or the active action's **Loop/Once** override to control repetition. Without an
 override, playback remains once; autoplay does not imply looping.
 
+### Track a moving object with a camera
+
+On the camera, add an object **Track To** constraint. Pick the rigid body as the
+target, set **Track Axis** to **−Z**, **Up** to **Y**, and **Influence** to **1**.
+Use world space for both objects and leave **Target Z** off. Export the camera
+and target together. The camera aims at the target's origin as it moves in luz,
+including during a grab or throw. This also works with **Export animation** off.
+For an offset aim point, target an Empty parented to the body.
+
+Live tracking uses the last enabled constraint on the camera. Bone targets,
+other axis or space settings, and animated constraint controls retain Blender's
+evaluated pose or Timeline animation. For reusable entities and collection
+instances, include the target inside the same exported hierarchy.
+
 The extension is licensed under [GPL-3.0-or-later](luz_exporter/LICENSE).

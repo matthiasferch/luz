@@ -53,6 +53,8 @@ jobs:
       BLENDER_VERSION: 5.0.1
       BLENDER_SHA256: 8019580ee1b7262e505f4196a00237ccf743c88d205b38d34201510676e60b09
       CHROME_PATH: /usr/bin/google-chrome
+      LUZ_BLENDER_ANIMATION_FIXTURE: ${{ github.workspace }}/.tmp/transform-fixture/manifest.json
+      LUZ_BLENDER_OBJECT_ACTIONS_FIXTURE: ${{ github.workspace }}/.tmp/actions-fixture/manifest.json
       LUZ_BLENDER_SKELETAL_FIXTURE: ${{ github.workspace }}/.tmp/skeletal-fixture/skeletal-manifest.json
 
     steps:
@@ -85,10 +87,19 @@ jobs:
           "$BLENDER_PATH" --background --factory-startup --offline-mode --python-exit-code 1 \
             --python integrations/blender/tests/export_pipeline_fixture.py
 
+      - name: Export tracked cameras with Timeline and Action clips
+        run: |
+          "$BLENDER_PATH" --background --factory-startup --offline-mode --python-exit-code 1 \
+            --python integrations/blender/tests/transform_animation_fixture.py -- --output .tmp/transform-fixture
+          "$BLENDER_PATH" --background --factory-startup --offline-mode --python-exit-code 1 \
+            --python integrations/blender/tests/object_actions_fixture.py -- --output .tmp/actions-fixture
+
       - run: npm run test:fixture:skeletal
       - name: Compare exported poses against Blender
         working-directory: tests
-        run: npx mocha -r ../tooling/register-assets.cjs -r ts-node/register integration/blender-skeletal-reload.test.ts
+        run: |
+          npx mocha -r ../tooling/register-assets.cjs -r ts-node/register \
+            integration/blender-skeletal-reload.test.ts integration/blender-animation-reload.test.ts integration/object-mixer.test.ts
       - run: npm run build:engine
       - run: npm run test:gpu
       - run: npm run test:distribution:gpu

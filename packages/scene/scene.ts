@@ -42,6 +42,52 @@ export class Scene extends Serializable {
     }
   }
 
+  private resolveCameraTarget(owner: Entity, path: string): Entity | undefined {
+    const [count, ...names] = path.split('/')
+    const ancestorCount = Number(count)
+
+    let entity: Entity | undefined = owner
+
+    for (let index = 0; index < ancestorCount; index++) {
+      if (!entity) {
+        return undefined
+      }
+
+      entity = entity.parent
+    }
+
+    for (const token of names) {
+      const name = token.replace(/~1/g, '/').replace(/~0/g, '~')
+      const children: Record<string, Entity> = entity ? entity.children : this.entities
+
+      if (!Object.prototype.hasOwnProperty.call(children, name)) {
+        return undefined
+      }
+
+      entity = children[name]
+    }
+
+    return entity
+  }
+
+  private updateComponents(entities: Entity[], deltaTime?: number): void {
+    for (const entity of entities) {
+      for (const component of Object.values(entity.components)) {
+        if (isCamera(component) && component.trackTargetPath !== undefined) {
+          component.trackingTarget = this.resolveCameraTarget(entity, component.trackTargetPath)
+
+          if (deltaTime === undefined) {
+            component.update(entity, 0)
+          }
+        }
+      }
+
+      if (deltaTime !== undefined) {
+        entity.update(deltaTime)
+      }
+    }
+  }
+
   selectCamera(): { entity: Entity; camera: Camera } {
     const findCameras = (entity: Entity) => Object.values(entity.components).filter(isCamera)
     const root = this.entities.Camera
@@ -179,6 +225,7 @@ export class Scene extends Serializable {
     }
 
     scene.updateTransforms()
+    scene.updateComponents(scene.collectEntities())
     scene.captureSimulationState()
 
     return scene
@@ -250,6 +297,7 @@ export class Scene extends Serializable {
       })
     })
     this.updateTransforms()
+    this.updateComponents(this.collectEntities())
   }
 
   previewAnimations(entities: Entity[]): void {
@@ -264,10 +312,7 @@ export class Scene extends Serializable {
 
     this.previousPhysicsPoses.clear()
     this.updateTransforms()
-
-    for (const entity of this.collectEntities()) {
-      entity.update(0)
-    }
+    this.updateComponents(this.collectEntities(), 0)
   }
 
   update(deltaTime: number, isPhysicsEnabled: boolean = true) {
@@ -408,9 +453,7 @@ export class Scene extends Serializable {
     }
 
     this.updateTransforms()
-    sceneEntities.forEach((entity) => {
-      entity.update(deltaTime)
-    })
+    this.updateComponents(sceneEntities, deltaTime)
   }
 
   private applyGravity(bodies: Body[]) {
