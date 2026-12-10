@@ -78,15 +78,16 @@ export class TargetManager {
       textures.destroy(this.transmissionBackgroundTexture)
     }
 
+    // Half-float HDR supports blending without EXT_float_blend and linear filtering without OES_texture_float_linear.
     this.sceneTexture = textures.create({
       width: this.context.viewport.width,
       height: this.context.viewport.height,
-      precision: 32
+      precision: 16
     })
     this.transmissionBackgroundTexture = textures.create({
       width: this.context.viewport.width,
       height: this.context.viewport.height,
-      precision: 32,
+      precision: 16,
       filtering: 'bilinear'
     })
     this.depthTexture = textures.create({

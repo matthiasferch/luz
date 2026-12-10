@@ -57,13 +57,13 @@ export class ReflectionRenderer {
     const texture = textures.create({
       width,
       height,
-      precision: 32,
+      precision: 16,
       filtering: 'linear'
     })
     const blurredTexture = textures.create({
       width,
       height,
-      precision: 32,
+      precision: 16,
       filtering: 'linear'
     })
 
@@ -77,7 +77,7 @@ export class ReflectionRenderer {
       height,
       this.context.renderingSettings.volumetricLighting.quality
     )
-    const volumetricTexture = textures.create({ ...volumeSize, precision: 32, filtering: 'bilinear' })
+    const volumetricTexture = textures.create({ ...volumeSize, precision: 16, filtering: 'bilinear' })
     const depthSnapshot = createVolumetricDepthTarget(this.context.backend, volumeSize)
 
     buffers.attach(frameBuffer, texture, 0x8ce0)
@@ -138,7 +138,7 @@ export class ReflectionRenderer {
     const texture = textures.create({
       width: this.context.viewport.width,
       height: this.context.viewport.height,
-      precision: 32
+      precision: 16
     })
     const depthTexture = textures.create({
       width: this.context.viewport.width,

@@ -86,7 +86,7 @@ export class VolumetricLighting {
 
     this.volumetricLighting.depthTexture = depthSnapshot.texture
     this.volumetricLighting.depthTarget = depthSnapshot.target
-    this.volumetricLighting.texture = textures.create({ ...size, precision: 32, filtering: 'bilinear' })
+    this.volumetricLighting.texture = textures.create({ ...size, precision: 16, filtering: 'bilinear' })
 
     const frameBuffer = buffers.create('frameBuffer')
 

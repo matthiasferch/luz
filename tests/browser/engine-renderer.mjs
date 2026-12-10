@@ -7,6 +7,7 @@ import {
   Entity,
   Model,
   Camera,
+  Light,
   createDebugSettings,
   Quaternion,
   Vector3,
@@ -89,6 +90,22 @@ try {
 
   const canvas = document.querySelector('#canvas')
   const gl = canvas.getContext('webgl2', { antialias: false })
+  const drawElements = gl.drawElements.bind(gl)
+
+  gl.drawElements = (...parameters) => {
+    if (gl.isEnabled(gl.BLEND) && gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)) {
+      const componentSize = gl.getFramebufferAttachmentParameter(
+        gl.DRAW_FRAMEBUFFER,
+        gl.COLOR_ATTACHMENT0,
+        gl.FRAMEBUFFER_ATTACHMENT_RED_SIZE
+      )
+
+      assertCondition(componentSize <= 16, 'Blended scene targets do not require EXT_float_blend')
+    }
+
+    drawElements(...parameters)
+  }
+
   const backend = new WebGL2RenderBackend(gl)
   const resources = new ModelManager(backend, {
     resolveSurface: async () => {
@@ -99,22 +116,29 @@ try {
   const entity = new Entity()
   const view = new Entity()
   const camera = new Camera()
+  const lightEntity = new Entity()
+  const light = new Light()
   const model = await Model.deserialize({
     type: 'model',
     meshes: {
       triangle: {
         topology: 'triangles',
-        vertices: [-1, -1, -3, 0, 0, 0, 0, 1, 1, -1, -3, 1, 0, 0, 0, 1, 0, 1, -3, 0.5, 1, 0, 0, 1]
+        vertices: [-1, -1, -3, 0, 0, 1, 0, 0, 1, -1, -3, 0, 0, 1, 1, 0, 0, 1, -3, 0, 0, 1, 0.5, 1]
       }
     }
   })
 
   view.rotation.copyFrom(Quaternion.setFromAxisAngle(Vector3.createRight(), Math.PI / 2))
+  lightEntity.rotation.copyFrom(view.rotation)
 
+  light.lightType = 'directional'
+  light.intensity = 3
+  lightEntity.components.light = light
   entity.components.model = model
   view.components.camera = camera
   scene.entities.surface = entity
   scene.entities.view = view
+  scene.entities.light = lightEntity
   camera.aspect = 1
 
   scene.update(0)
@@ -150,6 +174,31 @@ try {
   const target = { width: 64, height: 64 }
   const projection = Array.from(camera.projectionMatrix)
   const settings = createDebugSettings()
+  const unlitPixels = new Uint8Array(64 * 64 * 4)
+  const litPixels = new Uint8Array(unlitPixels.length)
+
+  renderer.setAntialiasingMode('fxaa')
+  renderer.setEnvironmentSetting('ambientBrightness', 0)
+  renderer.setRenderingSetting('shadows', 'isEnabled', false)
+
+  light.intensity = 0
+
+  scene.update(0)
+  renderer.render(scene, { camera, target, time: 0 })
+  gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, unlitPixels)
+
+  light.intensity = 3
+
+  scene.update(0)
+  renderer.render(scene, { camera, target, time: 0 })
+  gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, litPixels)
+  assertCondition(gl.getError() === gl.NO_ERROR, 'Direct lighting has no GPU errors')
+  assertCondition(
+    litPixels.some((value, index) => index % 4 !== 3 && value > unlitPixels[index] + 20),
+    'Additive direct lighting brightens the scene'
+  )
+  renderer.setRenderingSetting('shadows', 'isEnabled', true)
+  renderer.setAntialiasingMode('taa')
 
   settings.areModelBoundingBoxesVisible = true
   settings.areCameraFrustumsVisible = true
