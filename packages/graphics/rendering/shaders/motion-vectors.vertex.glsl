@@ -1,3 +1,6 @@
+// Shared-depth passes must agree despite driver-specific arithmetic optimization.
+#pragma STDGL invariant(all)
+
 out vec2 v_coordinates;
 out vec3 v_normal;
 out vec3 v_tangent;

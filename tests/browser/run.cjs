@@ -17,6 +17,7 @@ async function main() {
       'debug-overlay',
       'directional-light',
       'point-light',
+      'depth-invariance',
       'engine-renderer',
       'distribution'
     ].includes(suite)

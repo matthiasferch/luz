@@ -2,6 +2,7 @@ const { spawnSync } = require('node:child_process')
 const path = require('node:path')
 
 for (const suite of [
+  'depth-invariance',
   'engine-renderer',
   'debug-overlay',
   'temporal-antialiasing',
