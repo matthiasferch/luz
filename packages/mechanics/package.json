@@ -1,0 +1,12 @@
+{
+  "name": "@luz/mechanics",
+  "license": "MIT",
+  "author": "Matthias Ferch",
+  "dependencies": {
+    "@luz/core": "*",
+    "@luz/formats": "*",
+    "@luz/math": "*",
+    "@luz/physics": "*",
+    "@luz/serialization": "*"
+  }
+}

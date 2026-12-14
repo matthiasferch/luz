@@ -132,7 +132,7 @@ export type { FrameResult, CullingStatistics } from './rendering/frame-result'
 
 export { DebugRenderer } from './debug/debug-renderer'
 
-export type { OverlayFrame } from './debug/debug-renderer'
+export type { OverlayFrame, OverlayLines } from './debug/debug-renderer'
 
 export { DEFAULT_DEBUG_SETTINGS, createDebugSettings, isOverlayDepthMode } from './debug/settings'
 

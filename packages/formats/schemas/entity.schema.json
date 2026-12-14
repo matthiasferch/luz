@@ -12,6 +12,9 @@
       "additionalProperties": {
         "oneOf": [
           {
+            "$ref": "mechanism.schema.json"
+          },
+          {
             "$ref": "body.schema.json"
           },
           {

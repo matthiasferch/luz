@@ -82,6 +82,11 @@ jobs:
           "$BLENDER_PATH" --background --factory-startup --offline-mode --python-exit-code 1 \
             --python integrations/blender/tests/mesh_normals_fixture.py
 
+      - name: Verify Blender mechanics authoring
+        run: |
+          "$BLENDER_PATH" --background --factory-startup --offline-mode --python-exit-code 1 \
+            --python integrations/blender/tests/mechanics_fixture.py
+
       - name: Verify Blender export publication
         run: |
           "$BLENDER_PATH" --background --factory-startup --offline-mode --python-exit-code 1 \

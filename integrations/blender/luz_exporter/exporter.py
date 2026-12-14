@@ -13,8 +13,17 @@ from pathlib import Path
 import bmesh
 import bpy
 import mathutils
-from bpy.props import BoolProperty, EnumProperty, FloatProperty, PointerProperty, StringProperty
-from bpy.types import Operator, Panel, PropertyGroup
+from bpy.props import (
+    BoolProperty,
+    CollectionProperty,
+    EnumProperty,
+    FloatProperty,
+    FloatVectorProperty,
+    IntProperty,
+    PointerProperty,
+    StringProperty,
+)
+from bpy.types import GizmoGroup, Operator, Panel, PropertyGroup
 
 FLOAT32_MAX = 3.4028234663852886e38
 HALF_FLOAT_MAX = 65504.0
@@ -3358,6 +3367,7 @@ class EntityHierarchyExporter:
 
         paths = {}
         tracking_cameras = []
+        mechanism_nodes = []
 
         def build(obj, path, parent_world=None):
             paths[obj] = path
@@ -3422,6 +3432,8 @@ class EntityHierarchyExporter:
             elif visible and obj.type == 'LIGHT':
                 components[obj.data.name] = light_component_from_object(obj)
             result = dict(transform, components=components)
+            if visible:
+                mechanism_nodes.append((obj, result))
             if visible and obj.type == 'CAMERA':
                 constraint = camera_tracking_constraint(obj)
                 if constraint:
@@ -3444,6 +3456,12 @@ class EntityHierarchyExporter:
             return result
 
         entities = {name: build(obj, (name,)) for name, obj in self.keys(roots).items()}
+        for obj, node in mechanism_nodes:
+            mechanisms = build_mechanisms(obj, paths, node)
+            if mechanisms and (standalone or collection_source):
+                raise RuntimeError('Mechanics require a whole-scene export; collection instances are not supported')
+            for name, mechanism in mechanisms.items():
+                node['components'][name] = mechanism
         for obj, node, constraint in tracking_cameras:
             target_path = paths.get(constraint.target)
             if target_path is None:
@@ -3460,6 +3478,8 @@ class EntityHierarchyExporter:
             tokens.extend(name.replace('~', '~0').replace('/', '~1') for name in target_path[shared:])
             node['components'][obj.data.name]['trackTargetPath'] = '/'.join(tokens)
             self.tracking_constraints[id(node)] = constraint
+        if not standalone and not collection_source:
+            self.signals = build_scene_signals(self.context.scene, paths)
         return entities
 
     @staticmethod
@@ -3869,6 +3889,8 @@ def _export_luz_scene(
         if context.scene.use_gravity
         else [0, 0, 0],
     }
+    if getattr(writer, 'signals', None):
+        scene_data['signals'] = writer.signals
     if writer.colliders:
         scene_data['colliders'] = writer.colliders
     write_export_status(writer.filepath, 'Exporting environment from Blender')
@@ -4120,6 +4142,571 @@ class LuzExportSettings(PropertyGroup):
         get=get_property('luz_export_animation_scale_tolerance', 1e-5),
         set=set_property('luz_export_animation_scale_tolerance'),
     )
+
+
+def resolve_mechanism_path(target, paths):
+    if target not in paths:
+        raise RuntimeError('Signal and behavior references must point to an exported object')
+    return '/'.join(name.replace('~', '~0').replace('/', '~1') for name in paths[target])
+
+
+def build_signal_reference(reference, paths):
+    path = resolve_mechanism_path(reference.source, paths)
+    matches = [item for item in reference.source.luz_mechanisms if item.name == reference.component]
+    if len(matches) != 1 or matches[0].type not in ('sensor', 'condition'):
+        raise RuntimeError(f"Signal '{path}/{reference.component}' must identify one sensor or condition component")
+    return dict(entityPath=path, component=reference.component, output=reference.output)
+
+
+def build_scene_signals(scene, paths):
+    result = {}
+    for reference in getattr(scene, 'luz_signals', ()):
+        if not reference.name.strip() or reference.name in result:
+            raise RuntimeError('Exported signal names must be nonempty and unique')
+        result[reference.name] = build_signal_reference(reference, paths)
+    return result
+
+
+def build_mechanisms(obj, paths, node):
+    settings_list = getattr(obj, 'luz_mechanisms', ())
+    if not settings_list:
+        return {}
+    if obj.parent or any(abs(value) > 1e-6 for value in node['rotation'][:3]):
+        raise RuntimeError(f"Mechanism '{obj.name}' must be an unparented object with applied rotation")
+    result = {}
+    types = set()
+    for settings in settings_list:
+        name = settings.name
+        behavior_type = settings.type
+        behavior_subtype = settings.subtype
+        if not name.strip() or name in result or name in node['components']:
+            raise RuntimeError(f"Mechanism '{obj.name}': component names must be nonempty and unique")
+        type_key = (behavior_type, behavior_subtype)
+        if behavior_subtype not in {item[0] for item in MECHANISM_SUBTYPES.get(behavior_type, [])}:
+            raise RuntimeError(f"Mechanism '{obj.name}/{name}': choose a valid Type and Subtype")
+        if type_key in types and behavior_type not in ('sensor', 'condition'):
+            raise RuntimeError(f"Duplicate {behavior_type}/{behavior_subtype} on '{obj.name}'")
+        types.add(type_key)
+        behavior = dict(type=behavior_type, subtype=behavior_subtype)
+        if behavior_type == 'support':
+            if obj.type != 'MESH':
+                raise RuntimeError(f"Support surface '{obj.name}' must be a mesh")
+            corners = [mathutils.Vector(corner) for corner in obj.bound_box]
+            if any(abs(min(c[axis] for c in corners) + max(c[axis] for c in corners)) > 1e-5 for axis in (0, 1)):
+                raise RuntimeError(f"Support surface '{obj.name}' must have a centered origin in X and Y")
+            behavior.update(
+                halfSize=[obj.dimensions.x / 2, obj.dimensions.y / 2], height=max(c.z for c in corners) * obj.scale.z
+            )
+        if (behavior_type, behavior_subtype) in (('interaction', 'drag'), ('actuator', 'transform')):
+            body = next(
+                (c for c in node['components'].values() if isinstance(c, dict) and c.get('type') == 'body'), None
+            )
+            if not body or body['motionType'] != 'kinematic' or body['volume']['type'] != 'cuboid':
+                raise RuntimeError(
+                    f"Mechanism '{obj.name}' needs an Active rigid body, Animated enabled, Box collision"
+                )
+        if behavior_type == 'interaction':
+            if not settings.surface or not any(item.type == 'support' for item in settings.surface.luz_mechanisms):
+                raise RuntimeError(f"Drag interaction '{obj.name}' needs a supporting surface")
+            behavior.update(
+                mode='surface',
+                surfacePath=resolve_mechanism_path(settings.surface, paths),
+                liftOffset=settings.lift_offset,
+                liftDuration=settings.lift_duration,
+                settleDuration=settings.settle_duration,
+                touchRadius=settings.touch_radius,
+                movementAxes=settings.movement_axes,
+                snapStep=settings.snap_step,
+            )
+        elif behavior_type == 'sensor':
+            accepted = list(settings.accepted.all_objects) if settings.accepted else []
+            if not accepted:
+                raise RuntimeError(f"Sensor '{obj.name}': choose a nonempty accepted objects collection")
+            for target in accepted:
+                resolve_mechanism_path(target, paths)
+                if not target.rigid_body or target.rigid_body.type != 'ACTIVE':
+                    raise RuntimeError(f"Sensor '{obj.name}' requires an Active rigid body on '{target.name}'")
+                if settings.is_support_required and not any(
+                    item.type == 'interaction' for item in target.luz_mechanisms
+                ):
+                    raise RuntimeError(f"Sensor '{obj.name}' requires a drag interaction for support checking")
+            extents = settings.sensor_extents
+            scaled_offset = [settings.sensor_offset[i] * obj.scale[i] for i in range(3)]
+            behavior.update(
+                shape=dict(
+                    type='box',
+                    extents=[
+                        extents[0] * abs(obj.scale.x),
+                        extents[2] * abs(obj.scale.z),
+                        extents[1] * abs(obj.scale.y),
+                    ],
+                ),
+                offset=list(transform_vector(transformation_matrix, scaled_offset)),
+                acceptedPaths=sorted(resolve_mechanism_path(target, paths) for target in accepted),
+                test=settings.spatial_test,
+                minimumCount=settings.minimum_count,
+                isReleaseRequired=settings.is_release_required,
+                isSupportRequired=settings.is_support_required,
+                activationDelay=settings.activation_delay,
+                releaseDelay=settings.release_delay,
+            )
+        elif behavior_type == 'condition':
+            if not settings.inputs or (settings.operation == 'not' and len(settings.inputs) != 1):
+                raise RuntimeError('Signal condition needs inputs; NOT needs exactly one input')
+            behavior.update(
+                operation=settings.operation,
+                inputs=[build_signal_reference(item, paths) for item in settings.inputs],
+                isLatched=settings.is_latched,
+                activationDelay=settings.activation_delay,
+                releaseDelay=settings.release_delay,
+            )
+        elif behavior_type == 'actuator':
+            behavior['source'] = build_signal_reference(settings.source, paths)
+            if behavior_subtype == 'transform':
+                if any(item.type == 'interaction' for item in settings_list):
+                    raise RuntimeError('Dragging and driven motion cannot share an object')
+                behavior.update(
+                    offset=list(transform_vector(transformation_matrix, settings.offset)), speed=settings.speed
+                )
+            else:
+                if obj.type != 'LIGHT':
+                    raise RuntimeError(f"Light actuator '{obj.name}' must be a light")
+                behavior.update(
+                    activeIntensity=settings.active_intensity, inactiveIntensity=settings.inactive_intensity
+                )
+        result[name] = dict(type='mechanism', schemaVersion=4, settings=behavior)
+    return result
+
+
+MECHANISM_TYPES = [
+    ('support', 'Support', 'Define where objects can rest and move', 100),
+    ('interaction', 'Interaction', 'Define how a player manipulates an object', 200),
+    ('sensor', 'Sensor', 'Detect scene conditions and emit signals', 300),
+    ('condition', 'Condition', 'Combine and process signals', 400),
+    ('actuator', 'Actuator', 'Drive scene changes from a signal', 500),
+]
+MECHANISM_SUBTYPES = {
+    'support': [('surface', 'Surface', 'Horizontal rectangular support derived from mesh bounds', 0)],
+    'interaction': [('drag', 'Drag', 'Slide a kinematic box over connected support surfaces', 1)],
+    'sensor': [('presence', 'Presence', 'Detect accepted objects in a box and emit an active signal', 2)],
+    'condition': [('signal', 'Signal', 'Combine, delay, invert, or latch signals', 3)],
+    'actuator': [
+        ('transform', 'Transform', 'Translate between two positions from a signal', 4),
+        ('light', 'Light', 'Set light intensity from a signal', 5),
+    ],
+}
+
+
+def get_mechanism_subtypes(settings, _context):
+    return MECHANISM_SUBTYPES.get(settings.type, [])
+
+
+def update_mechanism_type(settings, context):
+    subtypes = get_mechanism_subtypes(settings, context)
+    if subtypes:
+        settings.subtype = subtypes[0][0]
+    redraw_mechanic_views(settings, context)
+
+
+class LuzSignalReference(PropertyGroup):
+    name: StringProperty(name='Signal name')
+    source: PointerProperty(name='Entity', type=bpy.types.Object)
+    component: StringProperty(name='Component')
+    output: EnumProperty(name='Output', items=[('active', 'Active', 'Boolean active output')])
+
+
+def redraw_mechanic_views(_settings, context):
+    if context and context.window_manager:
+        for window in context.window_manager.windows:
+            for area in window.screen.areas:
+                if area.type in {'VIEW_3D', 'PROPERTIES'}:
+                    area.tag_redraw()
+
+
+def get_sensor_matrix(settings):
+    matrix = mathutils.Matrix.Diagonal((*settings.sensor_extents, 1))
+    matrix.translation = settings.sensor_offset
+    return matrix
+
+
+def get_sensor_matrix_values(settings):
+    return tuple(value for column in get_sensor_matrix(settings).col for value in column)
+
+
+def set_sensor_matrix_values(settings, values, locked_axes=()):
+    matrix = mathutils.Matrix([values[index : index + 4] for index in range(0, 16, 4)]).transposed()
+    if not all(math.isfinite(value) for value in values):
+        return
+    settings.sensor_extents = tuple(
+        settings.sensor_extents[axis] if axis in locked_axes else max(0.001, matrix.col[axis].to_3d().length)
+        for axis in range(3)
+    )
+    settings.sensor_offset = tuple(
+        settings.sensor_offset[axis] if axis in locked_axes else matrix.translation[axis] for axis in range(3)
+    )
+
+
+def get_sensor_locked_axes(obj, view_rotation):
+    direction = view_rotation @ mathutils.Vector((0, 0, 1))
+    return tuple(
+        axis for axis in range(3) if abs(obj.matrix_world.col[axis].to_3d().normalized().dot(direction)) > 0.999
+    )
+
+
+def set_sensor_gizmo_matrix(gizmo, obj, settings, values):
+    view = bpy.context.region_data
+    # Coincident front/back handles must not resize the invisible depth axis in orthographic views.
+    locked_axes = get_sensor_locked_axes(obj, view.view_rotation) if view else ()
+    set_sensor_matrix_values(settings, values, locked_axes)
+    gizmo.matrix_offset = get_sensor_matrix(settings)
+
+
+def get_editable_sensor_index(obj):
+    indices = [
+        index
+        for index, settings in enumerate(obj.luz_mechanisms)
+        if settings.type == 'sensor' and settings.is_sensor_visible
+    ]
+    return obj.luz_sensor_index if obj.luz_sensor_index in indices else next(iter(indices), -1)
+
+
+class OBJECT_OT_luz_edit_sensor(Operator):
+    bl_idname = 'object.luz_edit_sensor'
+    bl_label = 'Edit Box'
+    bl_description = 'Show resize handles for this sensor in the 3D viewport (enable viewport gizmos)'
+    bl_options = {'REGISTER', 'UNDO'}
+    index: IntProperty()
+
+    def execute(self, context):
+        obj = context.object
+        if not obj or not 0 <= self.index < len(obj.luz_mechanisms):
+            return {'CANCELLED'}
+        settings = obj.luz_mechanisms[self.index]
+        if settings.type != 'sensor':
+            return {'CANCELLED'}
+        settings.is_sensor_visible = True
+        obj.luz_sensor_index = self.index
+        redraw_mechanic_views(settings, context)
+        return {'FINISHED'}
+
+
+class VIEW3D_GGT_luz_sensors(GizmoGroup):
+    bl_idname = 'VIEW3D_GGT_luz_sensors'
+    bl_label = 'luz Presence Sensors'
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'WINDOW'
+    bl_options = {'3D', 'PERSISTENT', 'SHOW_MODAL_ALL'}
+
+    @classmethod
+    def poll(cls, context):
+        return (
+            context.mode == 'OBJECT'
+            and context.space_data.overlay.show_overlays
+            and any(
+                settings.type == 'sensor' and settings.is_sensor_visible
+                for obj in context.visible_objects
+                for settings in obj.luz_mechanisms
+            )
+        )
+
+    def setup(self, context):
+        self.sensor_gizmos = {}
+        self.refresh(context)
+
+    def refresh(self, context):
+        sensors = {
+            (obj.as_pointer(), settings.as_pointer()): (obj, settings, index)
+            for obj in context.visible_objects
+            for index, settings in enumerate(obj.luz_mechanisms)
+            if settings.type == 'sensor' and settings.is_sensor_visible
+        }
+        for key in list(self.sensor_gizmos):
+            if key not in sensors:
+                self.gizmos.remove(self.sensor_gizmos.pop(key)[0])
+        for key, (obj, settings, index) in sensors.items():
+            if key not in self.sensor_gizmos:
+                gizmo = self.gizmos.new('GIZMO_GT_cage_3d')
+                gizmo.dimensions = (2, 2, 2)
+                gizmo.transform = {'TRANSLATE', 'SCALE'}
+                gizmo.color = (0.1, 0.75, 1.0)
+                gizmo.alpha = 0.7
+                gizmo.color_highlight = (1.0, 0.8, 0.2)
+                gizmo.alpha_highlight = 1
+                gizmo.line_width = 1.5
+                gizmo.use_draw_modal = True
+                gizmo.use_undo = True
+                gizmo.target_set_handler(
+                    'matrix',
+                    get=lambda settings=settings: get_sensor_matrix_values(settings),
+                    set=lambda values, settings=settings, obj=obj, gizmo=gizmo: set_sensor_gizmo_matrix(
+                        gizmo, obj, settings, values
+                    ),
+                )
+                self.sensor_gizmos[key] = (gizmo, obj, settings, index)
+            else:
+                self.sensor_gizmos[key] = (self.sensor_gizmos[key][0], obj, settings, index)
+        self.draw_prepare(context)
+
+    def draw_prepare(self, context):
+        for gizmo, obj, settings, index in self.sensor_gizmos.values():
+            is_editable = (
+                obj == context.object
+                and obj.select_get()
+                and obj.is_editable
+                and not obj.hide_select
+                and get_editable_sensor_index(obj) == index
+            )
+            gizmo.hide_select = not is_editable
+            gizmo.draw_style = 'CIRCLE' if is_editable else 'BOX'
+            gizmo.matrix_basis = obj.matrix_world
+            if not gizmo.is_modal:
+                gizmo.matrix_offset = get_sensor_matrix(settings)
+
+
+class LuzMechanicsSettings(PropertyGroup):
+    name: StringProperty(name='Component name', default='mechanic')
+    type: EnumProperty(name='Type', items=MECHANISM_TYPES, update=update_mechanism_type)
+    subtype: EnumProperty(name='Subtype', items=get_mechanism_subtypes, update=redraw_mechanic_views)
+    surface: PointerProperty(name='Starting surface', type=bpy.types.Object)
+    lift_offset: FloatProperty(
+        name='Grab lift offset',
+        default=0.08,
+        min=0,
+        unit='LENGTH',
+        description='Visual lift in world units while held; zero disables it without changing support or collision rules',
+    )
+    lift_duration: FloatProperty(
+        name='Lift Duration',
+        default=0.18,
+        min=0,
+        unit='TIME',
+        description='Seconds to reach the grab lift offset; zero lifts instantly',
+    )
+    settle_duration: FloatProperty(
+        name='Settle Duration',
+        default=0.14,
+        min=0,
+        unit='TIME',
+        description='Seconds to return to the supported height after release; zero settles instantly',
+    )
+    touch_radius: FloatProperty(
+        name='Touch pickup radius',
+        default=28,
+        min=0,
+        description='Touch assistance radius in CSS pixels around the body center; zero requires a direct hit',
+    )
+    movement_axes: EnumProperty(
+        name='Movement axes',
+        items=[
+            ('xz', 'X and Y', 'Move along both horizontal world axes'),
+            ('x', 'X only', 'Move along Blender world X (luz X)'),
+            ('z', 'Y only', 'Move along Blender world Y (luz Z)'),
+        ],
+        default='xz',
+    )
+    snap_step: FloatProperty(
+        name='Grid snap step',
+        default=0,
+        min=0,
+        unit='LENGTH',
+        description='World-space grid spacing from the initial object position; zero disables snapping',
+    )
+    accepted: PointerProperty(name='Accepted objects', type=bpy.types.Collection)
+    source: PointerProperty(type=LuzSignalReference)
+    inputs: CollectionProperty(type=LuzSignalReference)
+    operation: EnumProperty(
+        name='Operation',
+        items=[
+            ('all', 'All', 'Every input is active'),
+            ('any', 'Any', 'At least one input is active'),
+            ('not', 'Not', 'Invert one input'),
+        ],
+    )
+    is_latched: BoolProperty(name='Latch until reset')
+    is_sensor_visible: BoolProperty(name='Show detection box', default=True, update=redraw_mechanic_views)
+    sensor_extents: FloatVectorProperty(
+        name='Box half-size', size=3, default=(0.5, 0.5, 0.5), min=0.001, subtype='XYZ', update=redraw_mechanic_views
+    )
+    sensor_offset: FloatVectorProperty(
+        name='Box offset', size=3, subtype='TRANSLATION', unit='LENGTH', update=redraw_mechanic_views
+    )
+    spatial_test: EnumProperty(
+        name='Detection test',
+        items=[
+            ('center', 'Center', 'Body center inside box'),
+            ('footPoint', 'Foot point', 'Bottom center inside box'),
+            ('overlap', 'Overlap', 'Body intersects box'),
+            ('contained', 'Contained', 'Entire body inside box'),
+        ],
+    )
+    minimum_count: IntProperty(name='Minimum objects', default=1, min=1)
+    is_release_required: BoolProperty(name='Require released objects')
+    is_support_required: BoolProperty(
+        name='Require support',
+        description='Accepted objects must have Interaction / Drag and rest on a support surface',
+    )
+    offset: FloatVectorProperty(name='Active offset', size=3, default=(0, 0, 2), subtype='TRANSLATION', unit='LENGTH')
+    speed: FloatProperty(name='Speed', default=1.2, min=0.001, unit='VELOCITY')
+    activation_delay: FloatProperty(name='Activation delay', default=0, min=0, unit='TIME')
+    release_delay: FloatProperty(name='Release delay', default=0, min=0, unit='TIME')
+    active_intensity: FloatProperty(name='Active intensity', default=5, min=0)
+    inactive_intensity: FloatProperty(name='Inactive intensity', default=0.1, min=0)
+
+
+class OBJECT_OT_luz_add_mechanism(Operator):
+    bl_idname = 'object.luz_add_mechanism'
+    bl_label = 'Add Mechanic'
+    bl_options = {'REGISTER', 'UNDO'}
+    type: EnumProperty(items=MECHANISM_TYPES)
+
+    def execute(self, context):
+        collection = context.object.luz_mechanisms
+        names = {item.name for item in collection}
+        item = collection.add()
+        item.type = self.type
+        name = self.type
+        index = 2
+        while name in names:
+            name = f'{self.type}{index}'
+            index += 1
+        item.name = name
+        return {'FINISHED'}
+
+
+class OBJECT_OT_luz_remove_mechanism(Operator):
+    bl_idname = 'object.luz_remove_mechanism'
+    bl_label = 'Remove Mechanic'
+    bl_options = {'REGISTER', 'UNDO'}
+    index: IntProperty()
+
+    def execute(self, context):
+        context.object.luz_mechanisms.remove(self.index)
+        return {'FINISHED'}
+
+
+class SCENE_OT_luz_edit_signal(Operator):
+    bl_idname = 'scene.luz_edit_signal'
+    bl_label = 'Edit Signal Connections'
+    bl_options = {'REGISTER', 'UNDO'}
+    mechanism_index: IntProperty(default=-1)
+    index: IntProperty(default=-1)
+
+    def execute(self, context):
+        collection = (
+            context.scene.luz_signals
+            if self.mechanism_index < 0
+            else context.object.luz_mechanisms[self.mechanism_index].inputs
+        )
+        if self.index < 0:
+            reference = collection.add()
+            reference.name = f'signal{len(collection)}'
+        else:
+            collection.remove(self.index)
+        return {'FINISHED'}
+
+
+def draw_signal_reference(layout, reference):
+    layout.prop(reference, 'source')
+    if reference.source:
+        layout.prop_search(reference, 'component', reference.source, 'luz_mechanisms')
+    else:
+        layout.prop(reference, 'component')
+    layout.prop(reference, 'output')
+
+
+class OBJECT_PT_luz_mechanics(Panel):
+    bl_label = 'luz Mechanics'
+    bl_idname = 'OBJECT_PT_luz_mechanics'
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = 'object'
+
+    @classmethod
+    def poll(cls, context):
+        return context.object is not None
+
+    def draw(self, context):
+        layout = self.layout
+        layout.operator_menu_enum('object.luz_add_mechanism', 'type', text='Add Mechanic')
+        for index, settings in enumerate(context.object.luz_mechanisms):
+            box = layout.box()
+            row = box.row()
+            row.prop(settings, 'name')
+            row.operator('object.luz_remove_mechanism', text='', icon='X').index = index
+            box.prop(settings, 'type')
+            box.prop(settings, 'subtype')
+            behavior_type = settings.type
+            behavior_subtype = settings.subtype
+            if behavior_type == 'support':
+                box.label(text='Horizontal support from mesh bounds.')
+            elif behavior_type == 'interaction':
+                box.label(text='Movement: Surface')
+                box.prop(settings, 'surface')
+                box.prop(settings, 'lift_offset')
+                box.prop(settings, 'lift_duration')
+                box.prop(settings, 'settle_duration')
+                box.prop(settings, 'touch_radius')
+                box.prop(settings, 'movement_axes')
+                box.prop(settings, 'snap_step')
+            elif behavior_type == 'sensor':
+                row = box.row()
+                row.prop(settings, 'is_sensor_visible')
+                row.operator(
+                    'object.luz_edit_sensor', depress=get_editable_sensor_index(context.object) == index
+                ).index = index
+                box.label(text='Drag box handles in the viewport to resize.')
+                for field in (
+                    'sensor_extents',
+                    'sensor_offset',
+                    'accepted',
+                    'spatial_test',
+                    'minimum_count',
+                    'is_release_required',
+                    'is_support_required',
+                ):
+                    box.prop(settings, field)
+            elif behavior_type == 'condition':
+                box.prop(settings, 'operation')
+                box.prop(settings, 'is_latched')
+                for input_index, reference in enumerate(settings.inputs):
+                    connection = box.box()
+                    draw_signal_reference(connection, reference)
+                    operator = connection.operator('scene.luz_edit_signal', text='Remove Input', icon='REMOVE')
+                    operator.mechanism_index = index
+                    operator.index = input_index
+                box.operator('scene.luz_edit_signal', text='Add Input', icon='ADD').mechanism_index = index
+            elif behavior_type == 'actuator':
+                draw_signal_reference(box, settings.source)
+                fields = (
+                    ('offset', 'speed')
+                    if behavior_subtype == 'transform'
+                    else ('active_intensity', 'inactive_intensity')
+                )
+                for field in fields:
+                    box.prop(settings, field)
+            if behavior_type in ('sensor', 'condition'):
+                box.prop(settings, 'activation_delay')
+                box.prop(settings, 'release_delay')
+                box.label(text='Output: Active (boolean)')
+            if (behavior_type, behavior_subtype) in (('interaction', 'drag'), ('actuator', 'transform')):
+                box.label(text='Rigid Body: Active / Animated / Box', icon='INFO')
+
+
+class SCENE_PT_luz_signals(Panel):
+    bl_label = 'luz Signals'
+    bl_idname = 'SCENE_PT_luz_signals'
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = 'scene'
+
+    def draw(self, context):
+        self.layout.label(text='Named outputs exposed to the application.')
+        for index, reference in enumerate(context.scene.luz_signals):
+            box = self.layout.box()
+            box.prop(reference, 'name')
+            draw_signal_reference(box, reference)
+            box.operator('scene.luz_edit_signal', text='Remove Signal', icon='REMOVE').index = index
+        self.layout.operator('scene.luz_edit_signal', text='Add Signal', icon='ADD')
 
 
 class LuzObjectSettings(PropertyGroup):
@@ -4570,6 +5157,15 @@ def menu_func_export(self, context):
 classes = (
     LuzExportSettings,
     LuzObjectSettings,
+    LuzSignalReference,
+    LuzMechanicsSettings,
+    VIEW3D_GGT_luz_sensors,
+    OBJECT_OT_luz_edit_sensor,
+    OBJECT_OT_luz_add_mechanism,
+    OBJECT_OT_luz_remove_mechanism,
+    SCENE_OT_luz_edit_signal,
+    SCENE_PT_luz_signals,
+    OBJECT_PT_luz_mechanics,
     LuzActionSettings,
     LuzWorldSettings,
     EXPORT_OT_luz_model,
@@ -4589,6 +5185,9 @@ def register():
     for cls in classes:
         register_class(cls)
     bpy.types.Scene.luz_export = PointerProperty(type=LuzExportSettings)
+    bpy.types.Object.luz_mechanisms = CollectionProperty(type=LuzMechanicsSettings)
+    bpy.types.Object.luz_sensor_index = IntProperty(default=-1, options={'SKIP_SAVE'}, update=redraw_mechanic_views)
+    bpy.types.Scene.luz_signals = CollectionProperty(type=LuzSignalReference)
     bpy.types.Object.luz = PointerProperty(type=LuzObjectSettings)
     bpy.types.Action.luz = PointerProperty(type=LuzActionSettings)
     bpy.types.World.luz = PointerProperty(type=LuzWorldSettings)
@@ -4605,6 +5204,9 @@ def unregister():
     bpy.types.TOPBAR_MT_file_export.remove(menu_func_export)
     del bpy.types.World.luz
     del bpy.types.Action.luz
+    del bpy.types.Object.luz_sensor_index
+    del bpy.types.Object.luz_mechanisms
+    del bpy.types.Scene.luz_signals
     del bpy.types.Object.luz
     del bpy.types.Scene.luz_export
     for cls in reversed(classes):

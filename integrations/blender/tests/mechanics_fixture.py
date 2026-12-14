@@ -1,0 +1,207 @@
+"""Exercise named behaviors, signal wiring, coordinate conversion and saved properties."""
+
+import importlib.util
+import tempfile
+from pathlib import Path
+
+import bpy
+from mathutils import Matrix, Quaternion, Vector
+
+source = Path(__file__).resolve().parents[1] / 'luz_exporter/exporter.py'
+specification = importlib.util.spec_from_file_location('mechanics_exporter', source)
+exporter = importlib.util.module_from_spec(specification)
+specification.loader.exec_module(exporter)
+exporter.register()
+bpy.ops.object.select_all(action='SELECT')
+bpy.ops.object.delete(use_global=False)
+
+
+def create_object(name, behavior_type, subtype, component):
+    bpy.ops.mesh.primitive_cube_add()
+    obj = bpy.context.object
+    obj.name = name
+    settings = obj.luz_mechanisms.add()
+    settings.type = behavior_type
+    settings.subtype = subtype
+    settings.name = component
+    return obj, settings
+
+
+def connect(reference, obj, component):
+    reference.source = obj
+    reference.component = component
+
+
+surface, support = create_object('Deck', 'support', 'surface', 'support')
+cell, drag = create_object('Cell/A~B', 'interaction', 'drag', 'drag')
+bpy.ops.rigidbody.object_add()
+cell.rigid_body.kinematic = True
+drag.surface = surface
+assert abs(drag.lift_offset - 0.08) < 1e-6
+assert drag.touch_radius == 28 and drag.movement_axes == 'xz' and drag.snap_step == 0
+assert abs(drag.lift_duration - 0.18) < 1e-6
+assert abs(drag.settle_duration - 0.14) < 1e-6
+drag.lift_duration = 0.25
+drag.settle_duration = 0.5
+drag.lift_offset = 0.25
+drag.touch_radius = 48
+drag.movement_axes = 'z'
+drag.snap_step = 0.5
+detector, sensor = create_object('Detector', 'sensor', 'presence', 'sensor')
+sensor.sensor_extents = (0.4, 0.5, 0.1)
+sensor.sensor_offset = (1, 2, 3)
+sensor.is_support_required = True
+accepted = bpy.data.collections.new('Weights')
+accepted.objects.link(cell)
+sensor.accepted = accepted
+condition = detector.luz_mechanisms.add()
+condition.name = 'condition'
+condition.type = 'condition'
+condition.subtype = 'signal'
+condition['type'] = 400
+assert condition.type == 'condition'
+condition.is_latched = True
+connect(condition.inputs.add(), detector, 'sensor')
+lift, motion = create_object('Lift', 'actuator', 'transform', 'motion')
+connect(motion.source, detector, 'condition')
+motion.offset = (1, 2, 3)
+reference = bpy.context.scene.luz_signals.add()
+reference.name = 'completion'
+connect(reference, detector, 'condition')
+bpy.ops.object.light_add(type='POINT')
+lamp = bpy.context.object
+lamp.name = 'Indicator'
+illumination = lamp.luz_mechanisms.add()
+illumination.name = 'illumination'
+illumination.type = 'actuator'
+assert illumination.subtype == 'transform'
+illumination.subtype = 'light'
+illumination.type = 'sensor'
+assert illumination.subtype == 'presence'
+illumination.type = 'actuator'
+assert illumination.subtype == 'transform'
+illumination.subtype = 'light'
+connect(illumination.source, detector, 'sensor')
+paths = {obj: (obj.name,) for obj in (surface, cell, detector, lift, lamp)}
+node = dict(
+    rotation=[0, 0, 0, 1], components={'body': dict(type='body', motionType='kinematic', volume=dict(type='cuboid'))}
+)
+assert exporter.build_mechanisms(cell, paths, node)['drag']['settings'] == dict(
+    type='interaction',
+    subtype='drag',
+    mode='surface',
+    surfacePath='Deck',
+    liftOffset=0.25,
+    liftDuration=0.25,
+    settleDuration=0.5,
+    touchRadius=48,
+    movementAxes='z',
+    snapStep=0.5,
+)
+settings = exporter.build_mechanisms(detector, paths, node)
+assert settings['sensor']['schemaVersion'] == 4
+assert settings['sensor']['settings']['acceptedPaths'] == ['Cell~1A~0B']
+assert settings['condition']['settings']['inputs'] == [dict(entityPath='Detector', component='sensor', output='active')]
+assert exporter.build_mechanisms(lift, paths, node)['motion']['settings']['offset'] == [1, 3, -2]
+assert settings['sensor']['settings']['offset'] == [1, 3, -2]
+assert all(
+    abs(a - b) < 1e-6 for a, b in zip(settings['sensor']['settings']['shape']['extents'], [0.4, 0.1, 0.5], strict=True)
+)
+assert exporter.build_scene_signals(bpy.context.scene, paths)['completion']['component'] == 'condition'
+
+
+light_settings = exporter.build_mechanisms(lamp, paths, dict(rotation=[0, 0, 0, 1], components={}))['illumination'][
+    'settings'
+]
+assert light_settings['type'] == 'actuator' and light_settings['subtype'] == 'light'
+assert 'speed' not in light_settings and 'offset' not in light_settings
+assert 'activeIntensity' in light_settings
+
+original_sensor = exporter.get_sensor_matrix_values(sensor)
+edited_matrix = Matrix.Diagonal((0.6, 0.7, 0.2, 1))
+edited_matrix.translation = (0.25, -0.5, 0.1)
+edited_values = tuple(value for column in edited_matrix.col for value in column)
+exporter.set_sensor_matrix_values(sensor, edited_values)
+assert all(abs(a - b) < 1e-6 for a, b in zip(sensor.sensor_extents, (0.6, 0.7, 0.2), strict=True))
+assert all(abs(a - b) < 1e-6 for a, b in zip(sensor.sensor_offset, (0.25, -0.5, 0.1), strict=True))
+
+detector.location = (3, -2, 1)
+detector.scale = (2, -3, 0.5)
+bpy.context.view_layer.update()
+exported = exporter.build_mechanisms(detector, paths, node)['sensor']['settings']
+world_matrix = detector.matrix_world @ exporter.get_sensor_matrix(sensor)
+corners = [world_matrix @ Vector((x, y, z)) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
+engine_corners = [exporter.transform_vector(exporter.transformation_matrix, point) for point in corners]
+engine_origin = exporter.transform_vector(exporter.transformation_matrix, detector.location)
+for axis in range(3):
+    center = engine_origin[axis] + exported['offset'][axis]
+    extent = exported['shape']['extents'][axis]
+    assert abs(min(point[axis] for point in engine_corners) - (center - extent)) < 1e-5
+    assert abs(max(point[axis] for point in engine_corners) - (center + extent)) < 1e-5
+
+# A top-view drag must preserve depth despite coincident front/back cage handles.
+assert exporter.get_sensor_locked_axes(detector, Quaternion((1, 0, 0, 0))) == (2,)
+exporter.set_sensor_matrix_values(sensor, original_sensor, locked_axes=(2,))
+assert abs(sensor.sensor_extents.z - 0.2) < 1e-6
+assert abs(sensor.sensor_offset.z - 0.1) < 1e-6
+exporter.set_sensor_matrix_values(sensor, [float('nan')] * 16)
+assert abs(sensor.sensor_extents.z - 0.2) < 1e-6
+collapsed = tuple(value for column in Matrix.Diagonal((0, 1, 1, 1)).col for value in column)
+exporter.set_sensor_matrix_values(sensor, collapsed)
+assert abs(sensor.sensor_extents.x - 0.001) < 1e-6
+exporter.set_sensor_matrix_values(sensor, original_sensor)
+detector.location = (0, 0, 0)
+detector.scale = (1, 1, 1)
+
+second_sensor = detector.luz_mechanisms.add()
+second_sensor.name = 'secondSensor'
+second_sensor.type = 'sensor'
+second_sensor.subtype = 'presence'
+assert exporter.get_editable_sensor_index(detector) == 0
+detector.luz_sensor_index = 2
+assert exporter.get_editable_sensor_index(detector) == 2
+second_sensor.is_sensor_visible = False
+assert exporter.get_editable_sensor_index(detector) == 0
+detector.luz_mechanisms.remove(2)
+assert 'is_sensor_visible' not in exporter.build_mechanisms(detector, paths, node)['sensor']['settings']
+
+
+def assert_invalid(call, message):
+    try:
+        call()
+    except RuntimeError as error:
+        assert message in str(error), str(error)
+    else:
+        raise AssertionError('Expected authoring validation to fail')
+
+
+assert_invalid(lambda: exporter.build_mechanisms(cell, paths, dict(node, components={})), 'Animated')
+assert_invalid(lambda: exporter.build_mechanisms(detector, {surface: ('Deck',)}, node), 'exported object')
+motion.source.component = 'missing'
+assert_invalid(lambda: exporter.build_mechanisms(lift, paths, node), 'sensor or condition')
+motion.source.component = 'condition'
+condition.name = 'sensor'
+assert_invalid(lambda: exporter.build_mechanisms(detector, paths, node), 'unique')
+condition.name = 'condition'
+with tempfile.TemporaryDirectory() as directory:
+    filename = str(Path(directory) / 'mechanics.blend')
+    bpy.ops.wm.save_as_mainfile(filepath=filename)
+    bpy.ops.wm.open_mainfile(filepath=filename)
+    assert bpy.data.objects['Cell/A~B'].luz_mechanisms['drag'].surface == bpy.data.objects['Deck']
+    restored_drag = bpy.data.objects['Cell/A~B'].luz_mechanisms['drag']
+    assert restored_drag.lift_offset == 0.25 and restored_drag.touch_radius == 48
+    assert restored_drag.lift_duration == 0.25 and restored_drag.settle_duration == 0.5
+    assert restored_drag.movement_axes == 'z' and restored_drag.snap_step == 0.5
+    assert bpy.data.objects['Detector'].luz_mechanisms['sensor'].accepted.name == 'Weights'
+    assert bpy.data.objects['Detector'].luz_mechanisms['condition'].inputs[0].component == 'sensor'
+    assert bpy.context.scene.luz_signals['completion'].component == 'condition'
+    assert bpy.data.objects['Detector'].luz_mechanisms['condition'].type == 'condition'
+    restored = bpy.data.objects['Detector'].luz_mechanisms['sensor']
+    assert exporter.get_sensor_matrix_values(restored) == original_sensor
+    assert (restored.type, restored.subtype) == ('sensor', 'presence')
+    restored_light = bpy.data.objects['Indicator'].luz_mechanisms['illumination']
+    assert (restored_light.type, restored_light.subtype) == ('actuator', 'light')
+exporter.unregister()
+assert not hasattr(bpy.types.Object, 'luz_mechanisms')
+assert not hasattr(bpy.types.Object, 'luz_sensor_index')
+print('Mechanics authoring fixture passed')

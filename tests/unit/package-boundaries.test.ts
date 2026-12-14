@@ -18,7 +18,17 @@ interface PackageSources {
   references: ModuleReference[]
 }
 
-const packageNames = ['browser', 'core', 'formats', 'graphics', 'math', 'physics', 'scene', 'serialization']
+const packageNames = [
+  'browser',
+  'core',
+  'formats',
+  'graphics',
+  'math',
+  'mechanics',
+  'physics',
+  'scene',
+  'serialization'
+]
 const workspaceRoot = resolve(process.cwd(), '..')
 const manifests = new Map<string, PackageManifest>(
   packageNames.map((directoryName) => {
@@ -160,7 +170,8 @@ describe('Package boundaries', () => {
       '@luz/formats',
       '@luz/math',
       '@luz/physics',
-      '@luz/serialization'
+      '@luz/serialization',
+      '@luz/mechanics'
     ])
   })
   it('keeps formats independent from runtime packages', () => {

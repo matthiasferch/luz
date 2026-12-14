@@ -1,0 +1,300 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "mechanism.schema.json",
+  "title": "Mechanism",
+  "definitions": {
+    "signalReference": {
+      "type": "object",
+      "required": ["entityPath", "component", "output"],
+      "additionalProperties": false,
+      "properties": {
+        "entityPath": {
+          "type": "string",
+          "minLength": 1
+        },
+        "component": {
+          "type": "string",
+          "minLength": 1
+        },
+        "output": {
+          "const": "active"
+        }
+      }
+    }
+  },
+  "type": "object",
+  "required": ["type", "schemaVersion", "settings"],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "mechanism"
+    },
+    "schemaVersion": {
+      "const": 4
+    },
+    "settings": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type", "subtype", "halfSize", "height"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "support"
+            },
+            "subtype": {
+              "const": "surface"
+            },
+            "halfSize": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "height": {
+              "type": "number"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "subtype", "mode", "surfacePath"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "interaction"
+            },
+            "subtype": {
+              "const": "drag"
+            },
+            "mode": {
+              "const": "surface"
+            },
+            "surfacePath": {
+              "type": "string",
+              "minLength": 1
+            },
+            "liftOffset": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0.08
+            },
+            "liftDuration": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0.18
+            },
+            "settleDuration": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0.14
+            },
+            "touchRadius": {
+              "type": "number",
+              "minimum": 0,
+              "default": 28
+            },
+            "movementAxes": {
+              "enum": ["xz", "x", "z"],
+              "default": "xz"
+            },
+            "snapStep": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "subtype",
+            "shape",
+            "offset",
+            "acceptedPaths",
+            "test",
+            "minimumCount",
+            "isReleaseRequired",
+            "isSupportRequired",
+            "activationDelay",
+            "releaseDelay"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "sensor"
+            },
+            "subtype": {
+              "const": "presence"
+            },
+            "shape": {
+              "type": "object",
+              "required": ["type", "extents"],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "box"
+                },
+                "extents": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                }
+              }
+            },
+            "offset": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            },
+            "acceptedPaths": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "test": {
+              "enum": ["center", "footPoint", "overlap", "contained"]
+            },
+            "minimumCount": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "isReleaseRequired": {
+              "type": "boolean"
+            },
+            "isSupportRequired": {
+              "type": "boolean"
+            },
+            "activationDelay": {
+              "type": "number",
+              "minimum": 0
+            },
+            "releaseDelay": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "subtype", "operation", "inputs", "isLatched", "activationDelay", "releaseDelay"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "condition"
+            },
+            "subtype": {
+              "const": "signal"
+            },
+            "operation": {
+              "enum": ["all", "any", "not"]
+            },
+            "inputs": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/definitions/signalReference"
+              }
+            },
+            "isLatched": {
+              "type": "boolean"
+            },
+            "activationDelay": {
+              "type": "number",
+              "minimum": 0
+            },
+            "releaseDelay": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "operation": {
+                    "const": "not"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "inputs": {
+                    "maxItems": 1
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "required": ["type", "subtype", "source", "offset", "speed"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "actuator"
+            },
+            "subtype": {
+              "const": "transform"
+            },
+            "source": {
+              "$ref": "#/definitions/signalReference"
+            },
+            "offset": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            },
+            "speed": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "subtype", "source", "activeIntensity", "inactiveIntensity"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "actuator"
+            },
+            "subtype": {
+              "const": "light"
+            },
+            "source": {
+              "$ref": "#/definitions/signalReference"
+            },
+            "activeIntensity": {
+              "type": "number",
+              "minimum": 0
+            },
+            "inactiveIntensity": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      ]
+    }
+  }
+}

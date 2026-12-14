@@ -1,3 +1,4 @@
+import type { Tuple3 } from '@luz/formats'
 import type { Camera, Frustum, Transform, BoundingBox } from '@luz/core'
 import { isCamera, isLight } from '@luz/core'
 import { Vector3 } from '@luz/math'
@@ -19,7 +20,14 @@ import type { RenderPipeline } from '../renderer/render-pipeline'
 import type { FrameResult } from '../rendering/frame-result'
 import { compileBuiltinPipeline, createPipelineCompiler } from '../rendering/shader-catalog'
 
+export interface OverlayLines {
+  vertices: readonly number[]
+  color: Tuple3
+  isDashed?: boolean
+}
+
 export interface OverlayFrame {
+  lines?: readonly OverlayLines[]
   width: number
   height: number
   pixelRatio: number
@@ -47,6 +55,7 @@ export class DebugRenderer {
   private readonly batches = Object.fromEntries(
     Object.entries(DEBUG_COLORS).map(([category, style]) => [category, new OverlayBatch(style)])
   ) as Record<OverlayCategory, OverlayBatch>
+  private readonly customBatches: OverlayBatch[] = []
   private readonly joints = new OverlayBatch(DEBUG_COLORS.armature)
   private readonly contacts = new OverlayBatch(DEBUG_COLORS.contact)
   private readonly cameraCones = new OverlayBatch(DEBUG_COLORS.camera, true)
@@ -563,7 +572,14 @@ export class DebugRenderer {
     this.pipelineCompiler = createPipelineCompiler(backend)
   }
 
-  render(scene: Scene, camera: Camera, settings: DebugSettings, frame: FrameResult, pixelRatio = 1): void {
+  render(
+    scene: Scene,
+    camera: Camera,
+    settings: DebugSettings,
+    frame: FrameResult,
+    pixelRatio = 1,
+    lines: readonly OverlayLines[] = []
+  ): void {
     if (!settings.areGeometryOverlaysVisible) {
       return
     }
@@ -584,6 +600,7 @@ export class DebugRenderer {
       depthJitter: frame.depthJitter
     })
     this.draw(scene, camera, program, settings, {
+      lines,
       width: frame.target.width,
       height: frame.target.height,
       pixelRatio,
@@ -637,6 +654,31 @@ export class DebugRenderer {
       this.collectScissors(frame)
     }
 
+    const lines = frame.lines ?? []
+
+    while (this.customBatches.length > lines.length) {
+      this.customBatches.pop()!.destroy(this.backend)
+    }
+
+    lines.forEach((line, index) => {
+      const batch = (this.customBatches[index] ??= new OverlayBatch('#ffffff'))
+
+      batch.reset()
+      batch.color.set(line.color)
+      batch.append(line.vertices)
+      this.backend.bindUniforms(program, {
+        baseColor: batch.color,
+        lineWidth: settings.overlayLineWidth,
+        opacity: settings.overlayOpacity,
+        pixelRatio: frame.pixelRatio,
+        depthMode: ['occluded', 'visible', 'always'].indexOf(settings.overlayDepthMode),
+        isScreenSpace: false,
+        isDashed: line.isDashed ?? false,
+        isCone: false
+      })
+      batch.draw(this.backend)
+    })
+
     const lineWidth = settings.overlayLineWidth
 
     for (const [category, batch] of Object.entries(this.batches)) {
@@ -679,6 +721,7 @@ export class DebugRenderer {
   destroy(): void {
     for (const batch of [
       ...Object.values(this.batches),
+      ...this.customBatches,
       this.joints,
       this.contacts,
       this.cameraCones,
@@ -687,6 +730,8 @@ export class DebugRenderer {
     ]) {
       batch.destroy(this.backend)
     }
+
+    this.customBatches.length = 0
 
     this.boundingBoxCalculator.clear()
     this.pipelineCompiler.clear()

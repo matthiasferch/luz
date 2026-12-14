@@ -312,7 +312,7 @@ export type { FrameResult, CullingStatistics } from '@luz/graphics'
 
 export { DebugRenderer } from '@luz/graphics'
 
-export type { OverlayFrame } from '@luz/graphics'
+export type { OverlayFrame, OverlayLines } from '@luz/graphics'
 
 export { DEFAULT_DEBUG_SETTINGS, createDebugSettings, isOverlayDepthMode } from '@luz/graphics'
 
@@ -402,3 +402,28 @@ export type { AnimationCallback } from '@luz/browser'
 
 export { executeRenderPass } from '@luz/graphics'
 export type { RenderPass, RenderContext } from '@luz/graphics'
+
+export type {
+  SignalReference,
+  SupportMechanic,
+  InteractionMechanic,
+  SensorMechanic,
+  ConditionMechanic,
+  ActuatorMechanic,
+  TransformActuator,
+  LightActuator,
+  MechanismSettings,
+  MechanismDefinition
+} from '@luz/formats'
+export { Mechanism, validateMechanismSettings, validateSignalReference, MechanicsRuntime } from '@luz/mechanics'
+
+export type {
+  MechanicBounds,
+  OccupantEvaluation,
+  SensorEvaluation,
+  SignalEvaluation,
+  MechanicInspection,
+  MechanicsInspection
+} from '@luz/mechanics'
+
+export type { SignalSample, SignalFrame, SignalHistory } from '@luz/mechanics'

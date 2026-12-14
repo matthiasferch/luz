@@ -223,7 +223,11 @@ export class Light extends Component {
     return light
   }
 
-  update(transform: Transform, deltaTime: number) {
+  update(transform: Transform, _deltaTime: number): void {
+    this.applyTransform(transform)
+  }
+
+  applyTransform(transform: Transform): void {
     transform.worldTranslation.copyTo(this.translation)
 
     if (this.isPoint) {
@@ -243,10 +247,10 @@ export class Light extends Component {
     if (this.isDirectional) {
       this.shadowTransform.translation.set(transform.worldTranslation)
       this.shadowTransform.rotation.set(transform.worldRotation)
-      this.shadowTransform.update(deltaTime)
-      camera.update(this.shadowTransform, deltaTime)
+      this.shadowTransform.updateTransform()
+      camera.applyTransform(this.shadowTransform)
     } else {
-      camera.update(transform, deltaTime)
+      camera.applyTransform(transform)
     }
 
     camera.frustum.axes[2].copyTo(this.direction).normalize()

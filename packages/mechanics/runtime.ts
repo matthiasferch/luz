@@ -1,0 +1,820 @@
+import { SignalRecorder } from './history'
+import type { SignalHistory } from './history'
+import type { MechanicInspection, MechanicsInspection, SensorEvaluation } from './inspection'
+import type { InteractionMechanic, Tuple3 } from '@luz/formats'
+import { isLight } from '@luz/core'
+import type { Entity } from '@luz/core'
+import type { MechanismSettings, SupportMechanic, SensorMechanic, SignalReference } from '@luz/formats'
+import { readDefinition } from '@luz/serialization'
+import { Vector3 } from '@luz/math'
+import { Cuboid, isBody, isCuboid, sweepVolume, CollisionDispatcher, calculateColliderBoundingBox } from '@luz/physics'
+import type { Body, Collider } from '@luz/physics'
+import { Mechanism, validateMechanismSettings, validateSignalReference } from './mechanism'
+
+interface Binding {
+  path: string
+  name: string
+  entity: Entity
+  settings: MechanismSettings
+  initialPosition: Vector3
+  elapsed: number
+  isActive: boolean
+  isDesired: boolean
+  sensor?: SensorEvaluation
+}
+
+const tolerance = 0.002
+
+export class MechanicsRuntime {
+  private bindings: Binding[] = []
+  private entities = new Map<string, Entity>()
+  private supports = new Map<string, string>()
+  private dragOrigins = new Map<string, Vector3>()
+  private colliders: Collider[] = []
+  private heldPath?: string
+  private tick = 0
+  private time = 0
+
+  private readonly signalRecorder = new SignalRecorder()
+
+  private blockedReasons = new Map<string, 'unsupported' | 'collision'>()
+  private signalOrder: Binding[] = []
+  private outputs: Record<string, SignalReference> = {}
+
+  private readonly dispatcher = new CollisionDispatcher()
+
+  get isEnabled(): boolean {
+    return this.bindings.length > 0
+  }
+
+  get draggablePaths(): string[] {
+    return this.bindings.filter(({ settings }) => settings.type === 'interaction').map(({ path }) => path)
+  }
+
+  getInteraction(path: string): InteractionMechanic {
+    return structuredClone(this.getBinding(path, 'interaction').settings as InteractionMechanic)
+  }
+
+  readSignal(reference: SignalReference): boolean {
+    return this.resolveSignal(reference).isActive
+  }
+
+  getSignal(name: string): boolean | undefined {
+    return Object.prototype.hasOwnProperty.call(this.outputs, name) ? this.readSignal(this.outputs[name]) : undefined
+  }
+
+  inspect(): MechanicsInspection {
+    const toTuple = (vector: Vector3): Tuple3 => [vector.x, vector.y, vector.z]
+    const components = this.bindings.map((binding): MechanicInspection => {
+      const { path, name, entity, settings } = binding
+      const body = Object.values(entity.components).find(isBody)
+      const inspection: MechanicInspection = {
+        path,
+        name,
+        settings: structuredClone(settings),
+        position: toTuple(entity.translation),
+        isHeld: this.heldPath === path,
+        inputs: [],
+        blockedReason: this.blockedReasons.get(path)
+      }
+
+      if (body) {
+        const bounds = calculateColliderBoundingBox(body.volume)
+
+        inspection.bounds = { minimum: toTuple(bounds.minimum), maximum: toTuple(bounds.maximum) }
+        inspection.footPoint = [body.volume.center.x, bounds.minimum.y, body.volume.center.z]
+      }
+
+      if (settings.type === 'support') {
+        const [x, y, z] = inspection.position
+
+        inspection.bounds = {
+          minimum: [x - settings.halfSize[0], y + settings.height, z - settings.halfSize[1]],
+          maximum: [x + settings.halfSize[0], y + settings.height, z + settings.halfSize[1]]
+        }
+      } else if (settings.type === 'sensor') {
+        const center = Vector3.add(entity.translation, new Vector3(settings.offset))
+
+        inspection.bounds = {
+          minimum: toTuple(Vector3.subtract(center, new Vector3(settings.shape.extents))),
+          maximum: toTuple(Vector3.add(center, new Vector3(settings.shape.extents)))
+        }
+        inspection.sensor = binding.sensor ? structuredClone(binding.sensor) : undefined
+      } else if (settings.type === 'interaction') {
+        inspection.supportPath = this.supports.get(path)
+      } else if (settings.type === 'condition') {
+        inspection.inputs = settings.inputs.map((reference) => ({
+          reference: { ...reference },
+          isActive: this.readSignal(reference)
+        }))
+      } else {
+        const isActive = this.readSignal(settings.source)
+
+        inspection.inputs = [{ reference: { ...settings.source }, isActive }]
+
+        if (settings.type === 'actuator' && settings.subtype === 'transform') {
+          const activePosition = Vector3.add(binding.initialPosition, new Vector3(settings.offset))
+          const distance = new Vector3(settings.offset).magnitude
+
+          inspection.motion = {
+            inactivePosition: toTuple(binding.initialPosition),
+            activePosition: toTuple(activePosition),
+            target: toTuple(isActive ? activePosition : binding.initialPosition),
+            progress:
+              distance > 0
+                ? Math.min(1, Vector3.subtract(entity.translation, binding.initialPosition).magnitude / distance)
+                : 1
+          }
+        } else {
+          inspection.intensities = Object.values(entity.components)
+            .filter(isLight)
+            .map((light) => light.intensity)
+        }
+      }
+
+      if (settings.type === 'sensor' || settings.type === 'condition') {
+        const isLatched = settings.type === 'condition' && settings.isLatched && binding.isActive
+        const delay = binding.isDesired ? settings.activationDelay : settings.releaseDelay
+
+        inspection.signal = {
+          isActive: binding.isActive,
+          isDesired: binding.isDesired,
+          isLatched,
+          elapsed: binding.elapsed,
+          remaining: !isLatched && binding.isDesired !== binding.isActive ? Math.max(0, delay - binding.elapsed) : 0
+        }
+      }
+
+      return inspection
+    })
+
+    return { tick: this.tick, components, outputs: structuredClone(this.outputs) }
+  }
+
+  setSignalRecording(isRecording: boolean): void {
+    if (this.signalRecorder.isRecording === isRecording) {
+      return
+    }
+
+    this.signalRecorder.isRecording = isRecording
+
+    if (isRecording) {
+      this.clearSignalHistory()
+    }
+  }
+
+  clearSignalHistory(): void {
+    this.signalRecorder.clear(this.tick, this.time)
+    this.recordSignals()
+  }
+
+  inspectSignalHistory(): SignalHistory {
+    return this.signalRecorder.inspect()
+  }
+
+  private recordSignals(): void {
+    if (!this.signalRecorder.isRecording) {
+      return
+    }
+
+    const signals = this.bindings
+      .filter(({ settings }) => settings.type === 'sensor' || settings.type === 'condition')
+      .map(({ path, name, settings, isActive, isDesired }) => ({
+        path,
+        name,
+        isActive,
+        isDesired,
+        isLatched: settings.type === 'condition' && settings.isLatched && isActive
+      }))
+
+    this.signalRecorder.record(this.tick, this.time, signals)
+  }
+
+  private resolveSignal(reference: SignalReference): Binding {
+    validateSignalReference(reference)
+
+    const binding = this.bindings.find(
+      ({ path, name }) => path === reference.entityPath && name === reference.component
+    )
+
+    if (!binding || !['sensor', 'condition'].includes(binding.settings.type)) {
+      throw new Error(`Missing active output: ${reference.entityPath}/${reference.component}`)
+    }
+
+    return binding
+  }
+
+  private getBinding(path: string, type: MechanismSettings['type']): Binding {
+    const binding = this.bindings.find((entry) => entry.path === path && entry.settings.type === type)
+
+    if (!binding) {
+      throw new Error(`Mechanism '${path}' must have a ${type} component`)
+    }
+
+    return binding
+  }
+
+  private getBody(path: string): Body {
+    const body = Object.values(this.entities.get(path)?.components ?? {}).find(isBody)
+
+    if (!body || !isCuboid(body.volume) || body.motionType !== 'kinematic') {
+      throw new Error(`Mechanism '${path}' requires a kinematic cuboid body`)
+    }
+
+    return body
+  }
+
+  bind(
+    entries: Iterable<[string, Entity]>,
+    colliders: Collider[] = [],
+    outputs: Record<string, SignalReference> = {}
+  ): void {
+    this.entities = new Map(entries)
+    this.bindings = []
+    this.colliders = colliders
+
+    readDefinition(outputs, 'Scene signals')
+
+    if (Object.keys(outputs).some((name) => !name.trim())) {
+      throw new Error('Exported signal names must be nonempty')
+    }
+
+    this.outputs = outputs
+    this.signalOrder = []
+
+    for (const [path, entity] of this.entities) {
+      const types = new Set<string>()
+
+      for (const [name, component] of Object.entries(entity.components)) {
+        if (!(component instanceof Mechanism)) {
+          continue
+        }
+
+        const settings = component.settings
+
+        validateMechanismSettings(settings)
+
+        const type = `${settings.type}/${settings.subtype}`
+
+        if (types.has(type) && !['sensor', 'condition'].includes(settings.type)) {
+          throw new Error(`Duplicate ${type} on '${path}'`)
+        }
+
+        types.add(type)
+
+        if (
+          entity.parent ||
+          [entity.rotation[0], entity.rotation[1], entity.rotation[2]].some((value) => Math.abs(value) > 1e-6)
+        ) {
+          throw new Error(`Mechanism '${path}' must be an axis-aligned scene root; apply rotation in Blender`)
+        }
+
+        if (entity.animationMixer?.hasActiveAnimations) {
+          throw new Error(`Mechanism '${path}' cannot also play transform animations`)
+        }
+
+        this.bindings.push({
+          path,
+          name,
+          entity,
+          settings,
+          initialPosition: entity.translation.clone(),
+          elapsed: 0,
+          isActive: false,
+          isDesired: false
+        })
+      }
+    }
+
+    for (const { path, settings, entity } of this.bindings) {
+      if (settings.type === 'interaction') {
+        this.getBinding(settings.surfacePath, 'support')
+        this.getBody(path)
+      }
+
+      if (settings.type === 'actuator') {
+        this.resolveSignal(settings.source)
+
+        if (settings.type === 'actuator' && settings.subtype === 'transform') {
+          this.getBody(path)
+
+          if (
+            Object.values(entity.components).some(
+              (component) => component instanceof Mechanism && component.settings.type === 'interaction'
+            )
+          ) {
+            throw new Error(`'${path}' cannot combine dragging and driven motion`)
+          }
+        } else if (!Object.values(entity.components).some(isLight)) {
+          throw new Error(`Light actuator '${path}' requires a light`)
+        }
+      }
+
+      if (settings.type === 'sensor') {
+        for (const acceptedPath of settings.acceptedPaths) {
+          if (!Object.values(this.entities.get(acceptedPath)?.components ?? {}).some(isBody)) {
+            throw new Error(`Sensor '${path}/${settings.type}' requires a body at '${acceptedPath}'`)
+          }
+
+          if (settings.isSupportRequired) {
+            this.getBinding(acceptedPath, 'interaction')
+          }
+        }
+      }
+    }
+
+    const pending = new Set<Binding>()
+    const visited = new Set<Binding>()
+    const visit = (binding: Binding): void => {
+      if (visited.has(binding)) {
+        return
+      }
+
+      if (pending.has(binding)) {
+        throw new Error(`Signal cycle at '${binding.path}/${binding.name}'`)
+      }
+
+      pending.add(binding)
+
+      if (binding.settings.type === 'condition') {
+        binding.settings.inputs.forEach((input) => visit(this.resolveSignal(input)))
+        this.signalOrder.push(binding)
+      }
+
+      pending.delete(binding)
+      visited.add(binding)
+    }
+
+    this.bindings.forEach(visit)
+    Object.values(outputs).forEach((reference) => this.resolveSignal(reference))
+    this.reset()
+
+    for (const path of this.draggablePaths) {
+      const entity = this.entities.get(path)!
+      const surface = this.getBinding(this.supports.get(path)!, 'support')
+      const body = this.getBody(path)
+      const volume = body.volume as Cuboid
+      const height = surface.entity.translation.y + (surface.settings as SupportMechanic).height
+
+      body.applyTransform(entity)
+
+      if (
+        Math.abs(volume.center.y - volume.extents.y - height) > tolerance ||
+        !this.canSupport(path, entity.translation, entity.translation)
+      ) {
+        throw new Error(`Drag interaction '${path}' must rest completely on its supporting surface`)
+      }
+    }
+  }
+
+  reset(): void {
+    this.heldPath = undefined
+    this.tick = 0
+    this.time = 0
+
+    this.blockedReasons.clear()
+    this.supports.clear()
+    this.dragOrigins.clear()
+
+    for (const binding of this.bindings) {
+      binding.elapsed = 0
+      binding.isActive = false
+      binding.isDesired = false
+      binding.sensor = undefined
+
+      binding.entity.translation.set(binding.initialPosition)
+
+      if (binding.settings.type === 'interaction') {
+        this.supports.set(binding.path, binding.settings.surfacePath)
+      }
+
+      this.refreshBody(binding.entity)
+    }
+
+    this.updateLights()
+    this.clearSignalHistory()
+  }
+
+  private refreshBody(entity: Entity): void {
+    entity.updateTransform()
+
+    for (const body of Object.values(entity.components).filter(isBody)) {
+      body.resetMotion()
+      body.applyTransform(entity)
+    }
+  }
+
+  beginDrag(path: string): boolean {
+    if (!this.draggablePaths.includes(path) || this.heldPath !== undefined) {
+      return false
+    }
+
+    this.heldPath = path
+
+    this.blockedReasons.delete(path)
+
+    return true
+  }
+
+  endDrag(): void {
+    this.heldPath = undefined
+  }
+
+  private canSupport(path: string, start: Vector3, end: Vector3): boolean {
+    const body = this.getBody(path)
+    const volume = body.volume as Cuboid
+    const height = volume.center.y - volume.extents.y
+    const surfaces = this.bindings.filter(
+      (binding) =>
+        binding.settings.type === 'support' &&
+        Math.abs(binding.entity.translation.y + binding.settings.height - height) < tolerance
+    )
+
+    // Cover each support trace with a continuous union of surface intervals.
+    // Endpoint-only tests would allow fast drags across gaps.
+    for (const [x, z] of [
+      [-1, -1],
+      [-1, 1],
+      [1, -1],
+      [1, 1],
+      [0, 0]
+    ]) {
+      const intervals: Array<[number, number]> = []
+
+      for (const surface of surfaces) {
+        const settings = surface.settings as SupportMechanic
+
+        let lower = 0
+        let upper = 1
+
+        for (const [axis, sign, extent] of [
+          [0, x, volume.extents.x],
+          [2, z, volume.extents.z]
+        ]) {
+          const origin = volume.center[axis] + sign * extent
+          const delta = end[axis] - start[axis]
+          const minimum = surface.entity.translation[axis] - settings.halfSize[axis === 0 ? 0 : 1] - 1e-6
+          const maximum = surface.entity.translation[axis] + settings.halfSize[axis === 0 ? 0 : 1] + 1e-6
+
+          if (Math.abs(delta) < 1e-9) {
+            if (origin < minimum || origin > maximum) {
+              upper = -1
+            }
+          } else {
+            const entry = (minimum - origin) / delta
+            const exit = (maximum - origin) / delta
+
+            lower = Math.max(lower, Math.min(entry, exit))
+            upper = Math.min(upper, Math.max(entry, exit))
+          }
+        }
+
+        if (upper >= lower) {
+          intervals.push([lower, upper])
+        }
+      }
+
+      intervals.sort((left, right) => left[0] - right[0])
+
+      let covered = 0
+
+      for (const [lower, upper] of intervals) {
+        if (lower > covered + 1e-8) {
+          break
+        }
+
+        covered = Math.max(covered, upper)
+      }
+
+      if (covered < 1 - 1e-8) {
+        return false
+      }
+    }
+
+    return true
+  }
+
+  slide(path: string, x: number, z: number): boolean {
+    if (this.heldPath !== path || !Number.isFinite(x) || !Number.isFinite(z)) {
+      return false
+    }
+
+    const entity = this.entities.get(path)!
+    const body = this.getBody(path)
+    const volume = body.volume as Cuboid
+    const binding = this.getBinding(path, 'interaction')
+    const settings = binding.settings as InteractionMechanic
+    const target = new Vector3([x, entity.translation.y, z])
+    const snapStep = settings.snapStep ?? 0
+
+    for (const axis of ['x', 'z'] as const) {
+      if (!(settings.movementAxes ?? 'xz').includes(axis)) {
+        target[axis] = entity.translation[axis]
+      } else if (snapStep > 0) {
+        const origin = binding.initialPosition[axis]
+
+        target[axis] = origin + Math.round((target[axis] - origin) / snapStep) * snapStep
+      }
+    }
+
+    if (!target.every(Number.isFinite)) {
+      return false
+    }
+
+    const displacement = Vector3.subtract(target, entity.translation)
+    const probe = new Cuboid({
+      origin: Vector3.subtract(volume.center, entity.translation),
+      extents: Vector3.subtract(volume.extents, new Vector3([0.001, 0.001, 0.001]))
+    })
+
+    if (displacement.magnitude < 1e-8) {
+      return true
+    }
+
+    if (!this.canSupport(path, entity.translation, target)) {
+      this.blockedReasons.set(path, 'unsupported')
+
+      return false
+    }
+
+    probe.applyTransform(entity)
+
+    const dynamicBodies: Body[] = []
+    const blockers = [
+      ...this.colliders,
+      ...Array.from(this.entities.values()).flatMap((other) => {
+        return Object.values(other.components)
+          .filter(isBody)
+          .filter((candidate) => candidate !== body)
+          .map((candidate) => {
+            candidate.applyTransform(other)
+
+            if (candidate.isDynamic) {
+              dynamicBodies.push(candidate)
+            }
+
+            return candidate
+          })
+          .filter((candidate) => !candidate.isDynamic)
+          .map((candidate) => candidate.volume)
+      })
+    ]
+
+    for (const collider of blockers) {
+      const hit = sweepVolume(probe, displacement, collider)
+
+      if (hit && hit.fraction < 1) {
+        this.blockedReasons.set(path, 'collision')
+
+        return false
+      }
+    }
+
+    let fraction = 1
+
+    for (const candidate of dynamicBodies) {
+      const contacts = this.dispatcher.detectCollisions(probe, candidate.volume) ?? []
+
+      // A small bounded overlap lets the solver maintain pushing contact across fixed steps.
+      const contactAllowance = 0.02
+
+      if (contacts.length) {
+        for (const contact of contacts) {
+          const closingDistance = Vector3.calculateDotProduct(displacement, contact.normal)
+
+          if (closingDistance > 0) {
+            fraction = Math.min(fraction, Math.max(0, contactAllowance - contact.penetrationDepth) / closingDistance)
+          }
+        }
+      } else {
+        const hit = sweepVolume(probe, displacement, candidate.volume)
+
+        if (hit) {
+          const closingDistance = -Vector3.calculateDotProduct(displacement, hit.normal)
+
+          if (closingDistance > 0) {
+            fraction = Math.min(fraction, hit.fraction + contactAllowance / closingDistance)
+          }
+        }
+      }
+    }
+
+    if (fraction < 1) {
+      target.set(entity.translation)
+      target.add(displacement.scale(fraction))
+    }
+
+    if (!this.dragOrigins.has(path)) {
+      this.dragOrigins.set(path, entity.translation.clone())
+    }
+
+    this.blockedReasons.delete(path)
+    entity.translation.set(target)
+    this.refreshBody(entity)
+
+    const surface = this.bindings.find((binding) => {
+      if (binding.settings.type !== 'support') {
+        return false
+      }
+
+      const height = binding.entity.translation.y + binding.settings.height
+
+      return (
+        Math.abs(height - (volume.center.y - volume.extents.y)) < tolerance &&
+        Math.abs(target.x - binding.entity.translation.x) <= binding.settings.halfSize[0] &&
+        Math.abs(target.z - binding.entity.translation.z) <= binding.settings.halfSize[1]
+      )
+    })
+
+    this.supports.set(path, surface!.path)
+
+    return true
+  }
+
+  private countOccupants(binding: Binding, settings: SensorMechanic): number {
+    const sensor = new Cuboid({ origin: new Vector3(settings.offset), extents: new Vector3(settings.shape.extents) })
+
+    sensor.applyTransform(binding.entity)
+
+    const bounds = calculateColliderBoundingBox(sensor)
+
+    const evaluation: SensorEvaluation = { count: 0, candidates: [] }
+
+    for (const path of settings.acceptedPaths) {
+      const entity = this.entities.get(path)!
+      const body = Object.values(entity.components).find(isBody)!
+
+      body.applyTransform(entity)
+
+      const isSupported = settings.isSupportRequired
+        ? this.canSupport(path, entity.translation, entity.translation)
+        : null
+
+      const volume = body.volume
+      const bodyBounds = calculateColliderBoundingBox(volume)
+
+      let isInside = false
+      let point: Tuple3 | undefined
+
+      if (settings.test === 'overlap') {
+        isInside = (this.dispatcher.detectCollisions(sensor, volume)?.length ?? 0) > 0
+      } else if (settings.test === 'contained') {
+        isInside = [0, 1, 2].every(
+          (axis) => bodyBounds.minimum[axis] >= bounds.minimum[axis] && bodyBounds.maximum[axis] <= bounds.maximum[axis]
+        )
+      } else {
+        const testedPoint = volume.center.clone()
+
+        if (settings.test === 'footPoint') {
+          testedPoint.y = bodyBounds.minimum.y
+        }
+
+        isInside = [0, 1, 2].every(
+          (axis) => testedPoint[axis] >= bounds.minimum[axis] && testedPoint[axis] <= bounds.maximum[axis]
+        )
+      }
+
+      if (settings.test === 'center' || settings.test === 'footPoint') {
+        point = [
+          volume.center.x,
+          settings.test === 'footPoint' ? bodyBounds.minimum.y : volume.center.y,
+          volume.center.z
+        ]
+      }
+
+      const isHeld = path === this.heldPath
+      const isCounted = isInside && !(settings.isReleaseRequired && isHeld) && isSupported !== false
+
+      evaluation.candidates.push({ path, isInside, isHeld, isSupported, isCounted, point })
+
+      evaluation.count += Number(isCounted)
+    }
+
+    binding.sensor = evaluation
+
+    return evaluation.count
+  }
+
+  private updateSignal(binding: Binding, isDesired: boolean, delay: number, deltaTime: number): void {
+    binding.isDesired = isDesired
+
+    if (isDesired === binding.isActive) {
+      binding.elapsed = 0
+
+      return
+    }
+
+    binding.elapsed += deltaTime
+
+    if (binding.elapsed + 1e-8 >= delay) {
+      binding.isActive = isDesired
+      binding.elapsed = 0
+    }
+  }
+
+  private updateLights(): void {
+    for (const { settings, entity } of this.bindings) {
+      if (settings.type === 'actuator' && settings.subtype === 'light') {
+        for (const light of Object.values(entity.components).filter(isLight)) {
+          light.intensity = this.readSignal(settings.source) ? settings.activeIntensity : settings.inactiveIntensity
+        }
+      }
+    }
+  }
+
+  update(deltaTime: number): void {
+    if (!Number.isFinite(deltaTime) || deltaTime < 0) {
+      throw new Error('Mechanics delta time must be finite and nonnegative')
+    }
+
+    this.tick++
+    this.time += deltaTime
+
+    for (const binding of this.bindings) {
+      const settings = binding.settings
+
+      if (settings.type === 'sensor') {
+        const isOccupied = this.countOccupants(binding, settings) >= settings.minimumCount
+
+        this.updateSignal(binding, isOccupied, isOccupied ? settings.activationDelay : settings.releaseDelay, deltaTime)
+      }
+    }
+
+    for (const binding of this.signalOrder) {
+      const settings = binding.settings
+
+      if (settings.type !== 'condition') {
+        continue
+      }
+
+      const values = settings.inputs.map((input) => this.readSignal(input))
+      const isDesired =
+        settings.operation === 'all'
+          ? values.every(Boolean)
+          : settings.operation === 'any'
+            ? values.some(Boolean)
+            : !values[0]
+
+      binding.isDesired = isDesired
+
+      if (settings.isLatched && binding.isActive) {
+        continue
+      }
+
+      this.updateSignal(binding, isDesired, isDesired ? settings.activationDelay : settings.releaseDelay, deltaTime)
+    }
+
+    for (const binding of this.bindings) {
+      if (binding.settings.type !== 'actuator' || binding.settings.subtype !== 'transform') {
+        continue
+      }
+
+      const settings = binding.settings
+      const target = binding.initialPosition.clone()
+
+      if (this.readSignal(settings.source)) {
+        target.add(new Vector3(settings.offset))
+      }
+
+      const displacement = Vector3.subtract(target, binding.entity.translation)
+      const distance = displacement.magnitude
+
+      if (distance < 1e-8) {
+        continue
+      }
+
+      displacement.scale(Math.min(1, (settings.speed * deltaTime) / distance))
+      binding.entity.translation.add(displacement)
+      this.refreshBody(binding.entity)
+
+      for (const [path, surfacePath] of this.supports) {
+        if (surfacePath === binding.path) {
+          const entity = this.entities.get(path)!
+
+          entity.translation.add(displacement)
+          this.refreshBody(entity)
+        }
+      }
+    }
+
+    if (deltaTime > 0) {
+      for (const path of this.draggablePaths) {
+        const entity = this.entities.get(path)!
+        const body = this.getBody(path)
+        const origin = this.dragOrigins.get(path)
+
+        // Drag poses are already applied; expose their velocity without integrating the displacement twice.
+        body.setKinematicTarget(entity.translation, entity.rotation, deltaTime)
+
+        if (origin) {
+          body.linearVelocity.set(Vector3.subtract(entity.translation, origin).scale(1 / deltaTime))
+        }
+      }
+
+      this.dragOrigins.clear()
+    }
+
+    this.updateLights()
+    this.recordSignals()
+  }
+}

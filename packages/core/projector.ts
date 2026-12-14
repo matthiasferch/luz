@@ -51,7 +51,11 @@ export abstract class Projector extends Component {
     this.recalculateFrustum()
   }
 
-  update(transform: Transform, _deltaTime: number) {
+  update(transform: Transform, _deltaTime: number): void {
+    this.applyTransform(transform)
+  }
+
+  applyTransform(transform: Transform): void {
     Quaternion.multiply(transform.worldRotation, Projector.blenderAxisCorrectionQuaternion, this.correctedRotation)
     Matrix4.multiply(transform.modelMatrix, Projector.blenderAxisCorrectionMatrix, this.correctedModelMatrix)
     this.updateFromMatrix(this.correctedModelMatrix)

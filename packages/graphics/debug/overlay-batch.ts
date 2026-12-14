@@ -26,7 +26,7 @@ export class OverlayBatch {
     this.length = 0
   }
 
-  append(vertices: number[]): void {
+  append(vertices: readonly number[]): void {
     const count = vertices.length
 
     if (this.length + count > this.vertices.length) {

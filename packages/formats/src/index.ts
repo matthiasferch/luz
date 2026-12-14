@@ -71,3 +71,16 @@ export type {
 } from './scene'
 export { materialNodeLayouts } from './material-node'
 export type { MaterialNode, MaterialNodeType, NodeLayout } from './material-node'
+
+export type {
+  SignalReference,
+  SupportMechanic,
+  InteractionMechanic,
+  SensorMechanic,
+  ConditionMechanic,
+  ActuatorMechanic,
+  TransformActuator,
+  LightActuator,
+  MechanismSettings,
+  MechanismDefinition
+} from './mechanics'

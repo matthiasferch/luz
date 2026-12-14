@@ -34,12 +34,12 @@ export class Camera extends Projector {
   @Serialize()
   fStop: number = 2.8
 
-  update(transform: Transform, deltaTime: number): void {
+  applyTransform(transform: Transform): void {
     const position = transform.worldTranslation
     const target = this.trackingTarget?.worldTranslation
 
     if (!this.trackTargetPath || !target || position.equals(target)) {
-      super.update(transform, deltaTime)
+      super.applyTransform(transform)
 
       return
     }

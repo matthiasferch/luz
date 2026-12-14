@@ -1,3 +1,4 @@
+import type { MechanismDefinition } from './mechanics'
 import type { ModelDefinition } from './model'
 import type { MotionType } from './motion-type'
 import type { PlaybackMode } from './playback-mode'
@@ -105,6 +106,7 @@ export interface BodyDefinition {
 }
 
 export interface ComponentDefinitions {
+  mechanism: MechanismDefinition
   animation: AnimationDocument
   body: BodyDefinition
   camera: CameraDefinition

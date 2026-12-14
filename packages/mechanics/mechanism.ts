@@ -1,0 +1,206 @@
+import { Component } from '@luz/core'
+import type { Transform } from '@luz/core'
+import type { MechanismSettings, SignalReference } from '@luz/formats'
+import { Register, Serialize, readDefinition } from '@luz/serialization'
+
+export function validateSignalReference(value: unknown): asserts value is SignalReference {
+  const reference = readDefinition(value, 'Signal reference')
+
+  if (
+    typeof reference.entityPath !== 'string' ||
+    !reference.entityPath ||
+    typeof reference.component !== 'string' ||
+    !reference.component ||
+    reference.output !== 'active' ||
+    Object.keys(reference).some((key) => !['entityPath', 'component', 'output'].includes(key))
+  ) {
+    throw new Error('Signal reference requires entityPath, component, and output: active')
+  }
+}
+
+export function validateMechanismSettings(value: unknown): asserts value is MechanismSettings {
+  const data = readDefinition(value, 'Mechanism settings')
+  const fields = new Set(['type', 'subtype'])
+  const requireNumber = (key: string, minimum = 0, isStrict = false): void => {
+    const number = data[key]
+
+    fields.add(key)
+
+    if (typeof number !== 'number' || !Number.isFinite(number) || (isStrict ? number <= minimum : number < minimum)) {
+      throw new Error(`Invalid mechanism ${key}`)
+    }
+  }
+
+  const requireBoolean = (key: string): void => {
+    fields.add(key)
+
+    if (typeof data[key] !== 'boolean') {
+      throw new Error(`Invalid mechanism ${key}`)
+    }
+  }
+
+  const requireChoice = (key: string, choices: string[]): void => {
+    fields.add(key)
+
+    if (typeof data[key] !== 'string' || !choices.includes(data[key] as string)) {
+      throw new Error(`Invalid mechanism ${key}`)
+    }
+  }
+
+  const requireVector = (key: string, length: number, isPositive = false): void => {
+    const vector = data[key]
+
+    fields.add(key)
+
+    if (
+      !Array.isArray(vector) ||
+      vector.length !== length ||
+      vector.some((number) => typeof number !== 'number' || !Number.isFinite(number) || (isPositive && number <= 0))
+    ) {
+      throw new Error(`Invalid mechanism ${key}`)
+    }
+  }
+
+  switch (data.type) {
+    case 'support':
+      requireChoice('subtype', ['surface'])
+      requireVector('halfSize', 2, true)
+      requireNumber('height', -Infinity)
+      break
+    case 'interaction':
+      requireChoice('subtype', ['drag'])
+      requireChoice('mode', ['surface'])
+
+      for (const key of ['liftOffset', 'liftDuration', 'settleDuration', 'touchRadius', 'snapStep']) {
+        if (key in data) {
+          requireNumber(key)
+        }
+      }
+
+      if ('movementAxes' in data) {
+        requireChoice('movementAxes', ['xz', 'x', 'z'])
+      }
+
+      fields.add('surfacePath')
+
+      if (typeof data.surfacePath !== 'string' || !data.surfacePath) {
+        throw new Error('Invalid starting surface')
+      }
+
+      break
+    case 'sensor': {
+      requireChoice('subtype', ['presence'])
+      fields.add('shape')
+      fields.add('acceptedPaths')
+
+      const shape = readDefinition(data.shape, 'Sensor shape')
+      const extents = shape.extents
+
+      if (
+        shape.type !== 'box' ||
+        Object.keys(shape).some((key) => !['type', 'extents'].includes(key)) ||
+        !Array.isArray(extents) ||
+        extents.length !== 3 ||
+        extents.some((number) => typeof number !== 'number' || !Number.isFinite(number) || number <= 0)
+      ) {
+        throw new Error('Invalid sensor box')
+      }
+
+      const paths = data.acceptedPaths
+
+      if (
+        !Array.isArray(paths) ||
+        !paths.length ||
+        paths.some((path) => typeof path !== 'string' || !path) ||
+        new Set(paths).size !== paths.length
+      ) {
+        throw new Error('Invalid acceptedPaths')
+      }
+
+      requireVector('offset', 3)
+      requireChoice('test', ['center', 'footPoint', 'overlap', 'contained'])
+      requireNumber('minimumCount', 1)
+
+      if (!Number.isInteger(data.minimumCount)) {
+        throw new Error('minimumCount must be an integer')
+      }
+
+      requireBoolean('isReleaseRequired')
+      requireBoolean('isSupportRequired')
+      requireNumber('activationDelay')
+      requireNumber('releaseDelay')
+      break
+    }
+    case 'condition':
+      requireChoice('subtype', ['signal'])
+      requireChoice('operation', ['all', 'any', 'not'])
+      fields.add('inputs')
+
+      if (
+        !Array.isArray(data.inputs) ||
+        !data.inputs.length ||
+        (data.operation === 'not' && data.inputs.length !== 1)
+      ) {
+        throw new Error('Invalid signal condition inputs')
+      }
+
+      data.inputs.forEach(validateSignalReference)
+      requireBoolean('isLatched')
+      requireNumber('activationDelay')
+      requireNumber('releaseDelay')
+      break
+    case 'actuator':
+      requireChoice('subtype', ['transform', 'light'])
+      fields.add('source')
+      validateSignalReference(data.source)
+
+      if (data.subtype === 'transform') {
+        requireVector('offset', 3)
+        requireNumber('speed', 0, true)
+      } else {
+        requireNumber('activeIntensity')
+        requireNumber('inactiveIntensity')
+      }
+
+      break
+    default:
+      throw new Error(`Unknown mechanism type: ${String(data.type)}`)
+  }
+
+  if (Object.keys(data).some((key) => !fields.has(key))) {
+    throw new Error('Unknown mechanism setting')
+  }
+}
+
+@Register('mechanism')
+export class Mechanism extends Component {
+  readonly type = 'mechanism'
+  readonly timestep: Component.Timestep = 'fixed'
+
+  @Serialize()
+  readonly schemaVersion = 4
+
+  @Serialize()
+  settings: MechanismSettings
+
+  constructor(settings: MechanismSettings = { type: 'support', subtype: 'surface', halfSize: [1, 1], height: 0 }) {
+    super()
+    validateMechanismSettings(settings)
+
+    this.settings = settings
+  }
+
+  update(_transform: Transform, _deltaTime: number): void {}
+
+  static async deserialize(value: unknown): Promise<Mechanism> {
+    const data = readDefinition(value, 'Mechanism')
+
+    if (data.schemaVersion !== 4) {
+      throw new Error('Mechanism requires schemaVersion 4; re-export the scene')
+    }
+
+    validateMechanismSettings(data.settings)
+
+    return (await super.deserialize(data)) as Mechanism
+  }
+}

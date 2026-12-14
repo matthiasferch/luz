@@ -7,11 +7,31 @@
     "$schema": {
       "type": "string"
     },
-    "linearDamping": { "type": "number", "minimum": 0, "default": 0.02 },
-    "angularDamping": { "type": "number", "minimum": 0, "default": 0.05 },
-    "fixedTimeStep": { "type": "number", "exclusiveMinimum": 0, "default": 0.016666666666666666 },
-    "maximumSubsteps": { "type": "integer", "minimum": 1, "default": 4 },
-    "synchronizationPolicy": { "type": "string", "enum": ["drop", "retain"], "default": "drop" },
+    "linearDamping": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0.02
+    },
+    "angularDamping": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0.05
+    },
+    "fixedTimeStep": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 0.016666666666666666
+    },
+    "maximumSubsteps": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 4
+    },
+    "synchronizationPolicy": {
+      "type": "string",
+      "enum": ["drop", "retain"],
+      "default": "drop"
+    },
     "gravity": {
       "type": "array",
       "items": {
@@ -66,6 +86,12 @@
         ]
       },
       "default": {}
+    },
+    "signals": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "mechanism.schema.json#/definitions/signalReference"
+      }
     }
   },
   "required": ["entities"],

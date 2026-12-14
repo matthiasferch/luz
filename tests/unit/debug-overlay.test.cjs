@@ -708,3 +708,27 @@ describe('Debug geometry pooling', () => {
     assert.equal(borrowedObjects.size, 0)
   })
 })
+describe('host overlay lines', () => {
+  it('draws supplied segments with depth and style settings, reuses buffers, and releases removed groups', () => {
+    const fixture = createFixture()
+    const vertices = [0, 0, 0, 1, 1, 1]
+    const overlayFrame = { ...frame, lines: [{ vertices, color: [0, 1, 0], isDashed: true }] }
+
+    renderFixture(fixture, { overlayDepthMode: 'visible', overlayOpacity: 0.7 }, overlayFrame)
+    assert.deepEqual(fixture.draws[0].vertices, vertices)
+    assert.equal(fixture.draws[0].uniforms.depthMode, 1)
+    assert.equal(fixture.draws[0].uniforms.opacity, 0.7)
+    assert.equal(fixture.draws[0].uniforms.isDashed, true)
+    assert.deepEqual(Array.from(fixture.draws[0].uniforms.baseColor), [0, 1, 0])
+    renderFixture(fixture, { overlayDepthMode: 'always' }, overlayFrame)
+    assert.equal(fixture.resources.length, 1)
+    assert.equal(fixture.draws[1].uniforms.depthMode, 2)
+    renderFixture(fixture, {}, frame)
+    assert.equal(fixture.destroyed.length, 1)
+    assert.equal(fixture.destroyedPrimitives.length, 1)
+    renderFixture(fixture, { areGeometryOverlaysVisible: false }, overlayFrame)
+    assert.equal(fixture.draws.length, 2)
+    fixture.overlay.destroy()
+    assert.equal(fixture.destroyed.length, 1)
+  })
+})

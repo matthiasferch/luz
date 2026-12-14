@@ -7,7 +7,8 @@
     "@luz/formats": "*",
     "@luz/math": "*",
     "@luz/physics": "*",
-    "@luz/serialization": "*"
+    "@luz/serialization": "*",
+    "@luz/mechanics": "*"
   },
   "scripts": {
     "test": "npm --prefix ../tests test -- --grep Scene",

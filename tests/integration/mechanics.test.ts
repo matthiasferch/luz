@@ -1,0 +1,602 @@
+import { expect } from 'chai'
+import { Scene } from '@luz/scene'
+import { Entity } from '@luz/core'
+import { isBody } from '@luz/physics'
+import { Mechanism } from '@luz/mechanics'
+import type { MechanismSettings, SensorMechanic, SignalReference } from '@luz/formats'
+
+const signal = (entityPath: string, component: string): SignalReference => ({ entityPath, component, output: 'active' })
+
+const createSensor = (acceptedPaths: string[], extents: [number, number, number]): SensorMechanic => ({
+  type: 'sensor',
+  subtype: 'presence',
+  shape: { type: 'box', extents },
+  offset: [0, 0, 0],
+  acceptedPaths,
+  test: 'footPoint',
+  minimumCount: 1,
+  isReleaseRequired: true,
+  isSupportRequired: true,
+  activationDelay: 0.15,
+  releaseDelay: 0.1
+})
+
+const createMechanism = (settings: MechanismSettings) => ({ type: 'mechanism', schemaVersion: 4, settings })
+
+const createMovable = (x: number, z: number) => ({
+  translation: [x, 0.3, z],
+  components: {
+    body: { type: 'body', motionType: 'kinematic', volume: { type: 'cuboid', extents: [0.3, 0.3, 0.3] } },
+    movable: createMechanism({ type: 'interaction', subtype: 'drag', mode: 'surface', surfacePath: 'Floor' })
+  }
+})
+
+const createScene = () =>
+  Scene.deserialize({
+    signals: { completion: signal('Exit', 'condition'), powered: signal('Plate', 'sensor') },
+    entities: {
+      Floor: {
+        components: { surface: createMechanism({ type: 'support', subtype: 'surface', halfSize: [4, 3], height: 0 }) }
+      },
+      Cube: createMovable(0, 1),
+      Cell: createMovable(-2, 1),
+      Plate: {
+        components: {
+          sensor: createMechanism(createSensor(['Cube'], [0.4, 0.1, 0.4])),
+          power: createMechanism({
+            type: 'condition',
+            subtype: 'signal',
+            operation: 'all',
+            inputs: [signal('Plate', 'sensor')],
+            isLatched: false,
+            activationDelay: 0,
+            releaseDelay: 0
+          })
+        }
+      },
+      Lift: {
+        translation: [-2, -0.2, -4],
+        components: {
+          body: { type: 'body', motionType: 'kinematic', volume: { type: 'cuboid', extents: [1, 0.2, 1] } },
+          surface: createMechanism({ type: 'support', subtype: 'surface', halfSize: [1, 1], height: 0.2 }),
+          mover: createMechanism({
+            type: 'actuator',
+            subtype: 'transform',
+            source: signal('Plate', 'power'),
+            offset: [0, 2, 0],
+            speed: 2
+          })
+        }
+      },
+      Exit: {
+        translation: [-2, 2, -4],
+        components: {
+          sensor: createMechanism(createSensor(['Cell'], [0.4, 0.1, 0.4])),
+          condition: createMechanism({
+            type: 'condition',
+            subtype: 'signal',
+            operation: 'all',
+            inputs: [signal('Exit', 'sensor'), signal('Plate', 'sensor')],
+            isLatched: true,
+            activationDelay: 0.3,
+            releaseDelay: 0
+          })
+        }
+      },
+      Wall: {
+        translation: [2, 0.5, 0],
+        components: {
+          body: { type: 'body', motionType: 'static', volume: { type: 'cuboid', extents: [0.05, 0.5, 2] } }
+        }
+      }
+    }
+  })
+
+const advance = (scene: Scene, seconds: number) => {
+  for (let step = 0; step < Math.ceil(seconds * 60); step++) {
+    scene.update(1 / 60)
+  }
+}
+
+describe('Mechanics', () => {
+  it('pushes dynamic bodies without tunneling or turning them into drag targets', async () => {
+    const scene = await createScene()
+
+    scene.entities.Ground = await Entity.deserialize({
+      translation: [0, -0.2, 0],
+      components: { body: { type: 'body', motionType: 'static', volume: { type: 'cuboid', extents: [4, 0.2, 3] } } }
+    })
+    scene.entities.Crate = await Entity.deserialize({
+      translation: [1, 0.3, 1],
+      components: {
+        body: { type: 'body', motionType: 'dynamic', mass: 0.6, volume: { type: 'cuboid', extents: [0.3, 0.3, 0.3] } }
+      }
+    })
+
+    const initialCratePosition = Array.from(scene.entities.Crate.translation)
+
+    scene.captureSimulationState()
+    advance(scene, 1)
+    expect(scene.mechanics.beginDrag('Crate')).to.equal(false)
+    expect(scene.mechanics.beginDrag('Cube')).to.equal(true)
+    expect(scene.mechanics.slide('Cube', 1.5, 1)).to.equal(true)
+    expect(scene.entities.Cube.translation.x).to.be.lessThan(0.43)
+
+    for (let event = 0; event < 10; event++) {
+      expect(scene.mechanics.slide('Cube', 1.5, 1)).to.equal(true)
+      expect(scene.entities.Cube.translation.x).to.be.lessThan(0.43)
+    }
+
+    scene.update(1 / 60)
+
+    const crate = Object.values(scene.entities.Crate.components).find(isBody)!
+
+    expect(crate.linearVelocity.x).to.be.greaterThan(0)
+    expect(scene.entities.Crate.translation.x).to.be.greaterThan(1)
+    expect(crate.isSleeping).to.equal(false)
+    expect(scene.mechanics.slide('Cube', -0.5, 1)).to.equal(true)
+    expect(scene.entities.Cube.translation.x).to.be.closeTo(-0.5, 1e-5)
+    scene.mechanics.endDrag()
+    advance(scene, 0.3)
+    expect(Array.from(scene.entities.Crate.translation).every(Number.isFinite)).to.equal(true)
+    expect(scene.entities.Cube.translation.x).to.be.closeTo(-0.5, 1e-5)
+    scene.resetSimulation()
+    expect(Array.from(scene.entities.Crate.translation)).to.deep.equal(initialCratePosition)
+    expect(crate.linearVelocity.magnitude).to.equal(0)
+  })
+  it('constrains and snaps movement before checking support and collisions', async () => {
+    const scene = await createScene()
+    const settings = (scene.entities.Cube.components.movable as Mechanism).settings
+
+    if (settings.type !== 'interaction') {
+      throw new Error('Expected drag settings')
+    }
+
+    settings.movementAxes = 'x'
+    settings.snapStep = 0.5
+
+    const height = scene.entities.Cube.translation.y
+
+    scene.captureSimulationState()
+    scene.mechanics.beginDrag('Cube')
+    expect(scene.mechanics.slide('Cube', 0.74, -2)).to.equal(true)
+    expect(Array.from(scene.entities.Cube.translation)).to.deep.equal([0.5, height, 1])
+    expect(scene.mechanics.slide('Cube', 3, -2)).to.equal(false)
+    expect(scene.mechanics.slide('Cube', 5, -2)).to.equal(false)
+    scene.mechanics.endDrag()
+    scene.mechanics.beginDrag('Cube')
+    expect(scene.mechanics.slide('Cube', 1.24, -2)).to.equal(true)
+    expect(scene.entities.Cube.translation.x).to.equal(1)
+    scene.mechanics.endDrag()
+
+    settings.movementAxes = 'z'
+    settings.snapStep = 0.5
+
+    scene.captureSimulationState()
+    scene.mechanics.beginDrag('Cube')
+    expect(scene.mechanics.slide('Cube', -3, 0.26)).to.equal(true)
+    expect(Array.from(scene.entities.Cube.translation)).to.deep.equal([1, height, 0.5])
+
+    const detachedSettings = scene.mechanics.getInteraction('Cube')
+
+    detachedSettings.snapStep = 9
+
+    expect(scene.mechanics.getInteraction('Cube').snapStep).to.equal(0.5)
+  })
+  it('round-trips authored settings without transient state', async () => {
+    const component = new Mechanism({ type: 'interaction', subtype: 'drag', mode: 'surface', surfacePath: 'Floor' })
+    const serialized = component.serialize()
+    const restored = await Mechanism.deserialize(serialized)
+
+    expect(restored.settings).to.deep.equal(component.settings)
+    expect(serialized).to.deep.equal({ type: 'mechanism', schemaVersion: 4, settings: component.settings })
+  })
+  it('requires released accepted objects and debounces plate activation and release', async () => {
+    const scene = await createScene()
+
+    scene.mechanics.beginDrag('Cell')
+    expect(scene.mechanics.slide('Cell', 0, 0)).to.equal(true)
+    scene.mechanics.endDrag()
+    advance(scene, 0.3)
+    expect(scene.mechanics.getSignal('powered')).to.equal(false)
+    scene.mechanics.beginDrag('Cell')
+    scene.mechanics.slide('Cell', -2, 1)
+    scene.mechanics.endDrag()
+    scene.mechanics.beginDrag('Cube')
+    expect(scene.mechanics.slide('Cube', 0, 0)).to.equal(true)
+    advance(scene, 0.3)
+    expect(scene.mechanics.getSignal('powered')).to.equal(false)
+    scene.mechanics.endDrag()
+    advance(scene, 0.1)
+    expect(scene.mechanics.getSignal('powered')).to.equal(false)
+    advance(scene, 0.06)
+    expect(scene.mechanics.getSignal('powered')).to.equal(true)
+    scene.mechanics.beginDrag('Cube')
+    advance(scene, 0.11)
+    expect(scene.mechanics.getSignal('powered')).to.equal(false)
+  })
+  it('blocks fast drags through thin walls, across gaps, and onto elevated platforms', async () => {
+    const scene = await createScene()
+
+    scene.mechanics.beginDrag('Cube')
+    expect(scene.mechanics.slide('Cube', 3, 1)).to.equal(false)
+    expect(scene.mechanics.slide('Cube', -2, -6)).to.equal(false)
+    expect(scene.entities.Cube.translation.xyz).to.deep.equal([0, Math.fround(0.3), 1])
+    expect(scene.mechanics.slide('Cube', NaN, 1)).to.equal(false)
+  })
+  it('carries a cell on a powered lift, latches an application signal, and restores the entire level', async () => {
+    const scene = await createScene()
+
+    scene.mechanics.beginDrag('Cell')
+    expect(scene.mechanics.slide('Cell', -2, -4)).to.equal(true)
+    scene.mechanics.endDrag()
+    scene.mechanics.beginDrag('Cube')
+    expect(scene.mechanics.slide('Cube', 0, 0)).to.equal(true)
+    scene.mechanics.endDrag()
+    advance(scene, 2)
+    expect(scene.entities.Cell.translation.y).to.be.closeTo(2.3, 1e-5)
+    expect(scene.mechanics.getSignal('completion')).to.equal(true)
+    expect(scene.mechanics.beginDrag('Cell')).to.equal(true)
+    scene.resetSimulation()
+    expect(scene.mechanics.getSignal('completion')).to.equal(false)
+    expect(scene.entities.Cell.translation.xyz).to.deep.equal([-2, Math.fround(0.3), 1])
+    expect(scene.entities.Lift.translation.y).to.be.closeTo(-0.2, 1e-5)
+    expect(scene.mechanics.beginDrag('Cell')).to.equal(true)
+  })
+  it('rejects broken authored references', async () => {
+    try {
+      await Scene.deserialize({ entities: { Cell: createMovable(0, 0) } })
+      expect.fail('Expected missing support to fail')
+    } catch (error) {
+      expect(String(error)).to.contain("'Floor' must have a support")
+    }
+  })
+})
+
+const createCondition = (operation: 'all' | 'any' | 'not', inputs: SignalReference[], isLatched = false) =>
+  createMechanism({
+    type: 'condition',
+    subtype: 'signal',
+    operation,
+    inputs,
+    isLatched,
+    activationDelay: 0,
+    releaseDelay: 0
+  })
+
+const createDetectionScene = (test: SensorMechanic['test'], x = 0.8, minimumCount = 1) =>
+  Scene.deserialize({
+    gravity: [0, 0, 0],
+    signals: { occupied: signal('Detector', 'sensor') },
+    entities: {
+      Ball: {
+        translation: [x, 0, 0],
+        components: { body: { type: 'body', motionType: 'dynamic', volume: { type: 'sphere', radius: 0.5 } } }
+      },
+      Detector: {
+        components: {
+          sensor: createMechanism({
+            ...createSensor(['Ball'], [0.5, 0.5, 0.5]),
+            test,
+            minimumCount,
+            isReleaseRequired: false,
+            isSupportRequired: false,
+            activationDelay: 0,
+            releaseDelay: 0
+          })
+        }
+      }
+    }
+  })
+
+describe('General signals', () => {
+  it('detects dynamic bodies with overlap, center, foot point, and containment tests', async () => {
+    for (const [test, x, isExpected] of [
+      ['overlap', 0.8, true],
+      ['center', 0.8, false],
+      ['contained', 0.1, false],
+      ['contained', 0, true],
+      ['footPoint', 0, true],
+      ['overlap', 2, false]
+    ] as const) {
+      const scene = await createDetectionScene(test, x)
+
+      scene.mechanics.update(1 / 60)
+      expect(scene.mechanics.getSignal('occupied'), test).to.equal(isExpected)
+    }
+
+    const scene = await createDetectionScene('overlap', 0, 2)
+
+    scene.mechanics.update(1 / 60)
+    expect(scene.mechanics.getSignal('occupied')).to.equal(false)
+  })
+  it('orders chained condition independently of component order and latches until reset', async () => {
+    const scene = await createDetectionScene('center', 0)
+    const entity = scene.entities.Detector
+
+    entity.components.latched = new Mechanism({
+      type: 'condition',
+      subtype: 'signal',
+      operation: 'all',
+      inputs: [signal('Detector', 'either'), signal('Detector', 'sensor')],
+      isLatched: true,
+      activationDelay: 0.2,
+      releaseDelay: 0
+    })
+    entity.components.either = await Mechanism.deserialize(
+      createCondition('any', [signal('Detector', 'sensor'), signal('Detector', 'inverted')])
+    )
+    entity.components.inverted = await Mechanism.deserialize(createCondition('not', [signal('Detector', 'sensor')]))
+
+    scene.captureSimulationState()
+    scene.mechanics.update(0.1)
+    expect(scene.mechanics.readSignal(signal('Detector', 'latched'))).to.equal(false)
+    scene.mechanics.update(0.1)
+    expect(scene.mechanics.readSignal(signal('Detector', 'latched'))).to.equal(true)
+    expect(scene.mechanics.readSignal(signal('Detector', 'inverted'))).to.equal(false)
+
+    scene.entities.Ball.translation.x = 3
+
+    scene.entities.Ball.updateTransform()
+    scene.mechanics.update(0.1)
+    expect(scene.mechanics.readSignal(signal('Detector', 'inverted'))).to.equal(true)
+    expect(scene.mechanics.readSignal(signal('Detector', 'latched'))).to.equal(true)
+    expect(scene.mechanics.getSignal('missing')).to.equal(undefined)
+    scene.resetSimulation()
+    expect(scene.mechanics.readSignal(signal('Detector', 'latched'))).to.equal(false)
+  })
+  it('rejects signal cycles, missing components, and invalid output names', async () => {
+    const scene = await createDetectionScene('center')
+
+    scene.entities.Detector.components.loop = await Mechanism.deserialize(
+      createCondition('all', [signal('Detector', 'loop')])
+    )
+
+    expect(() => scene.captureSimulationState()).to.throw('Signal cycle')
+    delete scene.entities.Detector.components.loop
+    scene.entities.Detector.components.broken = await Mechanism.deserialize(
+      createCondition('all', [signal('Detector', 'missing')])
+    )
+
+    expect(() => scene.captureSimulationState()).to.throw('Missing active output')
+    expect(() =>
+      scene.mechanics.readSignal({ ...signal('Detector', 'sensor'), output: 'other' } as unknown as SignalReference)
+    ).to.throw('Signal reference')
+  })
+  it('rejects old contracts and invalid authoring settings', async () => {
+    for (const definition of [
+      { type: 'mechanism', schemaVersion: 1, settings: { type: 'plate' } },
+      { type: 'mechanism', schemaVersion: 2, settings: { type: 'supportSurface', halfSize: [1, 1], height: 0 } },
+      createMechanism({ ...createSensor(['Ball'], [1, 1, 1]), minimumCount: 1.5 }),
+      createCondition('not', [signal('Detector', 'sensor'), signal('Detector', 'sensor')]),
+      { type: 'mechanism', schemaVersion: 4, settings: { type: 'region', extents: [1, 1, 1] } }
+    ]) {
+      let didReject = false
+
+      try {
+        await Mechanism.deserialize(definition)
+      } catch {
+        didReject = true
+      }
+
+      expect(didReject).to.equal(true)
+    }
+  })
+})
+describe('mechanics inspection', () => {
+  it('reports the actual held exclusion, pending timer and connected output without changing state', async () => {
+    const scene = await createScene()
+    const findSensor = () =>
+      scene.mechanics.inspect().components.find(({ path, name }) => path === 'Plate' && name === 'sensor')!
+
+    scene.mechanics.beginDrag('Cube')
+    expect(scene.mechanics.slide('Cube', 0, 0)).to.equal(true)
+    scene.stepSimulation()
+    expect(findSensor().sensor!.candidates[0]).to.include({
+      isInside: true,
+      isHeld: true,
+      isSupported: true,
+      isCounted: false
+    })
+    expect(findSensor().sensor!.count).to.equal(0)
+    scene.mechanics.endDrag()
+    scene.stepSimulation()
+    expect(findSensor().sensor!.count).to.equal(1)
+    expect(findSensor().signal!.remaining).to.be.closeTo(0.15 - scene.fixedTimeStep, 1e-6)
+    expect(findSensor().signal!.isDesired).to.equal(true)
+    expect(findSensor().signal!.isActive).to.equal(false)
+
+    const snapshot = scene.mechanics.inspect()
+    const sensor = snapshot.components.find(({ path, name }) => path === 'Plate' && name === 'sensor')!
+
+    sensor.settings.type = 'support'
+    sensor.sensor!.candidates[0].isCounted = false
+    sensor.bounds!.minimum[0] = 999
+
+    expect(findSensor().settings.type).to.equal('sensor')
+    expect(findSensor().sensor!.candidates[0].isCounted).to.equal(true)
+    expect(scene.mechanics.inspect().tick).to.equal(snapshot.tick)
+
+    for (let tick = 0; tick < 10; tick++) {
+      scene.stepSimulation()
+    }
+
+    expect(findSensor().signal!.isActive).to.equal(true)
+
+    const lift = scene.mechanics.inspect().components.find(({ path, name }) => path === 'Lift' && name === 'mover')!
+
+    expect(lift.inputs[0].isActive).to.equal(true)
+    expect(lift.motion!.progress).to.be.greaterThan(0)
+    expect(lift.motion!.target[1]).to.be.closeTo(1.8, 1e-6)
+  })
+  it('steps exactly once, ignores accumulated time and stays frozen between steps', async () => {
+    const scene = await createScene()
+
+    scene.update(scene.fixedTimeStep * 0.8)
+
+    const initialTick = scene.mechanics.inspect().tick
+
+    scene.stepSimulation()
+    expect(scene.mechanics.inspect().tick).to.equal(initialTick + 1)
+    scene.update(0, false)
+    scene.update(0, false)
+    expect(scene.mechanics.inspect().tick).to.equal(initialTick + 1)
+    scene.stepSimulation()
+    expect(scene.mechanics.inspect().tick).to.equal(initialTick + 2)
+    scene.resetSimulation()
+    expect(scene.mechanics.inspect().tick).to.equal(0)
+    expect(
+      scene.mechanics.inspect().components.every((component) => !component.sensor && !component.signal?.isActive)
+    ).to.equal(true)
+  })
+  it('reports failed support movement and clears the reason after a successful drag', async () => {
+    const scene = await createScene()
+    const findDrag = () =>
+      scene.mechanics
+        .inspect()
+        .components.find(({ path, settings }) => path === 'Cube' && settings.type === 'interaction')!
+
+    scene.mechanics.beginDrag('Cube')
+    expect(scene.mechanics.slide('Cube', 10, 0)).to.equal(false)
+    expect(findDrag().blockedReason).to.equal('unsupported')
+    expect(findDrag().supportPath).to.equal('Floor')
+    expect(scene.mechanics.slide('Cube', 1, 1)).to.equal(true)
+    expect(findDrag().blockedReason).to.equal(undefined)
+    expect(findDrag().footPoint).to.deep.equal([1, 0, 1])
+  })
+})
+describe('latched signal inspection', () => {
+  it('distinguishes the latched output from a condition that has become false', async () => {
+    const scene = await createScene()
+    const settings = (scene.entities.Plate.components.power as Mechanism).settings
+
+    if (settings.type !== 'condition') {
+      throw new Error('Expected signal condition')
+    }
+
+    settings.isLatched = true
+
+    scene.captureSimulationState()
+    scene.mechanics.beginDrag('Cube')
+    scene.mechanics.slide('Cube', 0, 0)
+    scene.mechanics.endDrag()
+    scene.mechanics.update(0.2)
+    scene.mechanics.beginDrag('Cube')
+    scene.mechanics.slide('Cube', 0, 1)
+    scene.mechanics.endDrag()
+    scene.mechanics.update(0.2)
+
+    const condition = scene.mechanics
+      .inspect()
+      .components.find(({ path, name }) => path === 'Plate' && name === 'power')!
+
+    expect(condition.inputs[0].isActive).to.equal(false)
+    expect(condition.signal).to.include({ isActive: true, isDesired: false, isLatched: true, remaining: 0 })
+  })
+})
+describe('signal history', () => {
+  it('records short pulses between inspections with simulation timestamps and detached snapshots', async () => {
+    const scene = await createDetectionScene('center', 0)
+    const runtime = scene.mechanics
+
+    expect(runtime.inspectSignalHistory().frames).to.deep.equal([])
+    runtime.setSignalRecording(true)
+    runtime.update(0.01)
+
+    scene.entities.Ball.translation.x = 3
+
+    scene.entities.Ball.updateTransform()
+
+    const body = Object.values(scene.entities.Ball.components).find((component) => component.type === 'body')!
+
+    body.update(scene.entities.Ball, 0)
+    runtime.update(0.01)
+
+    const history = runtime.inspectSignalHistory()
+
+    expect(history.frames.map((frame) => frame.signals[0].isActive)).to.deep.equal([false, true, false])
+    expect(history.frames.map((frame) => frame.tick)).to.deep.equal([0, 1, 2])
+    expect(history.time).to.be.closeTo(0.02, 1e-8)
+
+    history.frames[1].signals[0].isActive = false
+
+    expect(runtime.inspectSignalHistory().frames[1].signals[0].isActive).to.equal(true)
+    expect(JSON.stringify(scene.serialize())).not.to.contain('droppedFrames')
+  })
+  it('bounds capture, preserves stopped history, and clears on reset and rebinding', async () => {
+    const scene = await createScene()
+    const runtime = scene.mechanics
+
+    runtime.setSignalRecording(true)
+
+    for (let step = 0; step < 300; step++) {
+      runtime.beginDrag('Cube')
+      runtime.slide('Cube', 0, step % 2 ? 1 : 0)
+      runtime.endDrag()
+      runtime.update(0.2)
+    }
+
+    const history = runtime.inspectSignalHistory()
+
+    expect(history.frames).to.have.length(256)
+    expect(history.droppedFrames).to.be.greaterThan(0)
+    runtime.setSignalRecording(false)
+    runtime.update(1)
+    expect(runtime.inspectSignalHistory().frames).to.deep.equal(history.frames)
+    expect(runtime.inspectSignalHistory().time).to.equal(history.time)
+    runtime.clearSignalHistory()
+    expect(runtime.inspectSignalHistory().frames).to.have.length(0)
+    runtime.setSignalRecording(true)
+    expect(runtime.inspectSignalHistory().frames).to.have.length(1)
+    scene.resetSimulation()
+    expect(runtime.inspectSignalHistory()).to.include({ isRecording: true, tick: 0, time: 0, droppedFrames: 0 })
+    expect(runtime.inspectSignalHistory().frames).to.have.length(1)
+    scene.captureSimulationState()
+    expect(runtime.inspectSignalHistory().frames[0].signals.every((signal) => !signal.isActive)).to.equal(true)
+  })
+  it('records pending conditions and latches separately from output transitions', async () => {
+    const scene = await createScene()
+    const runtime = scene.mechanics
+
+    const condition = (scene.entities.Plate.components.power as Mechanism).settings
+
+    if (condition.type !== 'condition') {
+      throw new Error('Expected condition mechanic')
+    }
+
+    condition.isLatched = true
+
+    scene.captureSimulationState()
+    runtime.setSignalRecording(true)
+    runtime.beginDrag('Cube')
+    runtime.slide('Cube', 0, 0)
+    runtime.endDrag()
+    runtime.update(0.05)
+
+    const pending = runtime
+      .inspectSignalHistory()
+      .frames.at(-1)!
+      .signals.find((signal) => signal.path === 'Plate' && signal.name === 'sensor')!
+
+    expect(pending).to.include({ isDesired: true, isActive: false, isLatched: false })
+    runtime.update(0.1)
+    expect(
+      runtime
+        .inspectSignalHistory()
+        .frames.at(-1)!
+        .signals.find((signal) => signal.name === 'sensor')!.isActive
+    ).to.equal(true)
+    runtime.beginDrag('Cube')
+    runtime.slide('Cube', 0, 1)
+    runtime.endDrag()
+    runtime.update(0.2)
+
+    const latched = runtime
+      .inspectSignalHistory()
+      .frames.at(-1)!
+      .signals.find((signal) => signal.name === 'power')!
+
+    expect(latched).to.include({ isActive: true, isDesired: false, isLatched: true })
+    expect(runtime.inspect().outputs).to.deep.equal(scene.signals)
+  })
+})

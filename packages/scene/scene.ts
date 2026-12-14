@@ -1,6 +1,7 @@
 import { Serializable, Serialize, readDefinition } from '@luz/serialization'
+import { MechanicsRuntime, Mechanism } from '@luz/mechanics'
 import { SynchronizationPolicy } from '@luz/formats'
-import type { EnvironmentDefinition } from '@luz/formats'
+import type { SignalReference, EnvironmentDefinition } from '@luz/formats'
 import { Quaternion, Vector3 } from '@luz/math'
 import { Entity, isTransformAnimation, isCamera } from '@luz/core'
 import type { RigidPose, Camera, Component } from '@luz/core'
@@ -129,6 +130,11 @@ export class Scene extends Serializable {
   readonly colliders: Record<string, Collider> = {}
 
   readonly physics = new PhysicsWorld()
+  readonly mechanics = new MechanicsRuntime()
+
+  @Serialize()
+  readonly signals: Record<string, SignalReference> = {}
+
   get collisionManifolds(): readonly CollisionManifold[] {
     return this.physics.collisionManifolds
   }
@@ -253,9 +259,13 @@ export class Scene extends Serializable {
   }
 
   captureSimulationState() {
+    this.mechanics.bind(this.iterateEntries(), Object.values(this.colliders), this.signals)
+
     this.simulationState = this.collectEntities()
       .filter((entity) =>
-        Object.values(entity.components).some((component) => isBody(component) || isTransformAnimation(component))
+        Object.values(entity.components).some(
+          (component) => isBody(component) || isTransformAnimation(component) || component instanceof Mechanism
+        )
       )
       .map((entity) => ({
         entity,
@@ -277,6 +287,7 @@ export class Scene extends Serializable {
     this.previousPhysicsPoses.clear()
     this.poseEntities.clear()
     this.physics.reset()
+    this.mechanics.reset()
     this.simulationState.forEach(({ entity, translation, rotation, scale }) => {
       entity.translation.set(translation)
       entity.rotation.set(rotation)
@@ -313,6 +324,18 @@ export class Scene extends Serializable {
     this.previousPhysicsPoses.clear()
     this.updateTransforms()
     this.updateComponents(this.collectEntities(), 0)
+  }
+
+  stepSimulation(): void {
+    this.validateSimulationSettings()
+
+    this.elapsedTime = 0
+
+    this.update(this.fixedTimeStep, true)
+
+    this.elapsedTime = 0
+
+    this.previousPhysicsPoses.clear()
   }
 
   update(deltaTime: number, isPhysicsEnabled: boolean = true) {
@@ -439,6 +462,7 @@ export class Scene extends Serializable {
       }
 
       this.updateTransforms()
+      this.mechanics.update(this.fixedTimeStep)
       this.physics.prepare(bodies, Object.values(this.colliders), this.gravity)
       this.applyGravity(bodies)
       this.applyDamping(bodies, this.fixedTimeStep)

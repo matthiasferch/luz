@@ -1,3 +1,4 @@
+import type { SignalReference } from './mechanics'
 import type { SynchronizationPolicy } from './synchronization-policy'
 import type { ColliderDefinition, ComponentDefinition } from './components'
 import type { Tuple4, Tuple3 } from './tuples'
@@ -30,6 +31,7 @@ export interface EntityDefinition extends TransformDefinition {
 }
 
 export interface SceneDefinition {
+  signals?: Record<string, SignalReference>
   $schema?: string
   entities: Record<string, EntityDefinition | EntityReference>
   colliders?: Record<string, ColliderDefinition>

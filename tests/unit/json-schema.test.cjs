@@ -56,6 +56,203 @@ describe('JSON schemas', () => {
       assert.ok(ajv.getSchema(path.basename(file)), `could not compile ${path.basename(file)}`)
     }
   })
+  it('validates signal-based mechanisms and rejects the previous contract', async () => {
+    const validate = ajv.getSchema('scene.schema.json')
+    const reference = { entityPath: 'Detector', component: 'sensor', output: 'active' }
+    const document = {
+      entities: {
+        Ball: {
+          components: { body: { type: 'body', motionType: 'dynamic', volume: { type: 'sphere', radius: 0.2 } } }
+        },
+        Detector: {
+          components: {
+            sensor: {
+              type: 'mechanism',
+              schemaVersion: 4,
+              settings: {
+                type: 'sensor',
+                subtype: 'presence',
+                shape: { type: 'box', extents: [1, 1, 1] },
+                offset: [0, 0, 0],
+                acceptedPaths: ['Ball'],
+                test: 'overlap',
+                minimumCount: 1,
+                isReleaseRequired: false,
+                isSupportRequired: false,
+                activationDelay: 0,
+                releaseDelay: 0
+              }
+            },
+            condition: {
+              type: 'mechanism',
+              schemaVersion: 4,
+              settings: {
+                type: 'condition',
+                subtype: 'signal',
+                operation: 'not',
+                inputs: [reference],
+                isLatched: false,
+                activationDelay: 0,
+                releaseDelay: 0
+              }
+            }
+          }
+        }
+      },
+      signals: { occupied: reference }
+    }
+
+    assert.ok(validate(document), ajv.errorsText(validate.errors))
+
+    const scene = await Scene.deserialize(document)
+    const serialized = JSON.parse(JSON.stringify(scene.serialize()))
+
+    assert.ok(validate(serialized), ajv.errorsText(validate.errors))
+    assert.deepEqual(serialized.signals, document.signals)
+    assert.deepEqual((await Scene.deserialize(serialized)).serialize(), serialized)
+
+    for (const mutate of [
+      (copy) => {
+        copy.entities.Detector.components.sensor.schemaVersion = 1
+      },
+      (copy) => {
+        copy.entities.Detector.components.sensor.schemaVersion = 2
+      },
+      (copy) => {
+        copy.entities.Detector.components.sensor.schemaVersion = 3
+      },
+      (copy) => {
+        copy.entities.Detector.components.condition.settings.type = 'logic'
+      },
+      (copy) => {
+        delete copy.entities.Detector.components.sensor.settings.subtype
+      },
+      (copy) => {
+        copy.entities.Detector.components.sensor.settings.subtype = 'surface'
+      },
+      (copy) => {
+        copy.entities.Detector.components.sensor.settings.type = 'plate'
+      },
+      (copy) => {
+        copy.entities.Detector.components.sensor.settings.regionPath = 'OldRegion'
+      },
+      (copy) => {
+        copy.entities.Detector.components.sensor.settings.minimumCount = 1.5
+      },
+      (copy) => {
+        copy.entities.Detector.components.condition.settings.inputs.push(reference)
+      },
+      (copy) => {
+        copy.signals.occupied.output = 'missing'
+      }
+    ]) {
+      const copy = JSON.parse(JSON.stringify(document))
+
+      mutate(copy)
+      assert.equal(validate(copy), false)
+
+      await assert.rejects(Scene.deserialize(copy))
+    }
+  })
+  it('validates optional drag controls in the schema and runtime', async () => {
+    const validate = ajv.getSchema('mechanism.schema.json')
+    const { Mechanism } = require('@luz/mechanics')
+
+    const settings = {
+      type: 'interaction',
+      subtype: 'drag',
+      mode: 'surface',
+      surfacePath: 'Floor',
+      liftOffset: 0.2,
+      liftDuration: 0.4,
+      settleDuration: 0.6,
+      touchRadius: 44,
+      movementAxes: 'z',
+      snapStep: 0.25
+    }
+    const document = { type: 'mechanism', schemaVersion: 4, settings }
+
+    assert.ok(validate(document), ajv.errorsText(validate.errors))
+    assert.deepEqual((await Mechanism.deserialize(document)).serialize(), document)
+
+    for (const field of ['liftOffset', 'liftDuration', 'settleDuration', 'touchRadius', 'snapStep']) {
+      for (const value of [-1, '2', null, Infinity, NaN]) {
+        const invalid = { ...document, settings: { ...settings, [field]: value } }
+
+        if (typeof value !== 'number' || Number.isFinite(value)) {
+          assert.equal(validate(invalid), false)
+        }
+
+        await assert.rejects(Mechanism.deserialize(invalid))
+      }
+    }
+
+    const instant = { ...document, settings: { ...settings, liftDuration: 0, settleDuration: 0 } }
+
+    assert.ok(validate(instant), ajv.errorsText(validate.errors))
+    assert.deepEqual((await Mechanism.deserialize(instant)).serialize(), instant)
+
+    for (const movementAxes of ['y', 'xy', '', null]) {
+      const invalid = { ...document, settings: { ...settings, movementAxes } }
+
+      assert.equal(validate(invalid), false)
+
+      await assert.rejects(Mechanism.deserialize(invalid))
+    }
+  })
+  it('validates category/subtype pairs and round-trips every mechanic variant', async () => {
+    const validate = ajv.getSchema('mechanism.schema.json')
+    const { Mechanism } = require('@luz/mechanics')
+
+    const source = { entityPath: 'Detector', component: 'sensor', output: 'active' }
+    const variants = [
+      { type: 'support', subtype: 'surface', halfSize: [1, 1], height: 0 },
+      { type: 'interaction', subtype: 'drag', mode: 'surface', surfacePath: 'Floor' },
+      {
+        type: 'sensor',
+        subtype: 'presence',
+        shape: { type: 'box', extents: [1, 1, 1] },
+        offset: [0, 0, 0],
+        acceptedPaths: ['Cell'],
+        test: 'center',
+        minimumCount: 1,
+        isReleaseRequired: false,
+        isSupportRequired: false,
+        activationDelay: 0,
+        releaseDelay: 0
+      },
+      {
+        type: 'condition',
+        subtype: 'signal',
+        operation: 'all',
+        inputs: [source],
+        isLatched: false,
+        activationDelay: 0,
+        releaseDelay: 0
+      },
+      { type: 'actuator', subtype: 'transform', source, offset: [0, 1, 0], speed: 1 },
+      { type: 'actuator', subtype: 'light', source, activeIntensity: 2, inactiveIntensity: 0 }
+    ]
+
+    for (const settings of variants) {
+      const document = { type: 'mechanism', schemaVersion: 4, settings }
+
+      assert.ok(validate(document), ajv.errorsText(validate.errors))
+      assert.deepEqual((await Mechanism.deserialize(document)).serialize(), document)
+
+      for (const invalidSettings of [
+        { ...settings, subtype: 'unknown' },
+        { ...settings, type: settings.type === 'sensor' ? 'support' : 'sensor' },
+        { ...settings, [settings.subtype === 'light' ? 'speed' : 'activeIntensity']: 1 }
+      ]) {
+        const invalidDocument = { ...document, settings: invalidSettings }
+
+        assert.equal(validate(invalidDocument), false)
+
+        await assert.rejects(Mechanism.deserialize(invalidDocument))
+      }
+    }
+  })
   it('accepts mesh boundingBox and rejects the previous bounds property', () => {
     const validate = ajv.getSchema('model.schema.json')
     const boundingBox = { minimum: [-1, -2, -3], maximum: [4, 5, 6] }

@@ -83,7 +83,17 @@ describe('Public exports', () => {
   it('exposes package contracts through an explicit root facade without conflicting aliases', () => {
     const rootExports = getExports('index.ts')
 
-    for (const name of ['browser', 'core', 'formats', 'graphics', 'math', 'physics', 'scene', 'serialization']) {
+    for (const name of [
+      'browser',
+      'core',
+      'formats',
+      'graphics',
+      'math',
+      'mechanics',
+      'physics',
+      'scene',
+      'serialization'
+    ]) {
       const file = `packages/${name}/${name === 'formats' ? 'src/' : ''}index.ts`
 
       for (const [exportName, symbol] of getExports(file)) {
