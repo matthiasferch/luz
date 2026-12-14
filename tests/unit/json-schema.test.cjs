@@ -56,6 +56,78 @@ describe('JSON schemas', () => {
       assert.ok(ajv.getSchema(path.basename(file)), `could not compile ${path.basename(file)}`)
     }
   })
+  it('round-trips scene guidance and validates its signal references and hint conditions', async () => {
+    const validate = ajv.getSchema('scene.schema.json')
+    const document = {
+      entities: {
+        Check: {
+          components: {
+            body: { type: 'body', motionType: 'static', volume: { type: 'sphere', radius: 0.2 } },
+            condition: {
+              type: 'mechanism',
+              schemaVersion: 4,
+              settings: {
+                type: 'sensor',
+                subtype: 'presence',
+                shape: { type: 'box', extents: [1, 1, 1] },
+                offset: [0, 0, 0],
+                acceptedPaths: ['Check'],
+                test: 'overlap',
+                minimumCount: 1,
+                isReleaseRequired: false,
+                isSupportRequired: false,
+                activationDelay: 0,
+                releaseDelay: 0
+              }
+            }
+          }
+        }
+      },
+      signals: { opened: { entityPath: 'Check', component: 'condition', output: 'active' } },
+      guidance: {
+        title: 'Test puzzle',
+        objective: 'Open the door',
+        instructions: 'Tap a tile',
+        completionSignal: 'opened',
+        completionText: 'Done',
+        hints: [{ text: 'Find the key', signal: 'opened', isSignalActive: false }, { text: 'Explore' }],
+        statuses: [{ signal: 'opened', activeText: 'Open', inactiveText: 'Closed' }]
+      }
+    }
+
+    assert.ok(validate(document), JSON.stringify(validate.errors))
+
+    const scene = await Scene.deserialize(document)
+    const restored = await Scene.deserialize(scene.serialize())
+
+    assert.deepEqual(restored.guidance, document.guidance)
+    scene.stepSimulation()
+    scene.resetSimulation()
+    assert.deepEqual(scene.serialize().guidance, document.guidance)
+    assert.equal((await Scene.deserialize({ entities: {} })).guidance, undefined)
+
+    for (const guidance of [
+      null,
+      { title: 3 },
+      { hints: {} },
+      { hints: [{ text: '' }] },
+      { hints: [{ text: 'Hint', isSignalActive: false }] },
+      { hints: [{ text: 'Hint', signal: 'opened', isSignalActive: 'yes' }] },
+      { statuses: [{ signal: 'opened', activeText: 'Open' }] }
+    ]) {
+      assert.equal(validate({ ...document, guidance }), false)
+
+      await assert.rejects(Scene.deserialize({ ...document, guidance }), /guidance/i)
+    }
+
+    for (const guidance of [
+      { completionSignal: 'missing' },
+      { hints: [{ text: 'Hint', signal: 'missing' }] },
+      { statuses: [{ signal: 'missing', activeText: 'On', inactiveText: 'Off' }] }
+    ]) {
+      await assert.rejects(Scene.deserialize({ ...document, guidance }), /unknown signal/)
+    }
+  })
   it('validates signal-based mechanisms and rejects the previous contract', async () => {
     const validate = ajv.getSchema('scene.schema.json')
     const reference = { entityPath: 'Detector', component: 'sensor', output: 'active' }

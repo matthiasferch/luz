@@ -183,11 +183,42 @@ motion.source.component = 'condition'
 condition.name = 'sensor'
 assert_invalid(lambda: exporter.build_mechanisms(detector, paths, node), 'unique')
 condition.name = 'condition'
+guidance = bpy.context.scene.luz_guidance
+assert exporter.build_scene_guidance(bpy.context.scene, {}) is None
+guidance.is_enabled = True
+guidance.title = 'A Different Puzzle'
+guidance.objective = 'Open the door'
+guidance.instructions = 'Tap to move'
+guidance.completion_signal = 'completion'
+guidance.completion_text = 'Done'
+hint = guidance.hints.add()
+hint.text = 'Activate the sensor'
+hint.signal = 'completion'
+hint.is_signal_active = False
+fallback = guidance.hints.add()
+fallback.text = 'Explore'
+status = guidance.statuses.add()
+status.signal = 'completion'
+status.active_text = 'Open'
+status.inactive_text = 'Closed'
+authored_guidance = exporter.build_scene_guidance(bpy.context.scene, {'completion': {}})
+assert authored_guidance['hints'][0] == dict(text='Activate the sensor', signal='completion', isSignalActive=False)
+assert authored_guidance['hints'][1] == dict(text='Explore')
+assert authored_guidance['statuses'][0]['activeText'] == 'Open'
+assert_invalid(lambda: exporter.build_scene_guidance(bpy.context.scene, {}), 'unknown signal')
+hint.text = ''
+assert_invalid(lambda: exporter.build_scene_guidance(bpy.context.scene, {'completion': {}}), 'must have text')
+hint.text = 'Activate the sensor'
+bpy.ops.scene.luz_edit_guidance(collection='hints', action='down', index=0)
+assert guidance.hints[1].text == 'Activate the sensor'
+bpy.ops.scene.luz_edit_guidance(collection='hints', action='up', index=1)
+assert guidance.hints[0].text == 'Activate the sensor'
 with tempfile.TemporaryDirectory() as directory:
     filename = str(Path(directory) / 'mechanics.blend')
     bpy.ops.wm.save_as_mainfile(filepath=filename)
     bpy.ops.wm.open_mainfile(filepath=filename)
     assert bpy.data.objects['Cell/A~B'].luz_mechanisms['drag'].surface == bpy.data.objects['Deck']
+    assert exporter.build_scene_guidance(bpy.context.scene, {'completion': {}}) == authored_guidance
     restored_drag = bpy.data.objects['Cell/A~B'].luz_mechanisms['drag']
     assert restored_drag.lift_offset == 0.25 and restored_drag.touch_radius == 48
     assert restored_drag.lift_duration == 0.25 and restored_drag.settle_duration == 0.5
@@ -204,4 +235,5 @@ with tempfile.TemporaryDirectory() as directory:
 exporter.unregister()
 assert not hasattr(bpy.types.Object, 'luz_mechanisms')
 assert not hasattr(bpy.types.Object, 'luz_sensor_index')
+assert not hasattr(bpy.types.Scene, 'luz_guidance')
 print('Mechanics authoring fixture passed')

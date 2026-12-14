@@ -1,12 +1,14 @@
 import { Serializable, Serialize, readDefinition } from '@luz/serialization'
 import { MechanicsRuntime, Mechanism } from '@luz/mechanics'
 import { SynchronizationPolicy } from '@luz/formats'
-import type { SignalReference, EnvironmentDefinition } from '@luz/formats'
+import type { SceneGuidance, SignalReference, EnvironmentDefinition } from '@luz/formats'
 import { Quaternion, Vector3 } from '@luz/math'
 import { Entity, isTransformAnimation, isCamera } from '@luz/core'
 import type { RigidPose, Camera, Component } from '@luz/core'
 import type { Body, CollisionManifold } from '@luz/physics'
 import { Collider, PhysicsWorld, isBiped, isBody } from '@luz/physics'
+
+import { validateGuidance } from './guidance'
 
 const { exp } = Math
 
@@ -133,6 +135,9 @@ export class Scene extends Serializable {
   readonly mechanics = new MechanicsRuntime()
 
   @Serialize()
+  guidance?: SceneGuidance
+
+  @Serialize()
   readonly signals: Record<string, SignalReference> = {}
 
   get collisionManifolds(): readonly CollisionManifold[] {
@@ -221,6 +226,8 @@ export class Scene extends Serializable {
 
       definition.environment = { ...environment, rotation: environment.rotation ?? 0 }
     }
+
+    validateGuidance(definition.guidance, definition.signals)
 
     const scene = (await super.deserialize(definition)) as Scene
 

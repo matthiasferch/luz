@@ -3480,6 +3480,7 @@ class EntityHierarchyExporter:
             self.tracking_constraints[id(node)] = constraint
         if not standalone and not collection_source:
             self.signals = build_scene_signals(self.context.scene, paths)
+            self.guidance = build_scene_guidance(self.context.scene, self.signals)
         return entities
 
     @staticmethod
@@ -3891,6 +3892,8 @@ def _export_luz_scene(
     }
     if getattr(writer, 'signals', None):
         scene_data['signals'] = writer.signals
+    if getattr(writer, 'guidance', None):
+        scene_data['guidance'] = writer.guidance
     if writer.colliders:
         scene_data['colliders'] = writer.colliders
     write_export_status(writer.filepath, 'Exporting environment from Blender')
@@ -4164,6 +4167,54 @@ def build_scene_signals(scene, paths):
         if not reference.name.strip() or reference.name in result:
             raise RuntimeError('Exported signal names must be nonempty and unique')
         result[reference.name] = build_signal_reference(reference, paths)
+    return result
+
+
+def build_scene_guidance(scene, signals):
+    settings = getattr(scene, 'luz_guidance', None)
+    if not settings or not settings.is_enabled:
+        return None
+
+    def validate_signal(name):
+        if name not in signals:
+            raise RuntimeError(f"Scene guidance references unknown signal '{name}'")
+        return name
+
+    result = {}
+    for field, key in [
+        ('title', 'title'),
+        ('objective', 'objective'),
+        ('instructions', 'instructions'),
+        ('completion_text', 'completionText'),
+    ]:
+        value = getattr(settings, field).strip()
+        if value:
+            result[key] = value
+    if settings.completion_signal:
+        result['completionSignal'] = validate_signal(settings.completion_signal)
+    hints = []
+    for hint in settings.hints:
+        if not hint.text.strip():
+            raise RuntimeError('Scene guidance hints must have text')
+        entry = dict(text=hint.text.strip())
+        if hint.signal:
+            entry.update(signal=validate_signal(hint.signal), isSignalActive=hint.is_signal_active)
+        hints.append(entry)
+    if hints:
+        result['hints'] = hints
+    statuses = []
+    for status in settings.statuses:
+        if not status.active_text.strip() or not status.inactive_text.strip():
+            raise RuntimeError('Scene guidance statuses must have active and inactive text')
+        statuses.append(
+            dict(
+                signal=validate_signal(status.signal),
+                activeText=status.active_text.strip(),
+                inactiveText=status.inactive_text.strip(),
+            )
+        )
+    if statuses:
+        result['statuses'] = statuses
     return result
 
 
@@ -4709,6 +4760,100 @@ class SCENE_PT_luz_signals(Panel):
         self.layout.operator('scene.luz_edit_signal', text='Add Signal', icon='ADD')
 
 
+class LuzGuidanceHint(PropertyGroup):
+    text: StringProperty(name='Text')
+    signal: StringProperty(name='Signal', description='Named scene signal; leave empty for an unconditional hint')
+    is_signal_active: BoolProperty(
+        name='When Active', default=True, description='Show when the signal is active; disable to show when inactive'
+    )
+
+
+class LuzGuidanceStatus(PropertyGroup):
+    signal: StringProperty(name='Signal')
+    active_text: StringProperty(name='Active Text')
+    inactive_text: StringProperty(name='Inactive Text')
+
+
+class LuzGuidanceSettings(PropertyGroup):
+    is_enabled: BoolProperty(name='Enable Guidance', default=False)
+    title: StringProperty(name='Title')
+    objective: StringProperty(name='Objective')
+    instructions: StringProperty(name='Instructions')
+    completion_signal: StringProperty(name='Completion Signal')
+    completion_text: StringProperty(name='Completion Message')
+    hints: CollectionProperty(type=LuzGuidanceHint)
+    statuses: CollectionProperty(type=LuzGuidanceStatus)
+
+
+class SCENE_OT_luz_edit_guidance(Operator):
+    bl_idname = 'scene.luz_edit_guidance'
+    bl_label = 'Edit Scene Guidance'
+    bl_options = {'REGISTER', 'UNDO'}
+    collection: EnumProperty(items=[('hints', 'Hints', ''), ('statuses', 'Statuses', '')])
+    action: EnumProperty(items=[('add', 'Add', ''), ('remove', 'Remove', ''), ('up', 'Up', ''), ('down', 'Down', '')])
+    index: IntProperty(default=-1)
+
+    def execute(self, context):
+        entries = getattr(context.scene.luz_guidance, self.collection)
+        if self.action == 'add':
+            entries.add()
+        elif 0 <= self.index < len(entries):
+            if self.action == 'remove':
+                entries.remove(self.index)
+            else:
+                target = self.index + (-1 if self.action == 'up' else 1)
+                if 0 <= target < len(entries):
+                    entries.move(self.index, target)
+        return {'FINISHED'}
+
+
+class SCENE_PT_luz_guidance(Panel):
+    bl_label = 'luz Guidance'
+    bl_idname = 'SCENE_PT_luz_guidance'
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = 'scene'
+
+    def draw(self, context):
+        settings = context.scene.luz_guidance
+        self.layout.prop(settings, 'is_enabled')
+        layout = self.layout.column()
+        layout.enabled = settings.is_enabled
+        for field in ('title', 'objective', 'instructions'):
+            layout.prop(settings, field)
+        layout.prop_search(settings, 'completion_signal', context.scene, 'luz_signals')
+        layout.prop(settings, 'completion_text')
+        for collection, title in [('hints', 'Hints (First Match Wins)'), ('statuses', 'Status Labels')]:
+            layout.label(text=title)
+            entries = getattr(settings, collection)
+            for index, entry in enumerate(entries):
+                box = layout.box()
+                if collection == 'hints':
+                    box.prop(entry, 'text')
+                    box.prop_search(entry, 'signal', context.scene, 'luz_signals')
+                    if entry.signal:
+                        box.prop(entry, 'is_signal_active')
+                else:
+                    box.prop_search(entry, 'signal', context.scene, 'luz_signals')
+                    box.prop(entry, 'active_text')
+                    box.prop(entry, 'inactive_text')
+                row = box.row(align=True)
+                for action, icon in [('up', 'TRIA_UP'), ('down', 'TRIA_DOWN'), ('remove', 'X')]:
+                    cell = row.row(align=True)
+                    cell.enabled = not (
+                        (action == 'up' and index == 0) or (action == 'down' and index == len(entries) - 1)
+                    )
+                    operator = cell.operator('scene.luz_edit_guidance', text='', icon=icon)
+                    operator.collection = collection
+                    operator.action = action
+                    operator.index = index
+            operator = layout.operator(
+                'scene.luz_edit_guidance', text='Add Hint' if collection == 'hints' else 'Add Status', icon='ADD'
+            )
+            operator.collection = collection
+            operator.action = 'add'
+
+
 class LuzObjectSettings(PropertyGroup):
     preview_only: BoolProperty(
         name='Exclude from export', get=get_property('luz_preview_only', False), set=set_property('luz_preview_only')
@@ -5158,6 +5303,11 @@ classes = (
     LuzExportSettings,
     LuzObjectSettings,
     LuzSignalReference,
+    LuzGuidanceHint,
+    LuzGuidanceStatus,
+    LuzGuidanceSettings,
+    SCENE_OT_luz_edit_guidance,
+    SCENE_PT_luz_guidance,
     LuzMechanicsSettings,
     VIEW3D_GGT_luz_sensors,
     OBJECT_OT_luz_edit_sensor,
@@ -5188,6 +5338,7 @@ def register():
     bpy.types.Object.luz_mechanisms = CollectionProperty(type=LuzMechanicsSettings)
     bpy.types.Object.luz_sensor_index = IntProperty(default=-1, options={'SKIP_SAVE'}, update=redraw_mechanic_views)
     bpy.types.Scene.luz_signals = CollectionProperty(type=LuzSignalReference)
+    bpy.types.Scene.luz_guidance = PointerProperty(type=LuzGuidanceSettings)
     bpy.types.Object.luz = PointerProperty(type=LuzObjectSettings)
     bpy.types.Action.luz = PointerProperty(type=LuzActionSettings)
     bpy.types.World.luz = PointerProperty(type=LuzWorldSettings)
@@ -5206,6 +5357,7 @@ def unregister():
     del bpy.types.Action.luz
     del bpy.types.Object.luz_sensor_index
     del bpy.types.Object.luz_mechanisms
+    del bpy.types.Scene.luz_guidance
     del bpy.types.Scene.luz_signals
     del bpy.types.Object.luz
     del bpy.types.Scene.luz_export

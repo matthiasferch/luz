@@ -67,7 +67,10 @@ export type {
   TransformDefinition,
   EntityReference,
   EntityDefinition,
-  SceneDefinition
+  SceneDefinition,
+  SceneGuidance,
+  GuidanceHint,
+  GuidanceStatus
 } from './scene'
 export { materialNodeLayouts } from './material-node'
 export type { MaterialNode, MaterialNodeType, NodeLayout } from './material-node'

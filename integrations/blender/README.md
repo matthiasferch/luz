@@ -111,3 +111,28 @@ evaluated pose or Timeline animation. For reusable entities and collection
 instances, include the target inside the same exported hierarchy.
 
 The extension is licensed under [GPL-3.0-or-later](luz_exporter/LICENSE).
+
+### Scene guidance
+
+In **Scene Properties → luz Guidance**, enable guidance and author the title,
+objective, instructions, and optional completion message. Choose a **Completion
+Signal** from the named outputs in **luz Signals**. The completion message replaces
+the objective when that signal is active, and hints are hidden until it becomes
+inactive again (for example after resetting the scene).
+
+Add hints in priority order. A hint can select a named signal and match its active
+or inactive state with **When Active**. The first matching hint is shown when the
+player opens **Hint**; it updates as the signals change. Leave the signal empty for
+an unconditional fallback, placed last. Use the arrow buttons to reorder hints.
+If no hint matches, the Hint button is hidden. Combine sensor conditions with a
+Condition mechanic and expose its output as a named scene signal for more complex
+rules. Unknown signal names and empty hint text are rejected during export.
+
+Optional status labels select a signal and provide active/inactive text. All
+authored text is plain text and is stored in the scene JSON's optional `guidance`
+object, alongside the existing `signals` map. Scenes without guidance keep the
+normal animation controls; mechanics alone do not enable the guidance panel.
+
+Power the Exit uses `completion` for completion, `liftPowered` to choose between
+the lift and gate hints, and `liftPowered`/`gatePowered` for its status labels.
+There are no reserved puzzle signal names in the studio.
