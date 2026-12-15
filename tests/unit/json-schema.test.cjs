@@ -56,6 +56,30 @@ describe('JSON schemas', () => {
       assert.ok(ajv.getSchema(path.basename(file)), `could not compile ${path.basename(file)}`)
     }
   })
+  it('defaults to direct rigid body interaction and preserves the scene setting across reloads', async () => {
+    const validate = ajv.getSchema('scene.schema.json')
+
+    assert.equal((await Scene.deserialize({ entities: {} })).isRigidBodyInteractionEnabled, true)
+
+    for (const isRigidBodyInteractionEnabled of [true, false]) {
+      const document = { entities: {}, isRigidBodyInteractionEnabled }
+
+      assert.ok(validate(document))
+
+      const scene = await Scene.deserialize(document)
+
+      scene.resetSimulation()
+      assert.equal(scene.serialize().isRigidBodyInteractionEnabled, isRigidBodyInteractionEnabled)
+    }
+
+    for (const invalidValue of [null, 1, 'false']) {
+      const document = { entities: {}, isRigidBodyInteractionEnabled: invalidValue }
+
+      assert.equal(validate(document), false)
+
+      await assert.rejects(Scene.deserialize(document), /isRigidBodyInteractionEnabled/)
+    }
+  })
   it('round-trips scene guidance and validates its signal references and hint conditions', async () => {
     const validate = ajv.getSchema('scene.schema.json')
     const document = {

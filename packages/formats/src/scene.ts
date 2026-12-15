@@ -60,6 +60,7 @@ export interface SceneDefinition {
   colliders?: Record<string, ColliderDefinition>
   environment?: EnvironmentDefinition
   gravity?: Tuple3
+  isRigidBodyInteractionEnabled?: boolean
   linearDamping?: number
   angularDamping?: number
   fixedTimeStep?: number

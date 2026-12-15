@@ -111,6 +111,7 @@ def run_fixture(directory):
         assert len(published) == 1
         document = published[0]
         assert document['gravity'] == [0, -4, 0]
+        assert document['isRigidBodyInteractionEnabled'] is True
         body = document['entities']['Platform']['components']['Body']
         assert body['isContinuousCollisionEnabled'] and body['motionType'] == 'kinematic'
         assert body['restitution'] == 0.25
@@ -166,10 +167,13 @@ def run_fixture(directory):
         assert bpy.ops.export_scene.luz_again() == {'FINISHED'}
         changed = json.loads(output.read_text())['environment']
         assert changed['sky'].endswith('/black.ktx') and changed['irradiance'].endswith('/black.ktx')
+        scene.luz_rigid_body_interaction_enabled = False
         bpy.ops.wm.save_as_mainfile(filepath=str(blend))
         bpy.ops.wm.open_mainfile(filepath=str(blend))
+        assert not bpy.context.scene.luz_rigid_body_interaction_enabled
         assert bpy.context.scene.luz_export.animation_source == 'actions'
         assert bpy.ops.export_scene.luz_again() == {'FINISHED'}
+        assert json.loads(output.read_text())['isRigidBodyInteractionEnabled'] is False
         assert not [text for text in bpy.data.texts if text.name.endswith('.py')]
         print(
             'Export pipeline passed: single publication, rollback, packed World, native settings, saved export and repeat export'

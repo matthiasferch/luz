@@ -120,6 +120,9 @@ export class Scene extends Serializable {
   readonly gravity: Vector3
 
   @Serialize()
+  isRigidBodyInteractionEnabled = true
+
+  @Serialize()
   readonly linearDamping: number = 0.02
 
   @Serialize()
@@ -226,6 +229,13 @@ export class Scene extends Serializable {
       }
 
       definition.environment = { ...environment, rotation: environment.rotation ?? 0 }
+    }
+
+    if (
+      definition.isRigidBodyInteractionEnabled !== undefined &&
+      typeof definition.isRigidBodyInteractionEnabled !== 'boolean'
+    ) {
+      throw new Error('Scene isRigidBodyInteractionEnabled must be a boolean')
     }
 
     validateGuidance(definition.guidance, definition.signals)

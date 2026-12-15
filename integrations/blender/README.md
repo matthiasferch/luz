@@ -47,6 +47,12 @@ for **luz Export Again**, to repeat it without opening a file dialog. Right-clic
 the command to assign a shortcut. Save the `.blend` file to retain these settings;
 destinations are stored relative to the Blender file where possible.
 
+**Scene Properties → luz Interaction → Pick up and push rigid bodies** controls
+direct interaction with dynamic bodies in Studio. Disable it to prevent taps,
+grabs, throws and keyboard pushes. Physical collisions and authored drag
+mechanics still work. The scene JSON stores this as `isRigidBodyInteractionEnabled`.
+Scenes without the property default to enabled.
+
 **Object Properties > luz Export** controls exclusion, continuous collision detection,
 the startup animation, default looping and the active action's playback override.
 **Light Data Properties > luz Lighting** controls the light power multiplier and

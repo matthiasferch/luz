@@ -32,6 +32,11 @@
       "enum": ["drop", "retain"],
       "default": "drop"
     },
+    "isRigidBodyInteractionEnabled": {
+      "type": "boolean",
+      "default": true,
+      "description": "Allow direct pickup and pushing of dynamic rigid bodies in Studio. Collisions and authored drag interactions are unaffected."
+    },
     "gravity": {
       "type": "array",
       "items": {

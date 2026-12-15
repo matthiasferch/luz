@@ -3890,6 +3890,7 @@ def _export_luz_scene(
         if context.scene.use_gravity
         else [0, 0, 0],
     }
+    scene_data['isRigidBodyInteractionEnabled'] = getattr(context.scene, 'luz_rigid_body_interaction_enabled', True)
     if getattr(writer, 'signals', None):
         scene_data['signals'] = writer.signals
     if getattr(writer, 'guidance', None):
@@ -4982,6 +4983,16 @@ class SCENE_OT_open_luz(Operator):
         return {'FINISHED'}
 
 
+class SCENE_PT_luz_interaction(Panel):
+    bl_label = 'luz Interaction'
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = 'scene'
+
+    def draw(self, context):
+        self.layout.prop(context.scene, 'luz_rigid_body_interaction_enabled')
+
+
 class SCENE_PT_luz_export(Panel):
     bl_label = 'luz Export'
     bl_space_type = 'PROPERTIES'
@@ -5322,6 +5333,7 @@ classes = (
     EXPORT_OT_luz_entity,
     EXPORT_OT_luz_again,
     SCENE_OT_open_luz,
+    SCENE_PT_luz_interaction,
     SCENE_PT_luz_export,
     OBJECT_PT_luz_export,
     DATA_PT_luz_light,
@@ -5335,6 +5347,12 @@ def register():
     for cls in classes:
         register_class(cls)
     bpy.types.Scene.luz_export = PointerProperty(type=LuzExportSettings)
+    bpy.types.Scene.luz_rigid_body_interaction_enabled = BoolProperty(
+        name='Pick up and push rigid bodies',
+        description='Allow direct control of dynamic rigid bodies in Studio. Collisions and drag mechanics stay active',
+        default=True,
+        options=set(),
+    )
     bpy.types.Object.luz_mechanisms = CollectionProperty(type=LuzMechanicsSettings)
     bpy.types.Object.luz_sensor_index = IntProperty(default=-1, options={'SKIP_SAVE'}, update=redraw_mechanic_views)
     bpy.types.Scene.luz_signals = CollectionProperty(type=LuzSignalReference)
@@ -5360,6 +5378,7 @@ def unregister():
     del bpy.types.Scene.luz_guidance
     del bpy.types.Scene.luz_signals
     del bpy.types.Object.luz
+    del bpy.types.Scene.luz_rigid_body_interaction_enabled
     del bpy.types.Scene.luz_export
     for cls in reversed(classes):
         unregister_class(cls)
