@@ -99,6 +99,51 @@ const advance = (scene: Scene, seconds: number) => {
 }
 
 describe('Mechanics', () => {
+  it('runs continuous input once per simulated step including catch-up frames', () => {
+    const scene = new Scene()
+    const steps: number[] = []
+
+    scene.onBeforePhysicsStep = (deltaTime) => steps.push(deltaTime)
+
+    scene.update(0)
+    scene.update(1, false)
+    scene.update(scene.fixedTimeStep / 2)
+    expect(steps).to.have.length(0)
+    scene.update(scene.fixedTimeStep * 2)
+    expect(steps).to.deep.equal([scene.fixedTimeStep, scene.fixedTimeStep])
+    scene.stepSimulation()
+    expect(steps).to.have.length(3)
+  })
+  it('requires the designated starting surface to support the full collider', async () => {
+    const scene = await createScene()
+    const settings = (scene.entities.Cell.components.movable as Mechanism).settings
+
+    if (settings.type !== 'interaction') {
+      throw new Error('Expected drag settings')
+    }
+
+    settings.surfacePath = 'Lift'
+
+    expect(() => scene.captureSimulationState()).to.throw('must rest completely')
+  })
+  it('uses the collider center for transport and handles thin drag probes', async () => {
+    const scene = await createScene()
+    const cell = createMovable(-5, 1)
+
+    Object.assign(cell.components.body.volume, { origin: [3, 0, 0], extents: [0.0009, 0.3, 0.3] })
+
+    scene.entities.Cell = await Entity.deserialize(cell)
+
+    scene.captureSimulationState()
+    expect(scene.mechanics.beginDrag('Cell')).to.equal(true)
+    expect(scene.mechanics.slide('Cell', -5, -4)).to.equal(true)
+    scene.mechanics.endDrag()
+    scene.mechanics.beginDrag('Cube')
+    scene.mechanics.slide('Cube', 0, 0)
+    scene.mechanics.endDrag()
+    advance(scene, 1.5)
+    expect(scene.entities.Cell.translation.y).to.be.closeTo(2.3, 1e-5)
+  })
   it('pushes dynamic bodies without tunneling or turning them into drag targets', async () => {
     const scene = await createScene()
 
@@ -344,6 +389,12 @@ describe('General signals', () => {
     expect(scene.mechanics.getSignal('missing')).to.equal(undefined)
     scene.resetSimulation()
     expect(scene.mechanics.readSignal(signal('Detector', 'latched'))).to.equal(false)
+  })
+  it('drops obsolete signal bindings when a scene is rebound', async () => {
+    const scene = await createDetectionScene('center', 0)
+
+    delete scene.entities.Detector.components.sensor
+    expect(() => scene.captureSimulationState()).to.throw('Missing active output')
   })
   it('rejects signal cycles, missing components, and invalid output names', async () => {
     const scene = await createDetectionScene('center')

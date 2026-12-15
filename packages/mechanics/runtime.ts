@@ -27,6 +27,10 @@ const tolerance = 0.002
 
 export class MechanicsRuntime {
   private bindings: Binding[] = []
+
+  private readonly signalBindings = new Map<string, Map<string, Binding>>()
+  private readonly interactions = new Map<string, Binding>()
+
   private entities = new Map<string, Entity>()
   private supports = new Map<string, string>()
   private dragOrigins = new Map<string, Vector3>()
@@ -48,7 +52,7 @@ export class MechanicsRuntime {
   }
 
   get draggablePaths(): string[] {
-    return this.bindings.filter(({ settings }) => settings.type === 'interaction').map(({ path }) => path)
+    return [...this.interactions.keys()]
   }
 
   getInteraction(path: string): InteractionMechanic {
@@ -56,6 +60,8 @@ export class MechanicsRuntime {
   }
 
   readSignal(reference: SignalReference): boolean {
+    validateSignalReference(reference)
+
     return this.resolveSignal(reference).isActive
   }
 
@@ -105,10 +111,10 @@ export class MechanicsRuntime {
       } else if (settings.type === 'condition') {
         inspection.inputs = settings.inputs.map((reference) => ({
           reference: { ...reference },
-          isActive: this.readSignal(reference)
+          isActive: this.resolveSignal(reference).isActive
         }))
       } else {
-        const isActive = this.readSignal(settings.source)
+        const isActive = this.resolveSignal(settings.source).isActive
 
         inspection.inputs = [{ reference: { ...settings.source }, isActive }]
 
@@ -191,13 +197,9 @@ export class MechanicsRuntime {
   }
 
   private resolveSignal(reference: SignalReference): Binding {
-    validateSignalReference(reference)
+    const binding = this.signalBindings.get(reference.entityPath)?.get(reference.component)
 
-    const binding = this.bindings.find(
-      ({ path, name }) => path === reference.entityPath && name === reference.component
-    )
-
-    if (!binding || !['sensor', 'condition'].includes(binding.settings.type)) {
+    if (!binding) {
       throw new Error(`Missing active output: ${reference.entityPath}/${reference.component}`)
     }
 
@@ -205,7 +207,10 @@ export class MechanicsRuntime {
   }
 
   private getBinding(path: string, type: MechanismSettings['type']): Binding {
-    const binding = this.bindings.find((entry) => entry.path === path && entry.settings.type === type)
+    const binding =
+      type === 'interaction'
+        ? this.interactions.get(path)
+        : this.bindings.find((entry) => entry.path === path && entry.settings.type === type)
 
     if (!binding) {
       throw new Error(`Mechanism '${path}' must have a ${type} component`)
@@ -231,6 +236,10 @@ export class MechanicsRuntime {
   ): void {
     this.entities = new Map(entries)
     this.bindings = []
+
+    this.signalBindings.clear()
+    this.interactions.clear()
+
     this.colliders = colliders
 
     readDefinition(outputs, 'Scene signals')
@@ -273,7 +282,7 @@ export class MechanicsRuntime {
           throw new Error(`Mechanism '${path}' cannot also play transform animations`)
         }
 
-        this.bindings.push({
+        const binding: Binding = {
           path,
           name,
           entity,
@@ -282,7 +291,18 @@ export class MechanicsRuntime {
           elapsed: 0,
           isActive: false,
           isDesired: false
-        })
+        }
+
+        this.bindings.push(binding)
+
+        if (settings.type === 'sensor' || settings.type === 'condition') {
+          const signals = this.signalBindings.get(path) ?? new Map<string, Binding>()
+
+          signals.set(name, binding)
+          this.signalBindings.set(path, signals)
+        } else if (settings.type === 'interaction') {
+          this.interactions.set(path, binding)
+        }
       }
     }
 
@@ -346,10 +366,13 @@ export class MechanicsRuntime {
     }
 
     this.bindings.forEach(visit)
-    Object.values(outputs).forEach((reference) => this.resolveSignal(reference))
+    Object.values(outputs).forEach((reference) => {
+      validateSignalReference(reference)
+      this.resolveSignal(reference)
+    })
     this.reset()
 
-    for (const path of this.draggablePaths) {
+    for (const path of this.interactions.keys()) {
       const entity = this.entities.get(path)!
       const surface = this.getBinding(this.supports.get(path)!, 'support')
       const body = this.getBody(path)
@@ -359,8 +382,8 @@ export class MechanicsRuntime {
       body.applyTransform(entity)
 
       if (
-        Math.abs(volume.center.y - volume.extents.y - height) > tolerance ||
-        !this.canSupport(path, entity.translation, entity.translation)
+        Math.abs(volume.center.y - volume.extents.y - height) >= tolerance ||
+        !this.canSupport(path, entity.translation, entity.translation, surface)
       ) {
         throw new Error(`Drag interaction '${path}' must rest completely on its supporting surface`)
       }
@@ -405,7 +428,7 @@ export class MechanicsRuntime {
   }
 
   beginDrag(path: string): boolean {
-    if (!this.draggablePaths.includes(path) || this.heldPath !== undefined) {
+    if (!this.interactions.has(path) || this.heldPath !== undefined) {
       return false
     }
 
@@ -420,11 +443,11 @@ export class MechanicsRuntime {
     this.heldPath = undefined
   }
 
-  private canSupport(path: string, start: Vector3, end: Vector3): boolean {
+  private canSupport(path: string, start: Vector3, end: Vector3, requiredSurface?: Binding): boolean {
     const body = this.getBody(path)
     const volume = body.volume as Cuboid
     const height = volume.center.y - volume.extents.y
-    const surfaces = this.bindings.filter(
+    const surfaces = (requiredSurface ? [requiredSurface] : this.bindings).filter(
       (binding) =>
         binding.settings.type === 'support' &&
         Math.abs(binding.entity.translation.y + binding.settings.height - height) < tolerance
@@ -522,9 +545,10 @@ export class MechanicsRuntime {
     }
 
     const displacement = Vector3.subtract(target, entity.translation)
+    const margin = Math.min(0.001, Math.min(...volume.extents) * 0.1)
     const probe = new Cuboid({
       origin: Vector3.subtract(volume.center, entity.translation),
-      extents: Vector3.subtract(volume.extents, new Vector3([0.001, 0.001, 0.001]))
+      extents: Vector3.subtract(volume.extents, new Vector3([margin, margin, margin]))
     })
 
     if (displacement.magnitude < 1e-8) {
@@ -604,14 +628,8 @@ export class MechanicsRuntime {
       target.add(displacement.scale(fraction))
     }
 
-    if (!this.dragOrigins.has(path)) {
-      this.dragOrigins.set(path, entity.translation.clone())
-    }
-
-    this.blockedReasons.delete(path)
-    entity.translation.set(target)
-    this.refreshBody(entity)
-
+    const centerX = volume.center.x + (target.x - entity.translation.x)
+    const centerZ = volume.center.z + (target.z - entity.translation.z)
     const surface = this.bindings.find((binding) => {
       if (binding.settings.type !== 'support') {
         return false
@@ -621,12 +639,25 @@ export class MechanicsRuntime {
 
       return (
         Math.abs(height - (volume.center.y - volume.extents.y)) < tolerance &&
-        Math.abs(target.x - binding.entity.translation.x) <= binding.settings.halfSize[0] &&
-        Math.abs(target.z - binding.entity.translation.z) <= binding.settings.halfSize[1]
+        Math.abs(centerX - binding.entity.translation.x) <= binding.settings.halfSize[0] + 1e-6 &&
+        Math.abs(centerZ - binding.entity.translation.z) <= binding.settings.halfSize[1] + 1e-6
       )
     })
 
-    this.supports.set(path, surface!.path)
+    if (!surface) {
+      this.blockedReasons.set(path, 'unsupported')
+
+      return false
+    }
+
+    if (!this.dragOrigins.has(path)) {
+      this.dragOrigins.set(path, entity.translation.clone())
+    }
+
+    this.blockedReasons.delete(path)
+    entity.translation.set(target)
+    this.refreshBody(entity)
+    this.supports.set(path, surface.path)
 
     return true
   }
@@ -716,7 +747,9 @@ export class MechanicsRuntime {
     for (const { settings, entity } of this.bindings) {
       if (settings.type === 'actuator' && settings.subtype === 'light') {
         for (const light of Object.values(entity.components).filter(isLight)) {
-          light.intensity = this.readSignal(settings.source) ? settings.activeIntensity : settings.inactiveIntensity
+          light.intensity = this.resolveSignal(settings.source).isActive
+            ? settings.activeIntensity
+            : settings.inactiveIntensity
         }
       }
     }
@@ -747,7 +780,7 @@ export class MechanicsRuntime {
         continue
       }
 
-      const values = settings.inputs.map((input) => this.readSignal(input))
+      const values = settings.inputs.map((input) => this.resolveSignal(input).isActive)
       const isDesired =
         settings.operation === 'all'
           ? values.every(Boolean)
@@ -772,7 +805,7 @@ export class MechanicsRuntime {
       const settings = binding.settings
       const target = binding.initialPosition.clone()
 
-      if (this.readSignal(settings.source)) {
+      if (this.resolveSignal(settings.source).isActive) {
         target.add(new Vector3(settings.offset))
       }
 
@@ -798,7 +831,7 @@ export class MechanicsRuntime {
     }
 
     if (deltaTime > 0) {
-      for (const path of this.draggablePaths) {
+      for (const path of this.interactions.keys()) {
         const entity = this.entities.get(path)!
         const body = this.getBody(path)
         const origin = this.dragOrigins.get(path)

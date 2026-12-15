@@ -32,10 +32,9 @@ interface ModelSource {
 }
 
 export class ModelLoader {
-  private generation = 0
   private animationSources = new Map<string, Promise<SkeletalDocument>>()
 
-  private readonly sources = new Map<string, { generation: number; source: Promise<ModelSource> }>()
+  private readonly sources = new Map<string, Promise<ModelSource>>()
   private readonly identities = new WeakMap<Model, ModelIdentity>()
 
   constructor(
@@ -60,7 +59,8 @@ export class ModelLoader {
   ) {}
 
   beginReload(): void {
-    this.generation += 1
+    this.sources.clear()
+
     this.animationSources = new Map()
   }
 
@@ -73,20 +73,20 @@ export class ModelLoader {
 
     let cachedSource = this.sources.get(absoluteUrl)
 
-    if (!cachedSource || cachedSource.generation !== this.generation) {
+    if (!cachedSource) {
       const source = this.loadSource(modelUrl, absoluteUrl)
 
-      cachedSource = { generation: this.generation, source }
+      cachedSource = source
 
       this.sources.set(absoluteUrl, cachedSource)
       source.catch(() => {
-        if (this.sources.get(absoluteUrl)?.source === source) {
+        if (this.sources.get(absoluteUrl) === source) {
           this.sources.delete(absoluteUrl)
         }
       })
     }
 
-    return this.instantiate(await cachedSource.source, absoluteUrl)
+    return this.instantiate(await cachedSource, absoluteUrl)
   }
 
   async loadData(data: unknown, modelUrl: string): Promise<Model> {

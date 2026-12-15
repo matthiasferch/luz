@@ -4,7 +4,7 @@ import { SynchronizationPolicy } from '@luz/formats'
 import type { SceneGuidance, SignalReference, EnvironmentDefinition } from '@luz/formats'
 import { Quaternion, Vector3 } from '@luz/math'
 import { Entity, isTransformAnimation, isCamera } from '@luz/core'
-import type { RigidPose, Camera, Component } from '@luz/core'
+import type { RigidPose, Camera } from '@luz/core'
 import type { Body, CollisionManifold } from '@luz/physics'
 import { Collider, PhysicsWorld, isBiped, isBody } from '@luz/physics'
 
@@ -153,6 +153,7 @@ export class Scene extends Serializable {
   @Serialize()
   synchronizationPolicy: SynchronizationPolicy = 'drop'
 
+  onBeforePhysicsStep: ((deltaTime: number) => void) | undefined = undefined
   droppedSimulationTime = 0
   get interpolationAlpha(): number {
     return Math.min(1, this.elapsedTime / this.fixedTimeStep)
@@ -411,31 +412,30 @@ export class Scene extends Serializable {
 
     let fixedSteps = 0
 
-    sceneEntities.forEach((entity) => {
-      const hasAnimation = Object.values(entity.components).some(isTransformAnimation)
+    const bodies: Body[] = []
+    const colliders = Object.values(this.colliders)
 
-      Object.values(entity.components).forEach((component) => {
-        if (isBody(component)) {
-          if (!isPhysicsEnabled && hasAnimation) {
-            component.resetMotion()
-          }
+    for (const entity of sceneEntities) {
+      const components = Object.values(entity.components)
+      const requiresMotionReset = !isPhysicsEnabled && components.some(isTransformAnimation)
 
-          component.applyTransform(entity)
+      for (const component of components) {
+        if (!isBody(component)) {
+          continue
         }
-      })
-    })
-    this.physics.setObjects(
-      sceneEntities.flatMap((entity) => Object.values(entity.components).filter(isBody)),
-      Object.values(this.colliders)
-    )
+
+        if (requiresMotionReset) {
+          component.resetMotion()
+        }
+
+        component.applyTransform(entity)
+        bodies.push(component)
+      }
+    }
+
+    this.physics.setObjects(bodies, colliders)
 
     while (isPhysicsEnabled && this.elapsedTime >= this.fixedTimeStep && fixedSteps++ < this.maximumSubsteps) {
-      const components = sceneEntities.reduce<Component[]>((components, entity) => {
-        return [...components, ...Object.values(entity.components)]
-      }, [])
-
-      const bodies = components.filter(isBody)
-
       // Capture the old poses before any animation runs. Animation targets must
       // expose their velocities before prepare wakes sleeping contact islands.
       for (const entity of sceneEntities) {
@@ -451,11 +451,11 @@ export class Scene extends Serializable {
           })
         }
 
-        const entityBodies = Object.values(entity.components).filter(isBody)
-
         const mixer = entity.animationMixer
 
         if (mixer?.hasActiveAnimations) {
+          const entityBodies = Object.values(entity.components).filter(isBody)
+
           if (entityBodies.length) {
             const pose = mixer.advance(this.fixedTimeStep)
 
@@ -470,14 +470,15 @@ export class Scene extends Serializable {
 
       this.updateTransforms()
       this.mechanics.update(this.fixedTimeStep)
-      this.physics.prepare(bodies, Object.values(this.colliders), this.gravity)
+      this.onBeforePhysicsStep?.(this.fixedTimeStep)
+      this.physics.prepare(bodies, colliders, this.gravity)
       this.applyGravity(bodies)
       this.applyDamping(bodies, this.fixedTimeStep)
       sceneEntities.forEach((entity) => {
         entity.updateTransform()
         entity.performFixedUpdate(this.fixedTimeStep)
       })
-      this.physics.solve(bodies, Object.values(this.colliders), this.fixedTimeStep)
+      this.physics.solve(bodies, colliders, this.fixedTimeStep)
       this.updateTransforms()
 
       this.elapsedTime -= this.fixedTimeStep

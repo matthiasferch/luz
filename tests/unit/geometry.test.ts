@@ -87,12 +87,45 @@ describe('Binary geometry loading', () => {
     expect(jsonLoads).to.equal(1)
     expect(binaryLoads).to.equal(1)
     loader.beginReload()
+    expect(loader['sources'].size).to.equal(0)
 
     const reloaded = await loader.load('https://example.test/models/triangle.model.json')
 
     expect(loader.findAssetIdentity(reloaded)).to.deep.equal(loader.findAssetIdentity(firstModel))
     expect(jsonLoads).to.equal(2)
     expect(binaryLoads).to.equal(2)
+  })
+  it('keeps the replacement model cached if an earlier load fails after reload', async () => {
+    const { buffer, data } = createGeometry()
+    const url = 'https://example.test/models/triangle.model.json'
+
+    let failFirstLoad!: (error: Error) => void
+    let loads = 0
+
+    const loader = new ModelLoader(
+      async () => {
+        loads += 1
+
+        if (loads === 1) {
+          return new Promise<never>((_, reject) => {
+            failFirstLoad = reject
+          })
+        }
+
+        return data
+      },
+      async () => buffer
+    )
+    const pending = loader.load(url).catch((error: Error) => error)
+
+    loader.beginReload()
+
+    await loader.load(url)
+    failFirstLoad(new Error('Old source failed'))
+    expect(await pending).to.be.instanceOf(Error)
+
+    await loader.load(url)
+    expect(loads).to.equal(2)
   })
 
   for (const format of ['uint16', 'uint32'] as const) {
