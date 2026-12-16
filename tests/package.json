@@ -3,6 +3,7 @@
   "license": "MIT",
   "author": "Matthias Ferch",
   "dependencies": {
+    "@luz/audio": "*",
     "@luz/browser": "*",
     "@luz/core": "*",
     "@luz/formats": "*",

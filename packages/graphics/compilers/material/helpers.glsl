@@ -38,6 +38,7 @@ struct MaterialSample {
 
 uniform bool isMaterialAlphaMasked;
 uniform float materialAlphaCutoff;
+uniform float materialOverrideWeight;
 uniform float materialEmissionMultiplier;
 uniform vec3 materialBaseColorOverride;
 uniform vec3 materialEmissionColorOverride;
@@ -55,11 +56,15 @@ uniform vec3 generatedCoordinateExtent;
 vec3 luzOverrideColor(vec3 authored, vec3 replacement) {
   return replacement.x < 0.0
     ? authored
-    : replacement;
+    : mix(authored, replacement, materialOverrideWeight);
 }
 
 float luzOverrideFactor(float authored, float replacement) {
-  return clamp(replacement < 0.0 ? authored : replacement, 0.0, 1.0);
+  float original = clamp(authored, 0.0, 1.0);
+
+  return replacement < 0.0
+    ? original
+    : mix(original, clamp(replacement, 0.0, 1.0), materialOverrideWeight);
 }
 
 float luzCalculateMaterialFaceSign() {

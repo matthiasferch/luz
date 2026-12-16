@@ -10,6 +10,25 @@ specification.loader.exec_module(studio)
 
 
 class SnapshotTest(unittest.TestCase):
+    def test_nested_audio_is_included_once_and_restricted_to_the_scene(self):
+        with tempfile.TemporaryDirectory() as workspace, tempfile.TemporaryDirectory() as storage:
+            root = Path(workspace).resolve()
+            (root / 'scenes').mkdir()
+            (root / 'sounds').mkdir()
+            scene = root / 'scenes/example.scene.json'
+            clip = {'type': 'sound', 'clip': '../sounds/motor.mp3'}
+            document = {'entities': {'lift': {'children': {'motor': {'components': {'a': clip, 'b': clip}}}}}}
+            scene.write_text(json.dumps(document))
+            (root / 'sounds/motor.mp3').write_bytes(b'motor')
+            (root / 'sounds/unused.wav').write_bytes(b'not referenced')
+            files = studio.collect_snapshot(scene, Path(storage), 'project')['files']
+            self.assertEqual([item['path'] for item in files], ['scenes/example.scene.json', 'sounds/motor.mp3'])
+            for path in ('../../other.wav', '../sounds/secret.txt'):
+                clip['clip'] = path
+                scene.write_text(json.dumps(document))
+                with self.assertRaises(ValueError):
+                    studio.collect_snapshot(scene, Path(storage), 'project')
+
     def test_nested_and_texture_only_exports(self):
         with tempfile.TemporaryDirectory() as workspace, tempfile.TemporaryDirectory() as storage:
             root = Path(workspace).resolve()

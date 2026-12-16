@@ -2,8 +2,8 @@ import type { Tuple2, Tuple3 } from './tuples'
 
 export interface SignalReference {
   entityPath: string
-  component: string
-  output: 'active'
+  mechanic: string
+  output: 'active' | 'inactive' | 'transition'
 }
 
 export interface SupportMechanic {
@@ -60,18 +60,22 @@ export interface ConditionMechanic {
   releaseDelay: number
 }
 
-export interface TransformActuator {
+interface ActuatorSettings {
   type: 'actuator'
-  subtype: 'transform'
   source: SignalReference
-  offset: Tuple3
-  speed: number
+
+  // Seconds for a full transition in either direction. Zero is immediate.
+  activationDuration?: number
+  easing?: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut'
 }
 
-export interface LightActuator {
-  type: 'actuator'
+export interface TransformActuator extends ActuatorSettings {
+  subtype: 'transform'
+  offset: Tuple3
+}
+
+export interface LightActuator extends ActuatorSettings {
   subtype: 'light'
-  source: SignalReference
   activeIntensity?: number
   activeColor?: Tuple3
   activeRange?: number
@@ -79,10 +83,8 @@ export interface LightActuator {
   activeConeFalloff?: number
 }
 
-export interface MaterialActuator {
-  type: 'actuator'
+export interface MaterialActuator extends ActuatorSettings {
   subtype: 'material'
-  source: SignalReference
   material: string
   activeEmissionMultiplier?: number
   activeBaseColor?: Tuple3
@@ -91,7 +93,13 @@ export interface MaterialActuator {
   activeMetallic?: number
 }
 
-export type ActuatorMechanic = TransformActuator | LightActuator | MaterialActuator
+export interface AudioActuator extends ActuatorSettings {
+  subtype: 'audio'
+  sound: string
+  playback: 'onActivate' | 'onDeactivate' | 'whileActive'
+}
+
+export type ActuatorMechanic = TransformActuator | LightActuator | MaterialActuator | AudioActuator
 
 export type MechanismSettings =
   SupportMechanic | InteractionMechanic | SensorMechanic | ConditionMechanic | ActuatorMechanic

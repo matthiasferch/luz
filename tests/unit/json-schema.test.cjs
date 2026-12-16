@@ -107,7 +107,7 @@ describe('JSON schemas', () => {
           }
         }
       },
-      signals: { opened: { entityPath: 'Check', component: 'condition', output: 'active' } },
+      signals: { opened: { entityPath: 'Check', mechanic: 'condition', output: 'active' } },
       completionSignal: 'opened'
     }
 
@@ -117,6 +117,14 @@ describe('JSON schemas', () => {
     const restored = await Scene.deserialize(scene.serialize())
 
     assert.equal(restored.completionSignal, 'opened')
+    assert.deepEqual(restored.serialize().signals, document.signals)
+
+    const legacyReference = { entityPath: 'Check', component: 'condition', output: 'active' }
+    const invalidScene = { ...document, signals: { opened: legacyReference } }
+
+    assert.equal(validate(invalidScene), false)
+
+    await assert.rejects(Scene.deserialize(invalidScene), /mechanic/)
     scene.stepSimulation()
     scene.resetSimulation()
     assert.equal(scene.serialize().completionSignal, 'opened')
@@ -135,7 +143,7 @@ describe('JSON schemas', () => {
   })
   it('validates signal-based mechanisms and rejects the previous contract', async () => {
     const validate = ajv.getSchema('scene.schema.json')
-    const reference = { entityPath: 'Detector', component: 'sensor', output: 'active' }
+    const reference = { entityPath: 'Detector', mechanic: 'sensor', output: 'active' }
     const document = {
       entities: {
         Ball: {
@@ -231,6 +239,39 @@ describe('JSON schemas', () => {
       await assert.rejects(Scene.deserialize(copy))
     }
   })
+  it('validates clips and terminal audio actuators', () => {
+    const sound = ajv.getSchema('sound.schema.json')
+    const mechanism = ajv.getSchema('mechanism.schema.json')
+    const settings = {
+      type: 'actuator',
+      subtype: 'audio',
+      sound: 'motor',
+      source: { entityPath: 'Lift', mechanic: 'motion', output: 'transition' },
+      playback: 'whileActive',
+      activationDuration: 0.1,
+      easing: 'easeIn'
+    }
+    const valid = (overrides) =>
+      mechanism({ type: 'mechanism', schemaVersion: 4, settings: { ...settings, ...overrides } })
+
+    assert.ok(sound({ type: 'sound', clip: '../sounds/motor.mp3', pitch: 1, volume: 0, range: 10, isSpatial: true }))
+
+    for (const overrides of [{ clip: 'unknown.ogg' }, { pitch: 0 }, { volume: -1 }, { range: 0 }, { loop: true }]) {
+      assert.equal(sound({ type: 'sound', clip: 'clip.wav', ...overrides }), false)
+    }
+
+    assert.ok(valid({}), ajv.errorsText(mechanism.errors))
+
+    for (const overrides of [
+      { playback: 'always' },
+      { sound: '' },
+      { source: { ...settings.source, output: 'paused' } },
+      { activationDuration: -1 },
+      { activeColor: [0, 0, 0] }
+    ]) {
+      assert.equal(valid(overrides), false)
+    }
+  })
   it('validates optional drag controls in the schema and runtime', async () => {
     const validate = ajv.getSchema('mechanism.schema.json')
     const { Mechanism } = require('@luz/mechanics')
@@ -281,7 +322,7 @@ describe('JSON schemas', () => {
     const validate = ajv.getSchema('mechanism.schema.json')
     const { Mechanism } = require('@luz/mechanics')
 
-    const source = { entityPath: 'Detector', component: 'sensor', output: 'active' }
+    const source = { entityPath: 'Detector', mechanic: 'sensor', output: 'active' }
     const variants = [
       { type: 'support', subtype: 'surface', halfSize: [1, 1], height: 0 },
       { type: 'interaction', subtype: 'drag', mode: 'surface', surfacePath: 'Floor' },
@@ -307,8 +348,10 @@ describe('JSON schemas', () => {
         activationDelay: 0,
         releaseDelay: 0
       },
-      { type: 'actuator', subtype: 'transform', source, offset: [0, 1, 0], speed: 1 },
-      { type: 'actuator', subtype: 'light', source, activeIntensity: 2 },
+      { type: 'actuator', subtype: 'transform', source, offset: [0, 1, 0] },
+      { type: 'actuator', subtype: 'transform', source, offset: [0, 1, 0], activationDuration: 0 },
+      { type: 'actuator', subtype: 'transform', source, offset: [0, 1, 0], activationDuration: 2, easing: 'easeInOut' },
+      { type: 'actuator', subtype: 'light', source, activeIntensity: 2, activationDuration: 0.25, easing: 'easeIn' },
       {
         type: 'actuator',
         subtype: 'light',
@@ -319,7 +362,15 @@ describe('JSON schemas', () => {
         activeConeFalloff: 0
       },
       { type: 'actuator', subtype: 'material', source, material: 'Rim', activeEmissionMultiplier: 3 },
-      { type: 'actuator', subtype: 'material', source, material: 'Rim', activeMetallic: 0 },
+      {
+        type: 'actuator',
+        subtype: 'material',
+        source,
+        material: 'Rim',
+        activeMetallic: 0,
+        activationDuration: 0.5,
+        easing: 'easeOut'
+      },
       {
         type: 'actuator',
         subtype: 'material',
@@ -340,6 +391,9 @@ describe('JSON schemas', () => {
       assert.deepEqual((await Mechanism.deserialize(document)).serialize(), document)
 
       for (const invalidSettings of [
+        { ...settings, activationDuration: -1 },
+        { ...settings, easing: 'unknown' },
+        { ...settings, speed: 1 },
         ...(settings.subtype === 'light'
           ? [
               { ...settings, activeColor: [0, 0, 1.1] },
@@ -368,11 +422,11 @@ describe('JSON schemas', () => {
           : []),
         { ...settings, subtype: 'unknown' },
         { ...settings, type: settings.type === 'sensor' ? 'support' : 'sensor' },
-        { ...settings, [settings.subtype === 'light' ? 'speed' : 'activeIntensity']: 1 }
+        { ...settings, [settings.subtype === 'light' ? 'offset' : 'activeIntensity']: 1 }
       ]) {
         const invalidDocument = { ...document, settings: invalidSettings }
 
-        assert.equal(validate(invalidDocument), false)
+        assert.equal(validate(invalidDocument), false, JSON.stringify(invalidSettings))
 
         await assert.rejects(Mechanism.deserialize(invalidDocument))
       }

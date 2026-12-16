@@ -140,6 +140,17 @@ export class EntityLoader {
               return [name, await this.models.loadData(component, documentUrl)]
             }
 
+            if (
+              component &&
+              typeof component === 'object' &&
+              'type' in component &&
+              component.type === 'sound' &&
+              'clip' in component &&
+              typeof component.clip === 'string'
+            ) {
+              return [name, { ...component, clip: new URL(component.clip, documentUrl).toString() }]
+            }
+
             return [name, structuredClone(component)]
           }
         )

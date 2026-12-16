@@ -3,6 +3,7 @@
 import importlib.util
 import math
 import tempfile
+import wave
 from pathlib import Path
 
 import bpy
@@ -17,20 +18,20 @@ bpy.ops.object.select_all(action='SELECT')
 bpy.ops.object.delete(use_global=False)
 
 
-def create_object(name, behavior_type, subtype, component):
+def create_object(name, behavior_type, subtype, mechanic):
     bpy.ops.mesh.primitive_cube_add()
     obj = bpy.context.object
     obj.name = name
     settings = obj.luz_mechanisms.add()
     settings.type = behavior_type
     settings.subtype = subtype
-    settings.name = component
+    settings.name = mechanic
     return obj, settings
 
 
-def connect(reference, obj, component):
+def connect(reference, obj, mechanic):
     reference.source = obj
-    reference.component = component
+    reference.mechanic = mechanic
 
 
 surface, support = create_object('Deck', 'support', 'surface', 'support')
@@ -102,13 +103,20 @@ assert exporter.build_mechanisms(cell, paths, node)['drag']['settings'] == dict(
 settings = exporter.build_mechanisms(detector, paths, node)
 assert settings['sensor']['schemaVersion'] == 4
 assert settings['sensor']['settings']['acceptedPaths'] == ['Cell~1A~0B']
-assert settings['condition']['settings']['inputs'] == [dict(entityPath='Detector', component='sensor', output='active')]
-assert exporter.build_mechanisms(lift, paths, node)['motion']['settings']['offset'] == [1, 3, -2]
+assert settings['condition']['settings']['inputs'] == [dict(entityPath='Detector', mechanic='sensor', output='active')]
+movement = exporter.build_mechanisms(lift, paths, node)['motion']['settings']
+assert movement['offset'] == [1, 3, -2]
+assert not hasattr(motion, 'speed') and not hasattr(motion, 'motion_timing')
+assert 'speed' not in movement and 'activationDuration' not in movement and 'easing' not in movement
+motion.activation_duration = 2
+motion.easing = 'easeInOut'
+timed = exporter.build_mechanisms(lift, paths, node)['motion']['settings']
+assert timed['activationDuration'] == 2 and timed['easing'] == 'easeInOut' and 'speed' not in timed
 assert settings['sensor']['settings']['offset'] == [1, 3, -2]
 assert all(
     abs(a - b) < 1e-6 for a, b in zip(settings['sensor']['settings']['shape']['extents'], [0.4, 0.1, 0.5], strict=True)
 )
-assert exporter.build_scene_signals(bpy.context.scene, paths)['completion']['component'] == 'condition'
+assert exporter.build_scene_signals(bpy.context.scene, paths)['completion']['mechanic'] == 'condition'
 
 
 light_settings = exporter.build_mechanisms(lamp, paths, dict(rotation=[0, 0, 0, 1], components={}))['illumination'][
@@ -116,6 +124,11 @@ light_settings = exporter.build_mechanisms(lamp, paths, dict(rotation=[0, 0, 0, 
 ]
 assert light_settings['type'] == 'actuator' and light_settings['subtype'] == 'light'
 assert 'speed' not in light_settings and 'offset' not in light_settings
+assert 'activationDuration' not in light_settings and 'easing' not in light_settings
+illumination.activation_duration = 0.5
+illumination.easing = 'easeIn'
+fade = exporter.build_mechanisms(lamp, paths, node)['illumination']['settings']
+assert fade['activationDuration'] == 0.5 and fade['easing'] == 'easeIn'
 assert 'activeIntensity' not in light_settings and 'inactiveIntensity' not in light_settings
 assert not hasattr(illumination, 'inactive_intensity') and not illumination.override_active_intensity
 illumination.override_active_intensity = True
@@ -203,9 +216,16 @@ def assert_invalid(call, message):
 
 assert_invalid(lambda: exporter.build_mechanisms(cell, paths, dict(node, components={})), 'Animated')
 assert_invalid(lambda: exporter.build_mechanisms(detector, {surface: ('Deck',)}, node), 'exported object')
-motion.source.component = 'missing'
-assert_invalid(lambda: exporter.build_mechanisms(lift, paths, node), 'sensor or condition')
-motion.source.component = 'condition'
+motion.source.mechanic = 'missing'
+assert_invalid(lambda: exporter.build_mechanisms(lift, paths, node), 'mechanic with outputs')
+assert exporter.search_mechanics(motion.source, None, '') == ['sensor', 'condition']
+assert motion.source.bl_rna.properties['mechanic'].name == 'Mechanic'
+motion.source.source = surface
+assert not motion.source.mechanic and not exporter.search_mechanics(motion.source, None, '')
+motion.source.source = cell
+assert exporter.search_mechanics(motion.source, None, '') == ['drag']
+motion.source.source = detector
+motion.source.mechanic = 'condition'
 condition.name = 'sensor'
 assert_invalid(lambda: exporter.build_mechanisms(detector, paths, node), 'unique')
 condition.name = 'condition'
@@ -227,9 +247,11 @@ assert exporter.build_mechanisms(strip, paths, node)['glow']['settings'] == dict
     subtype='material',
     material='Cyan Border',
     activeEmissionMultiplier=6,
-    source=dict(entityPath='Detector', component='sensor', output='active'),
+    source=dict(entityPath='Detector', mechanic='sensor', output='active'),
 )
 
+glow.activation_duration = 0.25
+glow.easing = 'easeOut'
 glow.override_active_base_color = True
 glow.active_base_color = (0.25, 0.5, 0)
 glow.override_active_emission_color = True
@@ -239,6 +261,7 @@ glow.active_roughness = 0
 glow.override_active_metallic = True
 glow.active_metallic = 1
 authored_glow = exporter.build_mechanisms(strip, paths, node)['glow']['settings']
+assert authored_glow['activationDuration'] == 0.25 and authored_glow['easing'] == 'easeOut'
 assert authored_glow['activeBaseColor'] == [0.25, 0.5, 0]
 assert authored_glow['activeEmissionColor'] == [0, 0, 0]
 assert authored_glow['activeRoughness'] == 0 and authored_glow['activeMetallic'] == 1
@@ -251,6 +274,47 @@ assert_invalid(lambda: exporter.build_scene_signals(bpy.context.scene, paths), '
 bpy.context.scene.luz_completion_signal = 'completion'
 assert 'completion' in exporter.build_scene_signals(bpy.context.scene, paths)
 with tempfile.TemporaryDirectory() as directory:
+    clip = Path(directory) / 'motor.wav'
+    with wave.open(str(clip), 'wb') as output:
+        output.setparams((1, 2, 22050, 0, 'NONE', 'NONE'))
+        output.writeframes(bytes(1024))
+    sound = lift.luz_sounds.add()
+    sound.name = 'motor'
+    sound.clip = bpy.data.sounds.load(str(clip))
+    sound.pitch = 0.75
+    sound.volume = 0.25
+    target = Path(directory) / 'sounds'
+    document = Path(directory) / 'scenes/lift.scene.json'
+    components = {}
+    exporter.export_sounds(lift, components, target, str(document))
+    assert components['motor']['clip'].startswith('../sounds/')
+    assert components['motor']['pitch'] == 0.75
+    assert next(target.iterdir()).read_bytes() == clip.read_bytes()
+    sound.clip.pack()
+    clip.unlink()
+    assert exporter.load_sound_preview(sound.clip).length > 0
+    components = {}
+    exporter.export_sounds(lift, components, target, str(document))
+    assert len(list(target.iterdir())) == 1
+    actuator = lift.luz_mechanisms.add()
+    actuator.name = 'spin'
+    actuator.type = 'actuator'
+    actuator.subtype = 'audio'
+    actuator.playback = 'whileActive'
+    actuator.sound = 'motor'
+    connect(actuator.source, lift, 'motion')
+    assert exporter.search_mechanics(actuator.source, None, '') == ['motion']
+    actuator.source.output = 'transition'
+    assert_invalid(lambda: exporter.build_mechanisms(lift, paths, node), 'needs a sound')
+    emitted = exporter.build_mechanisms(lift, paths, dict(node, components={**node['components'], **components}))[
+        'spin'
+    ]['settings']
+    assert emitted['source'] == dict(entityPath='Lift', mechanic='motion', output='transition')
+    assert emitted['sound'] == 'motor' and emitted['playback'] == 'whileActive'
+    actuator.source.mechanic = 'spin'
+    assert_invalid(lambda: exporter.build_signal_reference(actuator.source, paths), 'mechanic with outputs')
+    actuator.source.mechanic = 'motion'
+    actuator.source.output = 'transition'
     filename = str(Path(directory) / 'mechanics.blend')
     bpy.ops.wm.save_as_mainfile(filepath=filename)
     bpy.ops.wm.open_mainfile(filepath=filename)
@@ -261,8 +325,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert restored_drag.lift_duration == 0.25 and restored_drag.settle_duration == 0.5
     assert restored_drag.movement_axes == 'z' and restored_drag.snap_step == 0.5
     assert bpy.data.objects['Detector'].luz_mechanisms['sensor'].accepted.name == 'Weights'
-    assert bpy.data.objects['Detector'].luz_mechanisms['condition'].inputs[0].component == 'sensor'
-    assert bpy.context.scene.luz_signals['completion'].component == 'condition'
+    assert bpy.data.objects['Detector'].luz_mechanisms['condition'].inputs[0].mechanic == 'sensor'
+    assert bpy.context.scene.luz_signals['completion'].mechanic == 'condition'
     assert bpy.data.objects['Detector'].luz_mechanisms['condition'].type == 'condition'
     restored = bpy.data.objects['Detector'].luz_mechanisms['sensor']
     assert exporter.get_sensor_matrix_values(restored) == original_sensor
@@ -270,12 +334,20 @@ with tempfile.TemporaryDirectory() as directory:
     restored_glow = bpy.data.objects['Lift Strip'].luz_mechanisms['glow']
     assert restored_glow.material == bpy.data.materials['Cyan Border']
     assert restored_glow.active_emission_multiplier == 6
+    assert restored_glow.activation_duration == 0.25 and restored_glow.easing == 'easeOut'
+    restored_motion = bpy.data.objects['Lift'].luz_mechanisms['motion']
+    restored_lift = bpy.data.objects['Lift']
+    assert restored_lift.luz_sounds['motor'].clip.packed_file
+    assert restored_lift.luz_mechanisms['spin'].source.output == 'transition'
+    assert restored_motion.activation_duration == 2
+    assert restored_motion.easing == 'easeInOut'
     assert restored_glow.override_active_base_color and list(restored_glow.active_base_color) == [0.25, 0.5, 0]
     assert restored_glow.override_active_emission_color and list(restored_glow.active_emission_color) == [0, 0, 0]
     assert restored_glow.override_active_roughness and restored_glow.active_roughness == 0
     assert restored_glow.override_active_metallic and restored_glow.active_metallic == 1
     restored_light = bpy.data.objects['Indicator'].luz_mechanisms['illumination']
     assert (restored_light.type, restored_light.subtype) == ('actuator', 'light')
+    assert restored_light.activation_duration == 0.5 and restored_light.easing == 'easeIn'
     assert restored_light.override_active_intensity
     assert restored_light.override_active_color and list(restored_light.active_color) == [0.5, 0, 1]
     assert restored_light.override_active_range and restored_light.active_range == 8
@@ -284,6 +356,7 @@ with tempfile.TemporaryDirectory() as directory:
     )
     assert restored_light.override_active_cone_falloff and restored_light.active_cone_falloff == 0
 exporter.unregister()
+assert not hasattr(bpy.types.Object, 'luz_sounds')
 assert not hasattr(bpy.types.Object, 'luz_mechanisms')
 assert not hasattr(bpy.types.Object, 'luz_sensor_index')
 assert not hasattr(bpy.types.Scene, 'luz_completion_signal')

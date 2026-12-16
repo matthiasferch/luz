@@ -6,7 +6,7 @@ import { Model, Material } from '@luz/graphics'
 import { Mechanism } from '@luz/mechanics'
 import type { MechanismSettings, SensorMechanic, SignalReference } from '@luz/formats'
 
-const signal = (entityPath: string, component: string): SignalReference => ({ entityPath, component, output: 'active' })
+const signal = (entityPath: string, mechanic: string): SignalReference => ({ entityPath, mechanic, output: 'active' })
 
 const createSensor = (acceptedPaths: string[], extents: [number, number, number]): SensorMechanic => ({
   type: 'sensor',
@@ -65,7 +65,8 @@ const createScene = () =>
             subtype: 'transform',
             source: signal('Plate', 'power'),
             offset: [0, 2, 0],
-            speed: 2
+            activationDuration: 1,
+            easing: 'linear'
           })
         }
       },
@@ -604,7 +605,11 @@ describe('signal history', () => {
     expect(runtime.inspectSignalHistory()).to.include({ isRecording: true, tick: 0, time: 0, droppedFrames: 0 })
     expect(runtime.inspectSignalHistory().frames).to.have.length(1)
     scene.captureSimulationState()
-    expect(runtime.inspectSignalHistory().frames[0].signals.every((signal) => !signal.isActive)).to.equal(true)
+    expect(
+      runtime
+        .inspectSignalHistory()
+        .frames[0].signals.every((signal) => signal.isActive === (signal.output === 'inactive'))
+    ).to.equal(true)
   })
   it('records pending conditions and latches separately from output transitions', async () => {
     const scene = await createScene()
@@ -650,6 +655,126 @@ describe('signal history', () => {
 
     expect(latched).to.include({ isActive: true, isDesired: false, isLatched: true })
     expect(runtime.inspect().outputs).to.deep.equal(scene.signals)
+  })
+})
+describe('Actuator transitions', () => {
+  it('reverses light and material transitions from the current time and restores authored values', async () => {
+    const scene = await createScene()
+    const components = scene.entities.Wall.components
+    const light = new Light()
+    const model = new Model({ materials: { Rim: new Material() } })
+    const source = signal('Plate', 'sensor')
+
+    light.intensity = 8
+    light.range = 12
+    light.coneAngle = 80
+    light.coneFalloff = 16
+
+    light.color.set([0, 0.5, 1])
+
+    components.light = light
+    components.mesh = model
+    components.lamp = new Mechanism({
+      type: 'actuator',
+      subtype: 'light',
+      source,
+      activationDuration: 1,
+      easing: 'easeIn',
+      activeIntensity: 0,
+      activeRange: 4,
+      activeColor: [1, 0.5, 0],
+      activeConeAngle: 40,
+      activeConeFalloff: 0
+    })
+    components.glow = new Mechanism({
+      type: 'actuator',
+      subtype: 'material',
+      source,
+      material: 'Rim',
+      activationDuration: 1,
+      easing: 'easeOut',
+      activeEmissionMultiplier: 5,
+      activeBaseColor: [0, 1, 0],
+      activeMetallic: 1,
+      activeRoughness: 0
+    })
+
+    scene.captureSimulationState()
+
+    const runtime = scene.mechanics
+
+    runtime.beginDrag('Cube')
+    runtime.slide('Cube', 0, 0)
+    runtime.endDrag()
+    runtime.update(0.5)
+    expect(light).to.include({ intensity: 6, range: 10, coneAngle: 70, coneFalloff: 12 })
+    expect(Array.from(light.color)).to.deep.equal([0.25, 0.5, 0.75])
+    expect(model.materialOverrides.get('Rim')).to.include({ blendWeight: 0.75, emissionMultiplier: 4 })
+    runtime.update(0)
+    expect(light.intensity).to.equal(6)
+    runtime.beginDrag('Cube')
+    runtime.update(0.25)
+    expect(light.intensity).to.equal(7.5)
+    expect(model.materialOverrides.get('Rim')).to.include({ blendWeight: 0.4375, emissionMultiplier: 2.75 })
+    runtime.endDrag()
+    runtime.update(1)
+    expect(light.intensity).to.equal(0)
+    expect(model.materialOverrides.get('Rim')).to.include({ blendWeight: 1, emissionMultiplier: 5 })
+    runtime.beginDrag('Cube')
+    runtime.update(1)
+    expect(light.intensity).to.equal(8)
+    expect(model.materialOverrides.size).to.equal(0)
+    runtime.endDrag()
+    runtime.update(0.5)
+    scene.resetSimulation()
+    expect(light.intensity).to.equal(8)
+    expect(model.materialOverrides.size).to.equal(0)
+  })
+  it('carries a supported cell through an eased lift reversal and a linear glow', async () => {
+    const scene = await createScene()
+    const components = scene.entities.Lift.components
+    const model = new Model({ materials: { Rim: new Material() } })
+    const source = signal('Plate', 'power')
+
+    components.mover = new Mechanism({
+      type: 'actuator',
+      subtype: 'transform',
+      source,
+      offset: [0, 2, 0],
+      activationDuration: 1,
+      easing: 'easeInOut'
+    })
+    components.mesh = model
+    components.glow = new Mechanism({
+      type: 'actuator',
+      subtype: 'material',
+      source,
+      material: 'Rim',
+      activationDuration: 1,
+      activeEmissionMultiplier: 3
+    })
+
+    scene.captureSimulationState()
+
+    const runtime = scene.mechanics
+
+    runtime.beginDrag('Cell')
+    runtime.slide('Cell', -2, -4)
+    runtime.endDrag()
+    runtime.beginDrag('Cube')
+    runtime.slide('Cube', 0, 0)
+    runtime.endDrag()
+    runtime.update(0.25)
+    expect(scene.entities.Cell.translation.y).to.be.closeTo(0.6125, 1e-5)
+    expect(model.materialOverrides.get('Rim')?.emissionMultiplier).to.equal(1.5)
+    runtime.update(0.25)
+    expect(scene.entities.Cell.translation.y).to.be.closeTo(1.3, 1e-5)
+    runtime.beginDrag('Cube')
+    runtime.update(0.25)
+    expect(scene.entities.Cell.translation.y).to.be.closeTo(0.6125, 1e-5)
+    runtime.update(0.25)
+    expect(scene.entities.Cell.translation.y).to.be.closeTo(0.3, 1e-5)
+    expect(model.materialOverrides.size).to.equal(0)
   })
 })
 describe('Light actuators', () => {

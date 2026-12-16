@@ -1,7 +1,14 @@
 import { SignalRecorder } from './history'
 import type { SignalHistory } from './history'
 import type { MechanicInspection, MechanicsInspection, SensorEvaluation } from './inspection'
-import type { InteractionMechanic, LightActuator, MaterialActuator, Tuple3 } from '@luz/formats'
+import type {
+  AudioActuator,
+  ActuatorMechanic,
+  InteractionMechanic,
+  LightActuator,
+  MaterialActuator,
+  Tuple3
+} from '@luz/formats'
 import { isLight } from '@luz/core'
 import type { Component, Entity, Light, MaterialOverrides } from '@luz/core'
 import type { MechanismSettings, SupportMechanic, SensorMechanic, SignalReference } from '@luz/formats'
@@ -78,25 +85,31 @@ function bindLight(light: Light, settings: LightActuator): LightTarget {
   return { light, original, active }
 }
 
-function applyLight(light: Light, state: LightState): void {
-  if (state.intensity !== undefined) {
-    light.intensity = state.intensity
+function interpolate(original: number, active: number, weight: number): number {
+  return original * (1 - weight) + active * weight
+}
+
+function applyLight({ light, original, active }: LightTarget, weight: number): void {
+  if (original.intensity !== undefined && active.intensity !== undefined) {
+    light.intensity = interpolate(original.intensity, active.intensity, weight)
   }
 
-  if (state.color) {
-    light.color.set(state.color)
+  if (original.color && active.color) {
+    for (let index = 0; index < 3; index++) {
+      light.color[index] = interpolate(original.color[index], active.color[index], weight)
+    }
   }
 
-  if (state.range !== undefined) {
-    light.range = state.range
+  if (original.range !== undefined && active.range !== undefined) {
+    light.range = interpolate(original.range, active.range, weight)
   }
 
-  if (state.coneAngle !== undefined) {
-    light.coneAngle = state.coneAngle
+  if (original.coneAngle !== undefined && active.coneAngle !== undefined) {
+    light.coneAngle = interpolate(original.coneAngle, active.coneAngle, weight)
   }
 
-  if (state.coneFalloff !== undefined) {
-    light.coneFalloff = state.coneFalloff
+  if (original.coneFalloff !== undefined && active.coneFalloff !== undefined) {
+    light.coneFalloff = interpolate(original.coneFalloff, active.coneFalloff, weight)
   }
 }
 
@@ -109,10 +122,37 @@ interface Binding {
   elapsed: number
   isActive: boolean
   isDesired: boolean
+  weight: number
   sensor?: SensorEvaluation
   lightTargets?: LightTarget[]
   materialTargets?: MaterialTarget[]
   materialOverrides?: MaterialOverrides
+}
+
+function advanceActivation(binding: Binding, settings: ActuatorMechanic, isActive: boolean, deltaTime: number): number {
+  const duration = settings.activationDuration ?? 0
+
+  if (!duration) {
+    return Number(isActive)
+  }
+
+  const elapsed = binding.elapsed + (isActive ? deltaTime : -deltaTime)
+  const tolerance = duration * 1e-10
+
+  binding.elapsed = elapsed <= tolerance ? 0 : elapsed >= duration - tolerance ? duration : elapsed
+
+  const progress = binding.elapsed / duration
+
+  switch (settings.easing) {
+    case 'easeIn':
+      return progress * progress
+    case 'easeOut':
+      return progress * (2 - progress)
+    case 'easeInOut':
+      return progress * progress * (3 - 2 * progress)
+    default:
+      return progress
+  }
 }
 
 function createOverrides(settings: MaterialActuator): MaterialOverrides {
@@ -130,7 +170,21 @@ function createOverrides(settings: MaterialActuator): MaterialOverrides {
 
 const tolerance = 0.002
 
+function getOutputs(binding: Binding): SignalReference['output'][] {
+  const settings = binding.settings
+
+  if (settings.type === 'support' || settings.subtype === 'audio') {
+    return []
+  }
+
+  return settings.type === 'actuator' ? ['active', 'inactive', 'transition'] : ['active']
+}
+
 export class MechanicsRuntime {
+  onAudioChange?: (settings: AudioActuator, isActive: boolean, reason: 'signal' | 'reset' | 'cancel') => void
+
+  private readonly audioBindings: Binding[] = []
+
   private bindings: Binding[] = []
 
   private readonly signalBindings = new Map<string, Map<string, Binding>>()
@@ -167,7 +221,17 @@ export class MechanicsRuntime {
   readSignal(reference: SignalReference): boolean {
     validateSignalReference(reference)
 
-    return this.resolveSignal(reference).isActive
+    return this.getOutput(reference)
+  }
+
+  private getOutput(reference: SignalReference): boolean {
+    const binding = this.resolveSignal(reference)
+
+    if (reference.output === 'transition') {
+      return binding.weight > 0 && binding.weight < 1
+    }
+
+    return reference.output === 'inactive' ? binding.weight === 0 : binding.isActive
   }
 
   getSignal(name: string): boolean | undefined {
@@ -187,6 +251,14 @@ export class MechanicsRuntime {
         isHeld: this.heldPath === path,
         inputs: [],
         blockedReason: this.blockedReasons.get(path)
+      }
+
+      const outputs = getOutputs(binding)
+
+      if (outputs.length) {
+        inspection.outputs = Object.fromEntries(
+          outputs.map((output) => [output, this.getOutput({ entityPath: path, mechanic: name, output })])
+        )
       }
 
       if (body) {
@@ -216,10 +288,10 @@ export class MechanicsRuntime {
       } else if (settings.type === 'condition') {
         inspection.inputs = settings.inputs.map((reference) => ({
           reference: { ...reference },
-          isActive: this.resolveSignal(reference).isActive
+          isActive: this.getOutput(reference)
         }))
       } else {
-        const isActive = this.resolveSignal(settings.source).isActive
+        const isActive = this.getOutput(settings.source)
 
         inspection.inputs = [{ reference: { ...settings.source }, isActive }]
 
@@ -239,7 +311,7 @@ export class MechanicsRuntime {
         } else if (settings.subtype === 'material') {
           inspection.emissionMultiplier =
             binding.materialTargets?.[0].materialOverrides.get(settings.material)?.emissionMultiplier ?? 1
-        } else {
+        } else if (settings.subtype === 'light') {
           inspection.intensities = Object.values(entity.components)
             .filter(isLight)
             .map((light) => light.intensity)
@@ -291,24 +363,31 @@ export class MechanicsRuntime {
       return
     }
 
-    const signals = this.bindings
-      .filter(({ settings }) => settings.type === 'sensor' || settings.type === 'condition')
-      .map(({ path, name, settings, isActive, isDesired }) => ({
-        path,
-        name,
-        isActive,
-        isDesired,
-        isLatched: settings.type === 'condition' && settings.isLatched && isActive
-      }))
+    const signals = this.bindings.flatMap((binding) => {
+      const { path, name, settings } = binding
+
+      return getOutputs(binding).map((output) => {
+        const isActive = this.getOutput({ entityPath: path, mechanic: name, output })
+
+        return {
+          path,
+          name,
+          output,
+          isActive,
+          isDesired: settings.type === 'sensor' || settings.type === 'condition' ? binding.isDesired : isActive,
+          isLatched: settings.type === 'condition' && settings.isLatched && isActive
+        }
+      })
+    })
 
     this.signalRecorder.record(this.tick, this.time, signals)
   }
 
   private resolveSignal(reference: SignalReference): Binding {
-    const binding = this.signalBindings.get(reference.entityPath)?.get(reference.component)
+    const binding = this.signalBindings.get(reference.entityPath)?.get(reference.mechanic)
 
-    if (!binding) {
-      throw new Error(`Missing active output: ${reference.entityPath}/${reference.component}`)
+    if (!binding || (reference.output !== 'active' && binding.settings.type !== 'actuator')) {
+      throw new Error(`Missing ${reference.output} output: ${reference.entityPath}/${reference.mechanic}`)
     }
 
     return binding
@@ -344,7 +423,7 @@ export class MechanicsRuntime {
   ): void {
     for (const { settings, materialTargets, lightTargets } of this.bindings) {
       for (const target of lightTargets ?? []) {
-        applyLight(target.light, target.original)
+        applyLight(target, 0)
       }
 
       if (settings.subtype === 'material') {
@@ -370,6 +449,7 @@ export class MechanicsRuntime {
 
     this.outputs = outputs
     this.signalOrder = []
+    this.audioBindings.length = 0
 
     for (const [path, entity] of this.entities) {
       const types = new Set<string>()
@@ -384,10 +464,10 @@ export class MechanicsRuntime {
         validateMechanismSettings(settings)
 
         const isMaterial = settings.subtype === 'material'
-        const isAppearanceActuator = isMaterial || settings.subtype === 'light'
+        const isAppearanceActuator = isMaterial || settings.subtype === 'light' || settings.subtype === 'audio'
         const type = isMaterial ? `actuator/material/${settings.material}` : `${settings.type}/${settings.subtype}`
 
-        if (types.has(type) && !['sensor', 'condition'].includes(settings.type)) {
+        if (types.has(type) && settings.subtype !== 'audio' && !['sensor', 'condition'].includes(settings.type)) {
           throw new Error(`Duplicate ${type} on '${path}'`)
         }
 
@@ -411,6 +491,7 @@ export class MechanicsRuntime {
           entity,
           settings,
           initialPosition: entity.translation.clone(),
+          weight: 0,
           elapsed: 0,
           isActive: false,
           isDesired: false
@@ -418,12 +499,14 @@ export class MechanicsRuntime {
 
         this.bindings.push(binding)
 
-        if (settings.type === 'sensor' || settings.type === 'condition') {
+        if (getOutputs(binding).length) {
           const signals = this.signalBindings.get(path) ?? new Map<string, Binding>()
 
           signals.set(name, binding)
           this.signalBindings.set(path, signals)
-        } else if (settings.type === 'interaction') {
+        }
+
+        if (settings.type === 'interaction') {
           this.interactions.set(path, binding)
         }
       }
@@ -459,6 +542,14 @@ export class MechanicsRuntime {
           if (!binding.materialTargets.length) {
             throw new Error(`Material actuator '${path}' requires material '${settings.material}' on its own entity`)
           }
+        } else if (settings.subtype === 'audio') {
+          if (entity.components[settings.sound]?.type !== 'sound') {
+            throw new Error(
+              `Audio actuator '${path}/${binding.name}' requires sound '${settings.sound}' on its own entity`
+            )
+          }
+
+          this.audioBindings.push(binding)
         } else {
           binding.lightTargets = Object.values(entity.components)
             .filter(isLight)
@@ -498,6 +589,9 @@ export class MechanicsRuntime {
 
       if (binding.settings.type === 'condition') {
         binding.settings.inputs.forEach((input) => visit(this.resolveSignal(input)))
+        this.signalOrder.push(binding)
+      } else if (binding.settings.type === 'actuator') {
+        visit(this.resolveSignal(binding.settings.source))
         this.signalOrder.push(binding)
       }
 
@@ -544,8 +638,9 @@ export class MechanicsRuntime {
       binding.isActive = false
       binding.isDesired = false
       binding.sensor = undefined
+      binding.weight = 0
 
-      if (binding.settings.subtype === 'material' || binding.settings.subtype === 'light') {
+      if (binding.settings.type === 'actuator' && binding.settings.subtype !== 'transform') {
         continue
       }
 
@@ -556,6 +651,10 @@ export class MechanicsRuntime {
       }
 
       this.refreshBody(binding.entity)
+    }
+
+    for (const binding of this.audioBindings) {
+      this.updateAudio(binding, 'reset')
     }
 
     this.updateAppearance()
@@ -578,13 +677,52 @@ export class MechanicsRuntime {
 
     this.heldPath = path
 
+    this.setHeld(path, true, false)
     this.blockedReasons.delete(path)
 
     return true
   }
 
-  endDrag(): void {
+  endDrag(isCancelled = false): void {
+    const path = this.heldPath
+
     this.heldPath = undefined
+
+    if (path !== undefined) {
+      this.setHeld(path, false, isCancelled)
+    }
+  }
+
+  private setHeld(path: string, isHeld: boolean, isCancelled: boolean): void {
+    const interaction = this.interactions.get(path)!
+
+    interaction.isActive = isHeld
+
+    for (const binding of this.audioBindings) {
+      const settings = binding.settings
+
+      if (settings.subtype === 'audio' && this.resolveSignal(settings.source) === interaction) {
+        this.updateAudio(binding, isCancelled ? 'cancel' : 'signal')
+      }
+    }
+
+    this.recordSignals()
+  }
+
+  private updateAudio(binding: Binding, reason: 'signal' | 'reset' | 'cancel'): void {
+    const settings = binding.settings
+
+    if (settings.subtype !== 'audio') {
+      return
+    }
+
+    const isActive = this.getOutput(settings.source)
+
+    if (reason !== 'signal' || binding.isActive !== isActive) {
+      binding.isActive = isActive
+
+      this.onAudioChange?.(settings, isActive, reason)
+    }
   }
 
   private canSupport(path: string, start: Vector3, end: Vector3, requiredSurface?: Binding): boolean {
@@ -888,16 +1026,23 @@ export class MechanicsRuntime {
   }
 
   private updateAppearance(): void {
-    for (const { settings, lightTargets, materialTargets, materialOverrides } of this.bindings) {
-      if (settings.type !== 'actuator' || settings.subtype === 'transform') {
+    for (const binding of this.bindings) {
+      const { settings, lightTargets, materialTargets, materialOverrides } = binding
+
+      if (settings.subtype !== 'material' && settings.subtype !== 'light') {
         continue
       }
 
-      const isActive = this.resolveSignal(settings.source).isActive
+      const weight = binding.weight
 
       if (settings.subtype === 'material') {
+        if (materialOverrides) {
+          materialOverrides.blendWeight = weight
+          materialOverrides.emissionMultiplier = interpolate(1, settings.activeEmissionMultiplier ?? 1, weight)
+        }
+
         for (const model of materialTargets ?? []) {
-          if (isActive && materialOverrides) {
+          if (weight > 0 && materialOverrides) {
             model.materialOverrides.set(settings.material, materialOverrides)
           } else {
             model.materialOverrides.delete(settings.material)
@@ -905,7 +1050,7 @@ export class MechanicsRuntime {
         }
       } else {
         for (const target of lightTargets ?? []) {
-          applyLight(target.light, isActive ? target.active : target.original)
+          applyLight(target, weight)
         }
       }
     }
@@ -932,11 +1077,22 @@ export class MechanicsRuntime {
     for (const binding of this.signalOrder) {
       const settings = binding.settings
 
+      if (settings.type === 'actuator') {
+        if (settings.subtype === 'audio') {
+          this.updateAudio(binding, 'signal')
+        } else {
+          binding.weight = advanceActivation(binding, settings, this.getOutput(settings.source), deltaTime)
+          binding.isActive = binding.weight === 1
+        }
+
+        continue
+      }
+
       if (settings.type !== 'condition') {
         continue
       }
 
-      const values = settings.inputs.map((input) => this.resolveSignal(input).isActive)
+      const values = settings.inputs.map((input) => this.getOutput(input))
       const isDesired =
         settings.operation === 'all'
           ? values.every(Boolean)
@@ -960,19 +1116,18 @@ export class MechanicsRuntime {
 
       const settings = binding.settings
       const target = binding.initialPosition.clone()
+      const weight = binding.weight
 
-      if (this.resolveSignal(settings.source).isActive) {
-        target.add(new Vector3(settings.offset))
+      if (weight > 0) {
+        target.add(new Vector3(settings.offset).scale(weight))
       }
 
       const displacement = Vector3.subtract(target, binding.entity.translation)
-      const distance = displacement.magnitude
 
-      if (distance < 1e-8) {
+      if (displacement.magnitude < 1e-8) {
         continue
       }
 
-      displacement.scale(Math.min(1, (settings.speed * deltaTime) / distance))
       binding.entity.translation.add(displacement)
       this.refreshBody(binding.entity)
 

@@ -12,6 +12,9 @@
       "additionalProperties": {
         "oneOf": [
           {
+            "$ref": "sound.schema.json"
+          },
+          {
             "$ref": "mechanism.schema.json"
           },
           {

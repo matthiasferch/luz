@@ -9,12 +9,13 @@ export function validateSignalReference(value: unknown): asserts value is Signal
   if (
     typeof reference.entityPath !== 'string' ||
     !reference.entityPath ||
-    typeof reference.component !== 'string' ||
-    !reference.component ||
-    reference.output !== 'active' ||
-    Object.keys(reference).some((key) => !['entityPath', 'component', 'output'].includes(key))
+    typeof reference.mechanic !== 'string' ||
+    !reference.mechanic ||
+    typeof reference.output !== 'string' ||
+    !['active', 'inactive', 'transition'].includes(reference.output) ||
+    Object.keys(reference).some((key) => !['entityPath', 'mechanic', 'output'].includes(key))
   ) {
-    throw new Error('Signal reference requires entityPath, component, and output: active')
+    throw new Error('Signal reference requires entityPath, mechanic, and a valid output')
   }
 }
 
@@ -158,13 +159,27 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
       requireNumber('releaseDelay')
       break
     case 'actuator':
-      requireChoice('subtype', ['transform', 'light', 'material'])
+      requireChoice('subtype', ['transform', 'light', 'material', 'audio'])
       fields.add('source')
       validateSignalReference(data.source)
 
+      if ('activationDuration' in data) {
+        requireNumber('activationDuration')
+      }
+
+      if ('easing' in data) {
+        requireChoice('easing', ['linear', 'easeIn', 'easeOut', 'easeInOut'])
+      }
+
       if (data.subtype === 'transform') {
         requireVector('offset', 3)
-        requireNumber('speed', 0, true)
+      } else if (data.subtype === 'audio') {
+        requireChoice('playback', ['onActivate', 'onDeactivate', 'whileActive'])
+        fields.add('sound')
+
+        if (typeof data.sound !== 'string' || !data.sound.trim()) {
+          throw new Error('Audio actuator requires a sound component name')
+        }
       } else if (data.subtype === 'material') {
         fields.add('material')
 

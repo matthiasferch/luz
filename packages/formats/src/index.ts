@@ -53,6 +53,7 @@ export type {
 export type { PipelineDefinition } from './pipeline'
 export type {
   AnimationDocument,
+  SoundDefinition,
   CameraDefinition,
   LightDefinition,
   ReflectorDefinition,
@@ -80,6 +81,7 @@ export type {
   ConditionMechanic,
   ActuatorMechanic,
   TransformActuator,
+  AudioActuator,
   LightActuator,
   MaterialActuator,
   MechanismSettings,

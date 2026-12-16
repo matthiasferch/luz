@@ -70,6 +70,8 @@ def collect_snapshot(scene, directory, project):
         for component in entity.get('components', {}).values():
             if isinstance(component, str):
                 add(base, component, ('.model.json',))
+            elif component.get('type') == 'sound':
+                add(base, component['clip'], ('.wav', '.mp3'))
             elif component.get('type') == 'model':
                 visit_model(component, base)
         for child in entity.get('children', {}).values():

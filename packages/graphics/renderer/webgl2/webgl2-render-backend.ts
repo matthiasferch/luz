@@ -515,6 +515,10 @@ export class WebGL2RenderBackend implements RenderBackend {
         ? model.materialOverrides.get(model.meshes[name].material)
         : undefined
 
+      if (this.hasUniform(program, 'materialOverrideWeight')) {
+        primitiveUniforms.materialOverrideWeight = overrides?.blendWeight ?? 1
+      }
+
       if (this.hasUniform(program, 'materialEmissionMultiplier')) {
         primitiveUniforms.materialEmissionMultiplier = overrides?.emissionMultiplier ?? 1
       }

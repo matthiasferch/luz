@@ -11,7 +11,7 @@ export abstract class Component extends Serializable {
 }
 
 export namespace Component {
-  export type Type = 'body' | 'biped' | 'model' | 'camera' | 'light' | 'reflector' | 'animation' | 'mechanism'
+  export type Type = 'body' | 'biped' | 'model' | 'camera' | 'light' | 'reflector' | 'animation' | 'mechanism' | 'sound'
 
   export type Timestep = 'fixed' | 'variable' | 'animation' | 'mechanism'
 }

@@ -23,6 +23,7 @@ it('binds emission on each draw even when the same material stays cached', () =>
   })
   const program = {
     uniforms: {
+      materialOverrideWeight: {},
       materialEmissionMultiplier: {},
       materialBaseColorOverride: {},
       materialEmissionColorOverride: {},
@@ -39,6 +40,7 @@ it('binds emission on each draw even when the same material stays cached', () =>
   const authored = new Float32Array([-1, -1, -1])
 
   firstModel.materialOverrides.set('Rim', {
+    blendWeight: 0.5,
     emissionMultiplier: 4,
     baseColor: black,
     emissionColor: black,
@@ -49,6 +51,10 @@ it('binds emission on each draw even when the same material stays cached', () =>
   backend.render({ source: secondModel, primitives }, program)
   firstModel.materialOverrides.set('Rim', { emissionMultiplier: 0 })
   backend.render({ source: firstModel, primitives }, program)
+  assert.deepEqual(
+    draws.map((draw) => draw.materialOverrideWeight),
+    [0.5, 1, 1]
+  )
   assert.deepEqual(
     draws.map((draw) => draw.materialEmissionMultiplier),
     [4, 1, 0]

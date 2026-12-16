@@ -6,6 +6,7 @@ import shutil
 import struct
 import tempfile
 import time
+from collections import Counter
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -3287,6 +3288,7 @@ class EntityHierarchyExporter:
         asset_root = (
             os.path.dirname(directory) if os.path.basename(directory).lower() in ('scenes', 'entities') else directory
         )
+        self.sounds_dir = os.path.join(asset_root, 'sounds')
         self.models_dir = os.path.join(asset_root, 'models')
         self.entities_dir = os.path.join(asset_root, 'entities')
         self.textures = TextureCollector(self.base_path, asset_root)
@@ -3395,7 +3397,7 @@ class EntityHierarchyExporter:
             if visible and obj.instance_type == 'COLLECTION' and obj.instance_collection:
                 reference = {'entity': self.collection(obj.instance_collection, document)}
                 # A wrapper is needed only if the instancer also parents ordinary objects.
-                if children or self.bake_animation:
+                if children or self.bake_animation or getattr(obj, 'luz_sounds', ()):
                     collection_key = 'Collection'
                     while collection_key in children:
                         collection_key += '_'
@@ -3436,6 +3438,7 @@ class EntityHierarchyExporter:
                 components[obj.data.name] = light_component_from_object(obj)
             result = dict(transform, components=components)
             if visible:
+                export_sounds(obj, components, self.sounds_dir, document)
                 mechanism_nodes.append((obj, result))
             if visible and obj.type == 'CAMERA':
                 constraint = camera_tracking_constraint(obj)
@@ -4158,10 +4161,12 @@ def resolve_mechanism_path(target, paths):
 
 def build_signal_reference(reference, paths):
     path = resolve_mechanism_path(reference.source, paths)
-    matches = [item for item in reference.source.luz_mechanisms if item.name == reference.component]
-    if len(matches) != 1 or matches[0].type not in ('sensor', 'condition'):
-        raise RuntimeError(f"Signal '{path}/{reference.component}' must identify one sensor or condition component")
-    return dict(entityPath=path, component=reference.component, output=reference.output)
+    matches = [item for item in reference.source.luz_mechanisms if item.name == reference.mechanic]
+    if len(matches) != 1 or not signal_outputs(matches[0]):
+        raise RuntimeError(f"Signal '{path}/{reference.mechanic}' must identify a mechanic with outputs")
+    if reference.output not in {item[0] for item in signal_outputs(matches[0])}:
+        raise RuntimeError(f"Signal '{path}/{reference.mechanic}' has no such output")
+    return dict(entityPath=path, mechanic=reference.mechanic, output=reference.output)
 
 
 def build_scene_signals(scene, paths):
@@ -4210,7 +4215,7 @@ def build_mechanisms(obj, paths, node):
     settings_list = getattr(obj, 'luz_mechanisms', ())
     if not settings_list:
         return {}
-    if any(item.subtype not in ('material', 'light') for item in settings_list) and (
+    if any(item.subtype not in ('material', 'light', 'audio') for item in settings_list) and (
         obj.parent or any(abs(value) > 1e-6 for value in node['rotation'][:3])
     ):
         raise RuntimeError(f"Mechanism '{obj.name}' must be an unparented object with applied rotation")
@@ -4225,7 +4230,7 @@ def build_mechanisms(obj, paths, node):
         type_key = (behavior_type, behavior_subtype, settings.material if behavior_subtype == 'material' else None)
         if behavior_subtype not in {item[0] for item in MECHANISM_SUBTYPES.get(behavior_type, [])}:
             raise RuntimeError(f"Mechanism '{obj.name}/{name}': choose a valid Type and Subtype")
-        if type_key in types and behavior_type not in ('sensor', 'condition'):
+        if type_key in types and behavior_type not in ('sensor', 'condition') and behavior_subtype != 'audio':
             raise RuntimeError(f"Duplicate {behavior_type}/{behavior_subtype} on '{obj.name}'")
         types.add(type_key)
         behavior = dict(type=behavior_type, subtype=behavior_subtype)
@@ -4306,9 +4311,12 @@ def build_mechanisms(obj, paths, node):
             if behavior_subtype == 'transform':
                 if any(item.type == 'interaction' for item in settings_list):
                     raise RuntimeError('Dragging and driven motion cannot share an object')
-                behavior.update(
-                    offset=list(transform_vector(transformation_matrix, settings.offset)), speed=settings.speed
-                )
+                behavior['offset'] = list(transform_vector(transformation_matrix, settings.offset))
+            elif behavior_subtype == 'audio':
+                sound = node['components'].get(settings.sound)
+                if not isinstance(sound, dict) or sound.get('type') != 'sound':
+                    raise RuntimeError(f"Audio actuator '{obj.name}/{name}' needs a sound on this object")
+                behavior.update(sound=settings.sound, playback=settings.playback)
             elif behavior_subtype == 'material':
                 if obj.type != 'MESH' or not settings.material or not has_material_slot(settings, settings.material):
                     raise RuntimeError(f"Material actuator '{obj.name}': choose a material on this mesh")
@@ -4324,6 +4332,9 @@ def build_mechanisms(obj, paths, node):
                     falloff = behavior.get('activeConeFalloff', light['coneFalloff'])
                     if falloff > angle:
                         raise RuntimeError(f"Light actuator '{obj.name}': cone falloff exceeds cone angle")
+            if settings.activation_duration > 0:
+                behavior['activationDuration'] = settings.activation_duration
+                behavior['easing'] = settings.easing
         result[name] = dict(type='mechanism', schemaVersion=4, settings=behavior)
     return result
 
@@ -4343,7 +4354,8 @@ MECHANISM_SUBTYPES = {
     'actuator': [
         ('transform', 'Transform', 'Translate between two positions from a signal', 4),
         ('light', 'Light', 'Set light intensity from a signal', 5),
-        ('material', 'Material', 'Multiply emission on a mesh material from a signal', 6),
+        ('material', 'Material', 'Set mesh material properties from a signal', 6),
+        ('audio', 'Audio', 'Play a sound on a signal edge or while active', 7),
     ],
 }
 
@@ -4359,11 +4371,215 @@ def update_mechanism_type(settings, context):
     redraw_mechanic_views(settings, context)
 
 
+SIGNAL_OUTPUTS = [
+    ('active', 'Active', 'Active state or fully activated endpoint', 0),
+    ('inactive', 'Inactive', 'At the original endpoint', 1),
+    ('transition', 'Transition', 'Between endpoints in either direction', 2),
+]
+ACTIVE_OUTPUT = SIGNAL_OUTPUTS[:1]
+
+
+def signal_outputs(item):
+    if item.type == 'actuator' and item.subtype in ('transform', 'light', 'material'):
+        return SIGNAL_OUTPUTS
+    if item.type in ('interaction', 'sensor', 'condition'):
+        return ACTIVE_OUTPUT
+    return []
+
+
+def get_signal_outputs(reference, _context):
+    if reference.source:
+        item = reference.source.luz_mechanisms.get(reference.mechanic)
+        if item:
+            return signal_outputs(item) or ACTIVE_OUTPUT
+    return ACTIVE_OUTPUT
+
+
+def search_mechanics(reference, _context, _text):
+    if not reference.source:
+        return []
+    items = reference.source.luz_mechanisms
+    counts = Counter(item.name for item in items)
+    return [item.name for item in items if item.name.strip() and counts[item.name] == 1 and signal_outputs(item)]
+
+
+def update_signal_entity(reference, context):
+    if reference.mechanic not in search_mechanics(reference, context, ''):
+        reference.mechanic = ''
+    else:
+        reset_output(reference, context)
+
+
+def reset_output(reference, _context):
+    reference.output = 'active'
+
+
+def sound_bytes(clip):
+    if not clip:
+        raise RuntimeError('Choose a sound clip')
+    path = Path(bpy.path.abspath(clip.filepath, library=clip.library))
+    extension = path.suffix.lower()
+    if extension not in ('.wav', '.mp3'):
+        raise RuntimeError(f"Sound '{clip.name}' must be a WAV or MP3")
+    if not clip.packed_file and not path.is_file():
+        raise RuntimeError(f'Missing sound file: {path}')
+    contents = bytes(clip.packed_file.data) if clip.packed_file else path.read_bytes()
+    if not contents:
+        raise RuntimeError(f'Empty sound file: {clip.name}')
+    return extension, contents
+
+
+def export_sounds(obj, components, directory, document):
+    for sound in getattr(obj, 'luz_sounds', ()):
+        if not sound.name.strip() or sound.name in components:
+            raise RuntimeError(f"Sound '{obj.name}': component names must be nonempty and unique")
+        extension, contents = sound_bytes(sound.clip)
+        target = Path(directory) / (hashlib.sha256(contents).hexdigest() + extension)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.exists():
+            target.write_bytes(contents)
+        components[sound.name] = dict(
+            type='sound',
+            clip=document_reference(target, document),
+            volume=sound.volume,
+            pitch=sound.pitch,
+            isSpatial=sound.is_spatial,
+            range=sound.range,
+        )
+
+
+class LuzSoundSettings(PropertyGroup):
+    name: StringProperty(name='Component name', default='sound')
+    clip: PointerProperty(name='Clip', type=bpy.types.Sound)
+    volume: FloatProperty(name='Volume', default=1, min=0, soft_max=1)
+    pitch: FloatProperty(name='Pitch', default=1, min=0.01, soft_max=2)
+    is_spatial: BoolProperty(name='Spatial', default=True)
+    range: FloatProperty(name='Range', default=50, min=0.001, unit='LENGTH')
+
+
+class OBJECT_OT_luz_edit_sound(Operator):
+    bl_idname = 'object.luz_edit_sound'
+    bl_label = 'Edit Sound'
+    bl_options = {'REGISTER', 'UNDO'}
+    index: IntProperty(default=-1)
+
+    def execute(self, context):
+        sounds = context.object.luz_sounds
+        if self.index < 0:
+            name = 'sound'
+            while name in sounds or name in context.object.luz_mechanisms:
+                name += '_'
+            sounds.add().name = name
+        else:
+            stop_preview()
+            sounds.remove(self.index)
+        return {'FINISHED'}
+
+
+class OBJECT_OT_luz_open_sound(Operator):
+    bl_idname = 'object.luz_open_sound'
+    bl_label = 'Open Sound'
+    bl_options = {'REGISTER', 'UNDO'}
+    index: IntProperty()
+    filepath: StringProperty(subtype='FILE_PATH')
+    filter_glob: StringProperty(default='*.wav;*.mp3', options={'HIDDEN'})
+
+    def invoke(self, context, _event):
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, context):
+        context.object.luz_sounds[self.index].clip = bpy.data.sounds.load(self.filepath, check_existing=True)
+        return {'FINISHED'}
+
+
+preview_device = None
+preview_handle = None
+
+
+def stop_preview():
+    global preview_handle
+    if preview_handle:
+        preview_handle.stop()
+        preview_handle = None
+
+
+def load_sound_preview(clip):
+    import aud
+
+    suffix, contents = sound_bytes(clip)
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / ('preview' + suffix)
+        path.write_bytes(contents)
+        # Keep decoded audio alive after removing the temporary file.
+        return aud.Sound(str(path)).cache()
+
+
+class OBJECT_OT_luz_preview_sound(Operator):
+    bl_idname = 'object.luz_preview_sound'
+    bl_label = 'Preview Sound'
+    index: IntProperty(default=-1)
+
+    def execute(self, context):
+        global preview_device, preview_handle
+        import aud
+
+        stop_preview()
+        if self.index < 0:
+            return {'FINISHED'}
+        sound = context.object.luz_sounds[self.index]
+        try:
+            clip = load_sound_preview(sound.clip)
+            if preview_device is None:
+                preview_device = aud.Device()
+            preview_handle = preview_device.play(clip)
+            preview_handle.volume = sound.volume
+            preview_handle.pitch = sound.pitch
+        except (OSError, RuntimeError, ValueError, aud.error) as error:
+            self.report({'ERROR'}, str(error))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+class OBJECT_PT_luz_sounds(Panel):
+    bl_label = 'luz Sounds'
+    bl_idname = 'OBJECT_PT_luz_sounds'
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = 'object'
+    bl_options = {'DEFAULT_CLOSED'}
+
+    @classmethod
+    def poll(cls, context):
+        return context.object and context.object.type in ('MESH', 'LIGHT', 'CAMERA', 'EMPTY')
+
+    def draw(self, context):
+        layout = self.layout
+        layout.operator('object.luz_edit_sound', text='Add Sound', icon='ADD')
+        for index, sound in enumerate(context.object.luz_sounds):
+            box = layout.box()
+            row = box.row()
+            row.prop(sound, 'name')
+            row.operator('object.luz_edit_sound', text='', icon='REMOVE').index = index
+            row = box.row(align=True)
+            row.template_ID(sound, 'clip')
+            row.operator('object.luz_open_sound', text='', icon='FILE_FOLDER').index = index
+            row = box.row(align=True)
+            row.enabled = bool(sound.clip)
+            row.operator('object.luz_preview_sound', text='Play', icon='PLAY').index = index
+            row.operator('object.luz_preview_sound', text='Stop', icon='PAUSE').index = -1
+            box.prop(sound, 'volume', slider=True)
+            box.prop(sound, 'pitch')
+            box.prop(sound, 'is_spatial')
+            if sound.is_spatial:
+                box.prop(sound, 'range')
+
+
 class LuzSignalReference(PropertyGroup):
     name: StringProperty(name='Signal name')
-    source: PointerProperty(name='Entity', type=bpy.types.Object)
-    component: StringProperty(name='Component')
-    output: EnumProperty(name='Output', items=[('active', 'Active', 'Boolean active output')])
+    source: PointerProperty(name='Entity', type=bpy.types.Object, update=update_signal_entity)
+    mechanic: StringProperty(name='Mechanic', search=search_mechanics, search_options={'SORT'}, update=reset_output)
+    output: EnumProperty(name='Output', items=get_signal_outputs)
 
 
 def redraw_mechanic_views(_settings, context):
@@ -4519,9 +4735,18 @@ def has_material_slot(settings, material):
 
 
 class LuzMechanicsSettings(PropertyGroup):
-    name: StringProperty(name='Component name', default='mechanic')
+    name: StringProperty(name='Mechanic name', default='mechanic')
     type: EnumProperty(name='Type', items=MECHANISM_TYPES, update=update_mechanism_type)
     subtype: EnumProperty(name='Subtype', items=get_mechanism_subtypes, update=redraw_mechanic_views)
+    sound: StringProperty(name='Sound')
+    playback: EnumProperty(
+        name='Playback',
+        items=[
+            ('onActivate', 'On Activate', 'Play once when the signal switches on'),
+            ('onDeactivate', 'On Deactivate', 'Play once when the signal switches off'),
+            ('whileActive', 'While Active', 'Loop as long as the signal is on'),
+        ],
+    )
     surface: PointerProperty(name='Starting surface', type=bpy.types.Object)
     lift_offset: FloatProperty(
         name='Grab lift offset',
@@ -4601,7 +4826,25 @@ class LuzMechanicsSettings(PropertyGroup):
         description='Accepted objects must have Interaction / Drag and rest on a support surface',
     )
     offset: FloatVectorProperty(name='Active offset', size=3, default=(0, 0, 2), subtype='TRANSLATION', unit='LENGTH')
-    speed: FloatProperty(name='Speed', default=1.2, min=0.001, unit='VELOCITY')
+    activation_duration: FloatProperty(
+        name='Activation duration',
+        description='Time for a full transition in either direction. Zero switches instantly',
+        default=0,
+        min=0,
+        unit='TIME',
+        precision=3,
+    )
+    easing: EnumProperty(
+        name='Easing',
+        description='Activation curve, played in reverse on release',
+        items=[
+            ('linear', 'Linear', 'Change at a constant rate'),
+            ('easeIn', 'Ease In', 'Start slowly and accelerate'),
+            ('easeOut', 'Ease Out', 'Start quickly and decelerate'),
+            ('easeInOut', 'Ease In Out', 'Start and finish slowly'),
+        ],
+        default='linear',
+    )
     activation_delay: FloatProperty(name='Activation delay', default=0, min=0, unit='TIME')
     release_delay: FloatProperty(name='Release delay', default=0, min=0, unit='TIME')
     override_active_color: BoolProperty(name='Color', description='Override the light when active')
@@ -4691,11 +4934,13 @@ class SCENE_OT_luz_edit_signal(Operator):
 
 def draw_signal_reference(layout, reference):
     layout.prop(reference, 'source')
-    if reference.source:
-        layout.prop_search(reference, 'component', reference.source, 'luz_mechanisms')
-    else:
-        layout.prop(reference, 'component')
-    layout.prop(reference, 'output')
+    choices = search_mechanics(reference, None, '')
+    row = layout.row()
+    row.enabled = bool(choices)
+    row.prop(reference, 'mechanic')
+    row = layout.row()
+    row.enabled = reference.mechanic in choices
+    row.prop(reference, 'output')
 
 
 class OBJECT_PT_luz_mechanics(Panel):
@@ -4763,8 +5008,14 @@ class OBJECT_PT_luz_mechanics(Panel):
                 draw_signal_reference(box, settings.source)
                 if behavior_subtype == 'transform':
                     box.prop(settings, 'offset')
-                    box.prop(settings, 'speed')
-                else:
+                elif behavior_subtype == 'audio':
+                    box.prop_search(settings, 'sound', context.object, 'luz_sounds')
+                    box.prop(settings, 'playback')
+                box.prop(settings, 'activation_duration')
+                row = box.row()
+                row.enabled = settings.activation_duration > 0
+                row.prop(settings, 'easing')
+                if behavior_subtype in ('light', 'material'):
                     if behavior_subtype == 'material':
                         box.prop(settings, 'material')
                         fields = MATERIAL_OVERRIDES
@@ -4782,7 +5033,8 @@ class OBJECT_PT_luz_mechanics(Panel):
             if behavior_type in ('sensor', 'condition'):
                 box.prop(settings, 'activation_delay')
                 box.prop(settings, 'release_delay')
-                box.label(text='Output: Active (boolean)')
+            if signal_outputs(settings):
+                box.label(text='Outputs: ' + ', '.join(item[1] for item in signal_outputs(settings)))
             if (behavior_type, behavior_subtype) in (('interaction', 'drag'), ('actuator', 'transform')):
                 box.label(text='Rigid Body: Active / Animated / Box', icon='INFO')
 
@@ -5263,6 +5515,11 @@ def menu_func_export(self, context):
 classes = (
     LuzExportSettings,
     LuzObjectSettings,
+    LuzSoundSettings,
+    OBJECT_OT_luz_edit_sound,
+    OBJECT_OT_luz_open_sound,
+    OBJECT_OT_luz_preview_sound,
+    OBJECT_PT_luz_sounds,
     LuzSignalReference,
     LuzMechanicsSettings,
     VIEW3D_GGT_luz_sensors,
@@ -5298,6 +5555,7 @@ def register():
         default=True,
         options=set(),
     )
+    bpy.types.Object.luz_sounds = CollectionProperty(type=LuzSoundSettings)
     bpy.types.Object.luz_mechanisms = CollectionProperty(type=LuzMechanicsSettings)
     bpy.types.Object.luz_sensor_index = IntProperty(default=-1, options={'SKIP_SAVE'}, update=redraw_mechanic_views)
     bpy.types.Scene.luz_signals = CollectionProperty(type=LuzSignalReference)
@@ -5323,6 +5581,8 @@ def unregister():
     del bpy.types.World.luz
     del bpy.types.Action.luz
     del bpy.types.Object.luz_sensor_index
+    stop_preview()
+    del bpy.types.Object.luz_sounds
     del bpy.types.Object.luz_mechanisms
     del bpy.types.Scene.luz_completion_signal
     del bpy.types.Scene.luz_signals

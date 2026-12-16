@@ -18,6 +18,7 @@ export type {
   BodyDefinition,
   BoneDefinition,
   BoneWeight,
+  SoundDefinition,
   CameraDefinition,
   SynchronizationPolicy,
   ColliderDefinition,
@@ -412,6 +413,7 @@ export type {
   ConditionMechanic,
   ActuatorMechanic,
   TransformActuator,
+  AudioActuator,
   LightActuator,
   MaterialActuator,
   MechanismSettings,
@@ -429,3 +431,8 @@ export type {
 } from '@luz/mechanics'
 
 export type { SignalSample, SignalFrame, SignalHistory } from '@luz/mechanics'
+
+export { Sound, isSound } from '@luz/core'
+export { AudioRuntime } from '@luz/audio'
+export type { AudioBackend, AudioVoice } from '@luz/audio'
+export { WebAudioBackend } from '@luz/browser'

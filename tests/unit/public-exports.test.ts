@@ -84,6 +84,7 @@ describe('Public exports', () => {
     const rootExports = getExports('index.ts')
 
     for (const name of [
+      'audio',
       'browser',
       'core',
       'formats',

@@ -1,4 +1,7 @@
+import type { SignalReference } from '@luz/formats'
+
 export interface SignalSample {
+  output: SignalReference['output']
   path: string
   name: string
   isActive: boolean
@@ -53,6 +56,7 @@ export class SignalRecorder {
         return (
           signal.path === sample.path &&
           signal.name === sample.name &&
+          signal.output === sample.output &&
           signal.isActive === sample.isActive &&
           signal.isDesired === sample.isDesired &&
           signal.isLatched === sample.isLatched

@@ -105,7 +105,17 @@ export interface BodyDefinition {
   friction?: number
 }
 
+export interface SoundDefinition {
+  type: 'sound'
+  clip: string
+  volume?: number
+  pitch?: number
+  isSpatial?: boolean
+  range?: number
+}
+
 export interface ComponentDefinitions {
+  sound: SoundDefinition
   mechanism: MechanismDefinition
   animation: AnimationDocument
   body: BodyDefinition

@@ -203,10 +203,22 @@ try {
 
   model.materialOverrides.set('rim', { emissionMultiplier: 4 })
   assertCondition(readEmission() > idleEmission + 10, 'The emission multiplier brightens the compiled material')
+  model.materialOverrides.set('rim', { emissionColor: new Float32Array([0, 0.5, 0]), blendWeight: 0.5 })
+
+  const partialRed = readEmission()
+  const partialGreen = unlitPixels[(32 * 64 + 32) * 4 + 1]
+
   model.materialOverrides.set('rim', { emissionColor: new Float32Array([0, 0.5, 0]) })
   assertCondition(
     readEmission() < idleEmission - 10 && unlitPixels[(32 * 64 + 32) * 4 + 1] > idleEmission,
     'Emission color switches from red to green'
+  )
+  assertCondition(
+    partialRed > unlitPixels[(32 * 64 + 32) * 4] &&
+      partialRed < idleEmission &&
+      partialGreen > 0 &&
+      partialGreen < unlitPixels[(32 * 64 + 32) * 4 + 1],
+    'Partial overrides blend the authored and active emission colors'
   )
   model.materialOverrides.set('rim', { emissionMultiplier: 0 })
   assertCondition(readEmission() < idleEmission - 10, 'Zero emission turns off the glow')

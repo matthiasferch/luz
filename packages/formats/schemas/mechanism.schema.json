@@ -5,19 +5,19 @@
   "definitions": {
     "signalReference": {
       "type": "object",
-      "required": ["entityPath", "component", "output"],
+      "required": ["entityPath", "mechanic", "output"],
       "additionalProperties": false,
       "properties": {
         "entityPath": {
           "type": "string",
           "minLength": 1
         },
-        "component": {
+        "mechanic": {
           "type": "string",
           "minLength": 1
         },
         "output": {
-          "const": "active"
+          "enum": ["active", "inactive", "transition"]
         }
       }
     },
@@ -33,6 +33,13 @@
       "items": {
         "$ref": "#/definitions/unitValue"
       }
+    },
+    "activationDuration": {
+      "type": "number",
+      "minimum": 0
+    },
+    "easing": {
+      "enum": ["linear", "easeIn", "easeOut", "easeInOut"]
     }
   },
   "type": "object",
@@ -257,7 +264,7 @@
         },
         {
           "type": "object",
-          "required": ["type", "subtype", "source", "offset", "speed"],
+          "required": ["type", "subtype", "source", "offset"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -277,9 +284,11 @@
                 "type": "number"
               }
             },
-            "speed": {
-              "type": "number",
-              "exclusiveMinimum": 0
+            "activationDuration": {
+              "$ref": "#/definitions/activationDuration"
+            },
+            "easing": {
+              "$ref": "#/definitions/easing"
             }
           }
         },
@@ -317,6 +326,12 @@
               "type": "number",
               "minimum": 0,
               "exclusiveMaximum": 180
+            },
+            "activationDuration": {
+              "$ref": "#/definitions/activationDuration"
+            },
+            "easing": {
+              "$ref": "#/definitions/easing"
             }
           }
         },
@@ -353,6 +368,41 @@
             },
             "activeMetallic": {
               "$ref": "#/definitions/unitValue"
+            },
+            "activationDuration": {
+              "$ref": "#/definitions/activationDuration"
+            },
+            "easing": {
+              "$ref": "#/definitions/easing"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "subtype", "source", "sound", "playback"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "actuator"
+            },
+            "source": {
+              "$ref": "#/definitions/signalReference"
+            },
+            "activationDuration": {
+              "$ref": "#/definitions/activationDuration"
+            },
+            "easing": {
+              "$ref": "#/definitions/easing"
+            },
+            "subtype": {
+              "const": "audio"
+            },
+            "sound": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "playback": {
+              "enum": ["onActivate", "onDeactivate", "whileActive"]
             }
           }
         }

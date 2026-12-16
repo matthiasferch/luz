@@ -1,0 +1,32 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "sound.schema.json",
+  "title": "Sound",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "clip"],
+  "properties": {
+    "type": {
+      "const": "sound"
+    },
+    "clip": {
+      "type": "string",
+      "pattern": "\\.[wW][aA][vV]$|\\.[mM][pP]3$"
+    },
+    "volume": {
+      "type": "number",
+      "minimum": 0
+    },
+    "pitch": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "isSpatial": {
+      "type": "boolean"
+    },
+    "range": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    }
+  }
+}

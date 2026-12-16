@@ -38,6 +38,7 @@ export interface MechanicInspection {
   isHeld: boolean
   blockedReason?: 'unsupported' | 'collision'
   sensor?: SensorEvaluation
+  outputs?: Partial<Record<SignalReference['output'], boolean>>
   signal?: SignalEvaluation
   inputs: Array<{ reference: SignalReference; isActive: boolean }>
   motion?: { inactivePosition: Tuple3; activePosition: Tuple3; target: Tuple3; progress: number }

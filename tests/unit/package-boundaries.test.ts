@@ -19,6 +19,7 @@ interface PackageSources {
 }
 
 const packageNames = [
+  'audio',
   'browser',
   'core',
   'formats',

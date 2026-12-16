@@ -1,0 +1,13 @@
+{
+  "name": "@luz/audio",
+  "license": "MIT",
+  "private": true,
+  "author": "Matthias Ferch",
+  "main": "index.ts",
+  "types": "index.ts",
+  "dependencies": {
+    "@luz/core": "*",
+    "@luz/mechanics": "*",
+    "@luz/formats": "*"
+  }
+}

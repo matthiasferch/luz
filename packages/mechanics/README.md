@@ -7,7 +7,7 @@ It has no DOM, renderer, or game-completion dependency.
 
 `Mechanism` uses `schemaVersion: 4` with category `settings.type` and variant `settings.subtype` discriminators. Component
 names are stable connection identifiers, independent of their behavior types.
-Multiple sensors, conditions and material actuators can share one entity. Each material may have one actuator. Other category/subtype pairs are
+Multiple sensors, conditions, audio actuators and material actuators can share one entity. Each material may have one actuator. Other category/subtype pairs are
 limited to one per entity. Held objects, signal values, timers, and latches are
 transient and do not serialize.
 
@@ -17,11 +17,16 @@ transient and do not serialize.
 | `InteractionMechanic` / `interaction` + `drag` | Surface-constrained dragging of a kinematic cuboid, starting on `surfacePath`.                                         |
 | `SensorMechanic` / `sensor` + `presence`       | Owns a box volume and counts accepted bodies using center, foot-point, overlap, or containment tests. Emits `active`.  |
 | `ConditionMechanic` / `condition` + `signal`   | ALL, ANY, or NOT of referenced signals, with activation/release delays and optional latch until reset. Emits `active`. |
-| `TransformActuator` / `actuator` + `transform` | Moves between the initial position and an active offset at a bounded speed; carries supported draggable objects.       |
+| `TransformActuator` / `actuator` + `transform` | Moves between the initial position and an active offset and carries supported objects.                                 |
 | `LightActuator` / `actuator` + `light`         | Controls intensity, color, range and spotlight cones from a signal.                                                    |
 | `MaterialActuator` / `actuator` + `material`   | Overrides color, emission, roughness and metallic on a named material.                                                 |
+| `AudioActuator` / `actuator` + `audio`         | Plays a named sound when a signal changes or loops it while the signal is active.                                      |
 
-`ActuatorMechanic` includes transform, light and material actuators.
+Transform, light and material actuators accept an **Activation duration** (`activationDuration`, seconds) and **Easing** (`easing`). Choose **Linear** (`linear`, default), **Ease In** (`easeIn`, quadratic), **Ease Out** (`easeOut`, quadratic), or **Ease In Out** (`easeInOut`, smoothstep). Release runs the same curve backward. A signal that changes mid-transition reverses from the current point. Pausing freezes progress and reset restores the authored values.
+
+All actuators switch immediately when duration is zero or omitted. To fade a plate rim, set **Activation duration** to 0.25 s, **Easing** to **Ease In Out**, and enable **Emission multiplier** under **When active**. Colors and surface factors blend from the shader's sampled values, including textures.
+
+For constant motion, use **Linear** easing. To migrate an older transform, divide the length of its offset by its previous speed and enter the result in seconds. Remove `speed` from the mechanism settings before loading the scene.
 
 For both appearance actuators, check only the properties that should change under **When active**. The original light or material determines all other values. When the signal switches off, the runtime restores the light and removes the material override.
 
@@ -31,12 +36,12 @@ For both appearance actuators, check only the properties that should change unde
 
 Check **Base color**, **Emission color**, **Roughness**, or **Metallic** to replace that input. Unchecked inputs use the original material graph, including textures. For example, setting only `activeBaseColor` makes the authored color return when the signal switches off. Colors are scene-linear RGB triples and each channel, roughness and metallic range from 0 to 1. Color overrides preserve alpha, emission strength and shader mixing weights. Glossy uses base color and roughness, while metallic applies to Principled. Each model keeps its own runtime-only `materialOverrides` map so instances sharing a compiled material can respond independently.
 
-A signal connection identifies an exact entity, component, and output:
+A signal connection identifies an exact entity, mechanic, and output:
 
 ```ts
 const source = {
   entityPath: 'LiftPlateSensor',
-  component: 'sensor',
+  mechanic: 'sensor',
   output: 'active'
 } as const
 
@@ -56,8 +61,9 @@ signal references. Power the Exit exports `completion`, `liftPowered`, and
 exit sensor, delayed 0.4 seconds and latched. The studio reads this signal to show
 success and stop accepting drags. The runtime itself keeps accepting interactions.
 
-Sensors evaluate before conditions; conditions evaluate in dependency order; actuators
-then consume the results. Cycles and missing or non-signal references fail at
+A drag interaction emits `active` from pickup until release, including while the object is stationary. Transform, light and material actuators expose three mutually exclusive outputs. `inactive` means the original endpoint, `transition` means between endpoints in either direction, and `active` means the fully activated endpoint. An instantaneous switch skips `transition`. Audio actuators have no outputs.
+
+Sensors evaluate first. Conditions and actuators then evaluate in dependency order. Cycles and missing or non-signal references fail at
 binding. Movement into a sensor is detected on the following simulation step.
 NOT requires exactly one input; ALL and ANY require at least one. Delays require
 the desired state to remain continuous, and a latch clears only on reset.
@@ -74,7 +80,7 @@ fit inside the box. A sensor needs no physical collider of its own.
 ## Blender authoring
 
 1. Select an object, open **Object Properties → luz Mechanics**, and choose
-   **Add Mechanic**. Choose its **Type** and **Subtype**. Each entry has a unique component name. Names must not
+   **Add Mechanic**. Choose its **Type** and **Subtype**. Each entry has a unique mechanic name. Names must not
    collide with the object's model/body/light component names.
 2. Add **Support → Surface** to floor meshes and lift decks. Bounds derive from
    the mesh. Add **Interaction → Drag** to draggable boxes and choose a starting
@@ -92,7 +98,9 @@ fit inside the box. A sensor needs no physical collider of its own.
    detection or change exports. The object's ordinary Empty display is separate.
    These gizmos add no mesh objects or exported geometry.
 4. Add **Condition → Signal** where needed. Choose ALL/ANY/NOT and add inputs. Every
-   input selects an entity, a named sensor/condition component, and its Active output.
+   input selects **Entity → Mechanic → Output**. The picker lists drag interactions,
+   sensors, conditions and transform, light and material actuators. Support surfaces
+   and audio actuators have no signal outputs.
    Enable **Latch until reset** for persistent conditions.
 5. Add **Actuator → Transform**, **Light** or **Material**, choose its source signal,
    and set motion, light or material properties. Lift decks can combine a
@@ -102,8 +110,8 @@ fit inside the box. A sensor needs no physical collider of its own.
 
 Blender vectors use Blender X/Y/Z; the exporter converts them into engine axes
 and bakes sensor-object scale into box dimensions and offsets. Runtime dimensions
-are in world units. Connections use component names; update connections after
-renaming components. Object references use Blender pickers and export as escaped
+are in world units. Connections use mechanic names. Update connections after
+renaming mechanics. Object references use Blender pickers and export as escaped
 scene paths (`~0` for `~`, `~1` for `/`). Behaviors run in luz, not Blender playback.
 
 ## Runtime inspection
@@ -177,12 +185,24 @@ Run the Blender regression fixture with:
 blender --background --factory-startup --python integrations/blender/tests/mechanics_fixture.py
 ```
 
+## Sound and audio actuators
+
+In Blender, open **Object Properties → luz Sounds** and add a named sound. Select or open a WAV or MP3 file. Use **Play** to audition it. The exporter reads external or packed clips and writes one file per content hash under `sounds/`. Each sound holds a volume, playback pitch, spatial toggle and range in world units. Turn off **Spatial** for global cues.
+
+On the same object, add **luz Mechanics → Actuator → Audio**. Choose the sound and connect its source to any available signal output. Several actuators can use the same sound. Playback modes are:
+
+- **On Activate** (`onActivate`) plays once on a rising edge.
+- **On Deactivate** (`onDeactivate`) plays once on a falling edge.
+- **While Active** (`whileActive`) loops until the input turns off. For a motor use the motion actuator's `transition` output. Reversing before reaching an endpoint keeps the loop running.
+
+Activation duration and easing shape the fade-in and, for loops, fade-out. A one-shot plays to its natural end. Reset and drag cancellation do not trigger release cues. The first user gesture enables browser playback. See [the audio runtime](../audio/README.md) for integration details.
+
 ## Signal history
 
 `scene.mechanics.setSignalRecording(true)` starts a fresh, opt-in capture at the
 current simulation tick. `inspectSignalHistory()` returns detached frames with
-simulation time, tick, and every sensor/condition's output, desired condition,
-and latch state. Recording happens after each mechanics update, so pulses between
+simulation time, tick, and one sample per entity, mechanic and output.
+Sensor and condition samples include the desired condition and latch state. Recording happens after each mechanics update, so pulses between
 render frames or inspector polls are retained. Unchanged ticks extend the capture
 end time without adding frames. The latest 256 change frames are retained; older
 frames are counted in `droppedFrames`.
