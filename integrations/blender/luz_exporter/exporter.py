@@ -4247,10 +4247,10 @@ def build_mechanisms(obj, paths, node):
             body = next(
                 (c for c in node['components'].values() if isinstance(c, dict) and c.get('type') == 'body'), None
             )
-            if not body or body['motionType'] != 'kinematic' or body['volume']['type'] != 'cuboid':
-                raise RuntimeError(
-                    f"Mechanism '{obj.name}' needs an Active rigid body, Animated enabled, Box collision"
-                )
+            if not body or body['motionType'] not in ('dynamic', 'kinematic') or body['volume']['type'] != 'cuboid':
+                raise RuntimeError(f"Mechanism '{obj.name}' needs an Active rigid body with Box collision")
+            if behavior_type == 'actuator' and body['motionType'] != 'kinematic':
+                raise RuntimeError(f"Transform actuator '{obj.name}' needs Animated enabled")
         if behavior_type == 'interaction':
             if not settings.surface or not any(item.type == 'support' for item in settings.surface.luz_mechanisms):
                 raise RuntimeError(f"Drag interaction '{obj.name}' needs a supporting surface")
@@ -4348,7 +4348,7 @@ MECHANISM_TYPES = [
 ]
 MECHANISM_SUBTYPES = {
     'support': [('surface', 'Surface', 'Horizontal rectangular support derived from mesh bounds', 0)],
-    'interaction': [('drag', 'Drag', 'Slide a kinematic box over connected support surfaces', 1)],
+    'interaction': [('drag', 'Drag', 'Slide a dynamic or kinematic box over connected support surfaces', 1)],
     'sensor': [('presence', 'Presence', 'Detect accepted objects in a box and emit an active signal', 2)],
     'condition': [('signal', 'Signal', 'Combine, delay, invert, or latch signals', 3)],
     'actuator': [

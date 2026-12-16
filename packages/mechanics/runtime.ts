@@ -195,6 +195,7 @@ export class MechanicsRuntime {
   private dragOrigins = new Map<string, Vector3>()
   private colliders: Collider[] = []
   private heldPath?: string
+  private controlledBody?: Body
   private tick = 0
   private time = 0
 
@@ -409,8 +410,8 @@ export class MechanicsRuntime {
   private getBody(path: string): Body {
     const body = Object.values(this.entities.get(path)?.components ?? {}).find(isBody)
 
-    if (!body || !isCuboid(body.volume) || body.motionType !== 'kinematic') {
-      throw new Error(`Mechanism '${path}' requires a kinematic cuboid body`)
+    if (!body || !isCuboid(body.volume) || body.motionType === 'static') {
+      throw new Error(`Mechanism '${path}' requires a dynamic or kinematic cuboid body`)
     }
 
     return body
@@ -421,6 +422,8 @@ export class MechanicsRuntime {
     colliders: Collider[] = [],
     outputs: Record<string, SignalReference> = {}
   ): void {
+    this.releaseControl()
+
     for (const { settings, materialTargets, lightTargets } of this.bindings) {
       for (const target of lightTargets ?? []) {
         applyLight(target, 0)
@@ -524,7 +527,9 @@ export class MechanicsRuntime {
         this.resolveSignal(settings.source)
 
         if (settings.type === 'actuator' && settings.subtype === 'transform') {
-          this.getBody(path)
+          if (this.getBody(path).motionType !== 'kinematic') {
+            throw new Error(`Transform actuator '${path}' requires a kinematic cuboid body`)
+          }
 
           if (
             Object.values(entity.components).some(
@@ -608,7 +613,7 @@ export class MechanicsRuntime {
 
     for (const path of this.interactions.keys()) {
       const entity = this.entities.get(path)!
-      const surface = this.getBinding(this.supports.get(path)!, 'support')
+      const surface = this.getBinding(this.getInteraction(path).surfacePath, 'support')
       const body = this.getBody(path)
       const volume = body.volume as Cuboid
       const height = surface.entity.translation.y + (surface.settings as SupportMechanic).height
@@ -625,7 +630,8 @@ export class MechanicsRuntime {
   }
 
   reset(): void {
-    this.heldPath = undefined
+    this.releaseControl()
+
     this.tick = 0
     this.time = 0
 
@@ -646,7 +652,7 @@ export class MechanicsRuntime {
 
       binding.entity.translation.set(binding.initialPosition)
 
-      if (binding.settings.type === 'interaction') {
+      if (binding.settings.type === 'interaction' && !this.getBody(binding.path).isDynamic) {
         this.supports.set(binding.path, binding.settings.surfacePath)
       }
 
@@ -675,6 +681,42 @@ export class MechanicsRuntime {
       return false
     }
 
+    const entity = this.entities.get(path)!
+    const body = this.getBody(path)
+
+    if (body.isDynamic) {
+      body.applyTransform(entity)
+
+      const bottom = calculateColliderBoundingBox(body.volume).minimum.y
+      const surface = this.findSupport(body.volume.center, bottom, 0.02)
+
+      if (!surface) {
+        return false
+      }
+
+      // Settle the small penetration allowed by the contact solver before sweeping.
+      const height = surface.entity.translation.y + (surface.settings as SupportMechanic).height
+      const previousHeight = entity.translation.y
+
+      entity.translation.y += height - bottom
+
+      body.applyTransform(entity)
+
+      if (!this.canSupport(path, entity.translation, entity.translation)) {
+        entity.translation.y = previousHeight
+
+        body.applyTransform(entity)
+
+        return false
+      }
+
+      body.setKinematicControl(true)
+
+      this.controlledBody = body
+
+      this.supports.set(path, surface.path)
+    }
+
     this.heldPath = path
 
     this.setHeld(path, true, false)
@@ -686,11 +728,24 @@ export class MechanicsRuntime {
   endDrag(isCancelled = false): void {
     const path = this.heldPath
 
-    this.heldPath = undefined
+    this.releaseControl()
 
     if (path !== undefined) {
       this.setHeld(path, false, isCancelled)
     }
+  }
+
+  private releaseControl(): void {
+    if (this.controlledBody && this.heldPath !== undefined) {
+      this.controlledBody.setKinematicControl(false)
+
+      this.controlledBody = undefined
+
+      this.dragOrigins.delete(this.heldPath)
+      this.supports.delete(this.heldPath)
+    }
+
+    this.heldPath = undefined
   }
 
   private setHeld(path: string, isHeld: boolean, isCancelled: boolean): void {
@@ -725,10 +780,21 @@ export class MechanicsRuntime {
     }
   }
 
+  private findSupport(center: Vector3, bottom: number, threshold: number): Binding | undefined {
+    return this.bindings.find(
+      ({ settings, entity }) =>
+        settings.type === 'support' &&
+        Math.abs(entity.translation.y + settings.height - bottom) < threshold &&
+        Math.abs(center.x - entity.translation.x) <= settings.halfSize[0] + 1e-6 &&
+        Math.abs(center.z - entity.translation.z) <= settings.halfSize[1] + 1e-6
+    )
+  }
+
   private canSupport(path: string, start: Vector3, end: Vector3, requiredSurface?: Binding): boolean {
     const body = this.getBody(path)
     const volume = body.volume as Cuboid
-    const height = volume.center.y - volume.extents.y
+    const bounds = calculateColliderBoundingBox(volume)
+    const height = bounds.minimum.y
     const surfaces = (requiredSurface ? [requiredSurface] : this.bindings).filter(
       (binding) =>
         binding.settings.type === 'support' &&
@@ -753,8 +819,8 @@ export class MechanicsRuntime {
         let upper = 1
 
         for (const [axis, sign, extent] of [
-          [0, x, volume.extents.x],
-          [2, z, volume.extents.z]
+          [0, x, bounds.maximum.x - volume.center.x],
+          [2, z, bounds.maximum.z - volume.center.z]
         ]) {
           const origin = volume.center[axis] + sign * extent
           const delta = end[axis] - start[axis]
@@ -910,21 +976,8 @@ export class MechanicsRuntime {
       target.add(displacement.scale(fraction))
     }
 
-    const centerX = volume.center.x + (target.x - entity.translation.x)
-    const centerZ = volume.center.z + (target.z - entity.translation.z)
-    const surface = this.bindings.find((binding) => {
-      if (binding.settings.type !== 'support') {
-        return false
-      }
-
-      const height = binding.entity.translation.y + binding.settings.height
-
-      return (
-        Math.abs(height - (volume.center.y - volume.extents.y)) < tolerance &&
-        Math.abs(centerX - binding.entity.translation.x) <= binding.settings.halfSize[0] + 1e-6 &&
-        Math.abs(centerZ - binding.entity.translation.z) <= binding.settings.halfSize[1] + 1e-6
-      )
-    })
+    const center = Vector3.add(volume.center, Vector3.subtract(target, entity.translation))
+    const surface = this.findSupport(center, calculateColliderBoundingBox(volume).minimum.y, tolerance)
 
     if (!surface) {
       this.blockedReasons.set(path, 'unsupported')
@@ -1132,7 +1185,7 @@ export class MechanicsRuntime {
       this.refreshBody(binding.entity)
 
       for (const [path, surfacePath] of this.supports) {
-        if (surfacePath === binding.path) {
+        if (surfacePath === binding.path && !this.getBody(path).isDynamic) {
           const entity = this.entities.get(path)!
 
           entity.translation.add(displacement)
@@ -1145,6 +1198,11 @@ export class MechanicsRuntime {
       for (const path of this.interactions.keys()) {
         const entity = this.entities.get(path)!
         const body = this.getBody(path)
+
+        if (body.isDynamic) {
+          continue
+        }
+
         const origin = this.dragOrigins.get(path)
 
         // Drag poses are already applied; expose their velocity without integrating the displacement twice.

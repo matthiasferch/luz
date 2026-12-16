@@ -214,7 +214,13 @@ def assert_invalid(call, message):
         raise AssertionError('Expected authoring validation to fail')
 
 
-assert_invalid(lambda: exporter.build_mechanisms(cell, paths, dict(node, components={})), 'Animated')
+assert_invalid(lambda: exporter.build_mechanisms(cell, paths, dict(node, components={})), 'Active rigid body')
+node['components']['body']['motionType'] = 'static'
+assert_invalid(lambda: exporter.build_mechanisms(cell, paths, node), 'Active rigid body')
+node['components']['body']['motionType'] = 'dynamic'
+assert exporter.build_mechanisms(cell, paths, node)['drag']['settings']['surfacePath'] == 'Deck'
+assert_invalid(lambda: exporter.build_mechanisms(lift, paths, node), 'Animated enabled')
+node['components']['body']['motionType'] = 'kinematic'
 assert_invalid(lambda: exporter.build_mechanisms(detector, {surface: ('Deck',)}, node), 'exported object')
 motion.source.mechanic = 'missing'
 assert_invalid(lambda: exporter.build_mechanisms(lift, paths, node), 'mechanic with outputs')

@@ -14,7 +14,7 @@ transient and do not serialize.
 | Interface / type                               | Purpose                                                                                                                |
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `SupportMechanic` / `support` + `surface`      | Horizontal rectangular support; world X/Z half-size and top height relative to the entity origin.                      |
-| `InteractionMechanic` / `interaction` + `drag` | Surface-constrained dragging of a kinematic cuboid, starting on `surfacePath`.                                         |
+| `InteractionMechanic` / `interaction` + `drag` | Surface-constrained dragging of a dynamic or kinematic cuboid, starting on `surfacePath`.                              |
 | `SensorMechanic` / `sensor` + `presence`       | Owns a box volume and counts accepted bodies using center, foot-point, overlap, or containment tests. Emits `active`.  |
 | `ConditionMechanic` / `condition` + `signal`   | ALL, ANY, or NOT of referenced signals, with activation/release delays and optional latch until reset. Emits `active`. |
 | `TransformActuator` / `actuator` + `transform` | Moves between the initial position and an active offset and carries supported objects.                                 |
@@ -84,7 +84,9 @@ fit inside the box. A sensor needs no physical collider of its own.
    collide with the object's model/body/light component names.
 2. Add **Support → Surface** to floor meshes and lift decks. Bounds derive from
    the mesh. Add **Interaction → Drag** to draggable boxes and choose a starting
-   support. Use **Rigid Body → Active**, **Animated**, **Box** for these boxes.
+   support. Use **Rigid Body → Active** with **Box** collision. Enable **Animated**
+   for kinematic boxes that stay in place. Leave it off for dynamic boxes that
+   respond to collisions between drags.
 3. Add **Sensor → Presence** to a mesh or Empty. Set box half-size and offset,
    accepted-object collection, detection test, count, delays, and release/support
    requirements. With viewport **Overlays** and **Gizmos** enabled in Object Mode,
@@ -152,6 +154,11 @@ pickup on touchscreens; direct ray hits still work. The runtime constrains movem
 and snaps targets before testing support and swept collisions. The grid is anchored
 to the object's initial position, remains stable across grabs, and applies only to
 enabled axes. Platform transport still carries supported objects normally.
+
+A dynamic box must be resting on a support to be picked up. During a drag,
+`body.effectiveMotionType` becomes `kinematic` while the serialized `motionType`
+stays `dynamic`. Release or cancellation restores simulation at the current
+pose with no throw velocity. Reset restores the starting pose.
 
 Static and kinematic obstacles block dragging. Dynamic bodies receive contact
 impulses from the draggable: sweeps limit movement to a small bounded contact overlap, and the next

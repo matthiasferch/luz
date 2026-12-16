@@ -119,7 +119,7 @@ export class CollisionSolver {
           if ((!secondBody || !secondBody.isDynamic) && Vector3.calculateDotProduct(normal, this.up) < -0.7) {
             groundedBodies.add(firstBody)
 
-            if (secondBody?.motionType === 'kinematic') {
+            if (secondBody?.effectiveMotionType === 'kinematic') {
               const velocity = this.calculateContactVelocity(secondBody, collision.point)
               const currentVelocity = observedKinematicSupports.get(firstBody)
 
@@ -132,7 +132,7 @@ export class CollisionSolver {
           if (secondBody && !firstBody.isDynamic && Vector3.calculateDotProduct(normal, this.up) > 0.7) {
             groundedBodies.add(secondBody)
 
-            if (firstBody.motionType === 'kinematic') {
+            if (firstBody.effectiveMotionType === 'kinematic') {
               const velocity = this.calculateContactVelocity(firstBody, collision.point)
               const currentVelocity = observedKinematicSupports.get(secondBody)
 
@@ -595,7 +595,7 @@ export class CollisionSolver {
 
           if (
             firstBody.isSleeping &&
-            secondBody?.motionType === 'kinematic' &&
+            secondBody?.effectiveMotionType === 'kinematic' &&
             secondContactVelocity.magnitude > kinematicWakeVelocityThreshold
           ) {
             firstBody.wake()
@@ -603,7 +603,7 @@ export class CollisionSolver {
 
           if (
             secondBody?.isSleeping &&
-            firstBody.motionType === 'kinematic' &&
+            firstBody.effectiveMotionType === 'kinematic' &&
             firstContactVelocity.magnitude > kinematicWakeVelocityThreshold
           ) {
             secondBody.wake()

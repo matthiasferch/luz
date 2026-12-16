@@ -139,7 +139,7 @@ export class PhysicsWorld {
   private solveContinuous(bodies: Body[]): void {
     const targets = [
       ...this.colliders,
-      ...bodies.filter((body) => !body.isDynamic && body.motionType !== 'kinematic').map((body) => body.volume)
+      ...bodies.filter((body) => !body.isDynamic && body.effectiveMotionType !== 'kinematic').map((body) => body.volume)
     ]
 
     for (const body of bodies) {
@@ -230,7 +230,7 @@ export class PhysicsWorld {
   private isActive(body: Body): boolean {
     return body.isDynamic
       ? !body.isSleeping
-      : body.motionType === 'kinematic' &&
+      : body.effectiveMotionType === 'kinematic' &&
           (body.linearVelocity.squaredMagnitude > 0 ||
             body.angularVelocity.squaredMagnitude > 0 ||
             this.movedKinematicBodies.has(body))
@@ -245,7 +245,7 @@ export class PhysicsWorld {
 
     for (const body of bodies) {
       if (
-        body.motionType === 'kinematic' &&
+        body.effectiveMotionType === 'kinematic' &&
         this.previousPoses.has(body) &&
         this.previousPoses.get(body) !== this.serializeBodyPose(body)
       ) {
@@ -266,11 +266,11 @@ export class PhysicsWorld {
     // Kinematic poses change as part of ordinary simulation. Including them in
     // the environment signature invalidates every warm-started contact on the
     // following step and repeatedly wakes unrelated sleeping bodies.
-    const staticBodies = bodies.filter((body) => !body.isDynamic && body.motionType !== 'kinematic')
+    const staticBodies = bodies.filter((body) => !body.isDynamic && body.effectiveMotionType !== 'kinematic')
     const objects = [...colliders, ...staticBodies]
     const signature = JSON.stringify([
       gravity.xyz,
-      bodies.map((body) => [body.mass, body.motionType, body.volume.serialize()]),
+      bodies.map((body) => [body.mass, body.effectiveMotionType, body.volume.serialize()]),
       ...colliders.map((collider) => collider.serialize()),
       ...staticBodies.map((body) => [
         body.volume.center.xyz,
@@ -626,8 +626,8 @@ export class PhysicsWorld {
       const isDynamicPair = secondBody && firstBody.isDynamic && secondBody.isDynamic
       const isKinematicSupportPair =
         secondBody &&
-        ((firstBody.isDynamic && secondBody.motionType === 'kinematic') ||
-          (secondBody.isDynamic && firstBody.motionType === 'kinematic'))
+        ((firstBody.isDynamic && secondBody.effectiveMotionType === 'kinematic') ||
+          (secondBody.isDynamic && firstBody.effectiveMotionType === 'kinematic'))
 
       if (!secondBody || (!isDynamicPair && !isKinematicSupportPair)) {
         return

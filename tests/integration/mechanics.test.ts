@@ -146,6 +146,62 @@ describe('Mechanics', () => {
     advance(scene, 1.5)
     expect(scene.entities.Cell.translation.y).to.be.closeTo(2.3, 1e-5)
   })
+  it('drives a dynamic box only while held and clears motion on release, cancellation and reset', async () => {
+    const scene = await createScene()
+    const box = scene.entities.Cube
+    const body = Object.values(box.components).find(isBody)!
+
+    body.motionType = 'dynamic'
+    scene.entities.Ground = await Entity.deserialize({
+      translation: [0, -0.2, 0],
+      components: { body: { type: 'body', motionType: 'static', volume: { type: 'cuboid', extents: [4, 0.2, 3] } } }
+    })
+
+    scene.captureSimulationState()
+    advance(scene, 1)
+    expect(scene.mechanics.beginDrag('Cube')).to.equal(true)
+    expect(body.isDynamic).to.equal(false)
+    expect(body.serialize().motionType).to.equal('dynamic')
+    expect(scene.mechanics.slide('Cube', 3, 1)).to.equal(false)
+    expect(scene.mechanics.slide('Cube', 1, 1)).to.equal(true)
+    scene.update(1 / 60)
+    expect(body.linearVelocity.x).to.be.greaterThan(0)
+    scene.mechanics.endDrag()
+    expect(body.isDynamic).to.equal(true)
+    expect(body.linearVelocity.magnitude).to.equal(0)
+    expect(body.angularVelocity.magnitude).to.equal(0)
+    advance(scene, 0.3)
+    expect(box.translation.x).to.be.closeTo(1, 0.001)
+    expect(scene.mechanics.beginDrag('Cube')).to.equal(true)
+    expect(scene.mechanics.slide('Cube', 0, 1)).to.equal(true)
+    scene.mechanics.endDrag(true)
+    scene.update(1 / 60)
+    expect(body.isDynamic).to.equal(true)
+    expect(box.translation.x).to.be.closeTo(0, 0.001)
+    expect(scene.mechanics.beginDrag('Cube')).to.equal(true)
+    scene.resetSimulation()
+    expect(body.isDynamic).to.equal(true)
+
+    box.translation.y = 1
+
+    expect(scene.mechanics.beginDrag('Cube')).to.equal(false)
+    advance(scene, 0.2)
+    expect(box.translation.y).to.be.lessThan(1)
+  })
+  it('rejects static drag targets and dynamic transform actuators', async () => {
+    const scene = await createScene()
+    const cube = Object.values(scene.entities.Cube.components).find(isBody)!
+    const lift = Object.values(scene.entities.Lift.components).find(isBody)!
+
+    cube.motionType = 'static'
+
+    expect(() => scene.captureSimulationState()).to.throw('dynamic or kinematic cuboid')
+
+    cube.motionType = 'kinematic'
+    lift.motionType = 'dynamic'
+
+    expect(() => scene.captureSimulationState()).to.throw('kinematic cuboid')
+  })
   it('pushes dynamic bodies without tunneling or turning them into drag targets', async () => {
     const scene = await createScene()
 

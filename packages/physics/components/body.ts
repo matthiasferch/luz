@@ -37,8 +37,32 @@ export class Body extends Component {
   @Serialize()
   isContinuousCollisionEnabled: boolean = false
 
+  private hasKinematicControl = false
+
+  get effectiveMotionType(): MotionType {
+    return this.hasKinematicControl ? 'kinematic' : this.motionType
+  }
+
   get isDynamic(): boolean {
-    return this.motionType === 'dynamic'
+    return this.effectiveMotionType === 'dynamic'
+  }
+
+  setKinematicControl(isEnabled: boolean): void {
+    if (this.hasKinematicControl === isEnabled) {
+      return
+    }
+
+    if (isEnabled && this.motionType !== 'dynamic') {
+      throw new Error('Temporary kinematic control requires a dynamic body')
+    }
+
+    this.hasKinematicControl = isEnabled
+
+    this.resetMotion()
+
+    if (this.lastTransform) {
+      this.applyTransform(this.lastTransform)
+    }
   }
 
   get inverseMass(): number {
@@ -50,7 +74,7 @@ export class Body extends Component {
       !['dynamic', 'static', 'kinematic'].includes(this.motionType) ||
       !Number.isFinite(this.mass) ||
       this.mass < 0 ||
-      (this.isDynamic && this.mass === 0) ||
+      (this.motionType === 'dynamic' && this.mass === 0) ||
       !Number.isFinite(this.friction) ||
       this.friction < 0 ||
       !Number.isFinite(this.restitution) ||
@@ -96,7 +120,7 @@ export class Body extends Component {
   private kinematicTarget?: RigidPose
 
   setKinematicTarget(translation: Vector3, rotation: Quaternion, deltaTime: number): void {
-    if (this.motionType !== 'kinematic' || !this.lastTransform) {
+    if (this.effectiveMotionType !== 'kinematic' || !this.lastTransform) {
       throw new Error('Kinematic targets require a bound kinematic body')
     }
 
@@ -297,7 +321,7 @@ export class Body extends Component {
       this.force.reset()
       this.torque.reset()
 
-      if (this.motionType === 'kinematic') {
+      if (this.effectiveMotionType === 'kinematic') {
         if (this.kinematicTarget) {
           transform.translation.set(this.kinematicTarget.translation)
           transform.rotation.set(this.kinematicTarget.rotation)
