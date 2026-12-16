@@ -1,4 +1,5 @@
 // Avoid the graphics barrel: loaders import core, and decorators need these classes immediately.
+import type { MaterialOverrides } from '@luz/core'
 import { Component, Transform } from '@luz/core'
 import { GeometryReference } from '@luz/formats'
 import type { AnimationReferences, SkeletalDocument } from '@luz/formats'
@@ -12,6 +13,7 @@ import { Mesh } from './renderer/mesh'
 export type { ModelDefinition } from '@luz/formats'
 
 export interface ModelOptions {
+  isShadowCaster?: boolean
   meshes?: Readonly<Record<string, Mesh>>
   materials?: Readonly<Record<string, Material>>
 }
@@ -20,9 +22,13 @@ export interface ModelOptions {
 export class Model extends Component {
   readonly type = 'model'
   readonly timestep: Component.Timestep = 'variable'
+  readonly materialOverrides = new Map<string, MaterialOverrides>()
 
   @Serialize()
   isVisible: boolean = true
+
+  @Serialize()
+  isShadowCaster: boolean
 
   @Serialize(Material)
   readonly materials: Record<string, Material> = {}
@@ -51,9 +57,10 @@ export class Model extends Component {
   @Uniform()
   isAnimated: boolean = false
 
-  constructor({ meshes, materials }: ModelOptions = {}) {
+  constructor({ meshes, materials, isShadowCaster = true }: ModelOptions = {}) {
     super()
 
+    this.isShadowCaster = isShadowCaster
     this.meshes = { ...meshes }
     this.materials = { ...materials }
   }

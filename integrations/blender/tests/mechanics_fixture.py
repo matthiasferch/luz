@@ -1,6 +1,7 @@
 """Exercise named behaviors, signal wiring, coordinate conversion and saved properties."""
 
 import importlib.util
+import math
 import tempfile
 from pathlib import Path
 
@@ -115,7 +116,32 @@ light_settings = exporter.build_mechanisms(lamp, paths, dict(rotation=[0, 0, 0, 
 ]
 assert light_settings['type'] == 'actuator' and light_settings['subtype'] == 'light'
 assert 'speed' not in light_settings and 'offset' not in light_settings
-assert 'activeIntensity' in light_settings
+assert 'activeIntensity' not in light_settings and 'inactiveIntensity' not in light_settings
+assert not hasattr(illumination, 'inactive_intensity') and not illumination.override_active_intensity
+illumination.override_active_intensity = True
+illumination.active_intensity = 0
+assert 'activeColor' not in light_settings and 'activeRange' not in light_settings
+illumination.override_active_color = True
+illumination.active_color = (0.5, 0, 1)
+illumination.override_active_range = True
+illumination.active_range = 8
+illumination.override_active_cone_angle = True
+illumination.active_cone_angle = math.radians(60)
+illumination.override_active_cone_falloff = True
+illumination.active_cone_falloff = 0
+lamp.parent = lift
+aimed = dict(rotation=[0.5, 0.5, 0.5, 0.5], components={})
+point = exporter.build_mechanisms(lamp, paths, aimed)['illumination']['settings']
+assert point['activeIntensity'] == 0 and 'inactiveIntensity' not in point
+assert point['activeColor'] == [0.5, 0, 1] and point['activeRange'] == 8
+assert 'activeConeAngle' not in point and 'activeConeFalloff' not in point
+lamp.data.type = 'SUN'
+sun = exporter.build_mechanisms(lamp, paths, aimed)['illumination']['settings']
+assert 'activeRange' not in sun and sun['activeColor'] == [0.5, 0, 1]
+lamp.data.type = 'SPOT'
+spot = exporter.build_mechanisms(lamp, paths, aimed)['illumination']['settings']
+assert abs(spot['activeConeAngle'] - 60) < 0.0001 and spot['activeConeFalloff'] == 0
+assert 'inactiveConeAngle' not in spot and spot['activeRange'] == 8
 
 original_sensor = exporter.get_sensor_matrix_values(sensor)
 edited_matrix = Matrix.Diagonal((0.6, 0.7, 0.2, 1))
@@ -183,6 +209,41 @@ motion.source.component = 'condition'
 condition.name = 'sensor'
 assert_invalid(lambda: exporter.build_mechanisms(detector, paths, node), 'unique')
 condition.name = 'condition'
+strip, glow = create_object('Lift Strip', 'actuator', 'material', 'glow')
+strip.parent = lift
+connect(glow.source, detector, 'sensor')
+assert_invalid(lambda: exporter.build_mechanisms(strip, paths, node), 'choose a material')
+border = bpy.data.materials.new('Border')
+strip.data.materials.append(border)
+glow.material = border
+assert not hasattr(glow, 'inactive_emission_multiplier') and not glow.override_active_emission_multiplier
+glow.override_active_emission_multiplier = True
+glow.active_emission_multiplier = 6
+active_only = exporter.build_mechanisms(strip, paths, node)['glow']['settings']
+assert active_only['activeEmissionMultiplier'] == 6 and 'inactiveEmissionMultiplier' not in active_only
+border.name = 'Cyan Border'
+assert exporter.build_mechanisms(strip, paths, node)['glow']['settings'] == dict(
+    type='actuator',
+    subtype='material',
+    material='Cyan Border',
+    activeEmissionMultiplier=6,
+    source=dict(entityPath='Detector', component='sensor', output='active'),
+)
+
+glow.override_active_base_color = True
+glow.active_base_color = (0.25, 0.5, 0)
+glow.override_active_emission_color = True
+glow.active_emission_color = (0, 0, 0)
+glow.override_active_roughness = True
+glow.active_roughness = 0
+glow.override_active_metallic = True
+glow.active_metallic = 1
+authored_glow = exporter.build_mechanisms(strip, paths, node)['glow']['settings']
+assert authored_glow['activeBaseColor'] == [0.25, 0.5, 0]
+assert authored_glow['activeEmissionColor'] == [0, 0, 0]
+assert authored_glow['activeRoughness'] == 0 and authored_glow['activeMetallic'] == 1
+assert not any(key.startswith('inactive') for key in authored_glow)
+
 guidance = bpy.context.scene.luz_guidance
 assert exporter.build_scene_guidance(bpy.context.scene, {}) is None
 guidance.is_enabled = True
@@ -230,8 +291,22 @@ with tempfile.TemporaryDirectory() as directory:
     restored = bpy.data.objects['Detector'].luz_mechanisms['sensor']
     assert exporter.get_sensor_matrix_values(restored) == original_sensor
     assert (restored.type, restored.subtype) == ('sensor', 'presence')
+    restored_glow = bpy.data.objects['Lift Strip'].luz_mechanisms['glow']
+    assert restored_glow.material == bpy.data.materials['Cyan Border']
+    assert restored_glow.active_emission_multiplier == 6
+    assert restored_glow.override_active_base_color and list(restored_glow.active_base_color) == [0.25, 0.5, 0]
+    assert restored_glow.override_active_emission_color and list(restored_glow.active_emission_color) == [0, 0, 0]
+    assert restored_glow.override_active_roughness and restored_glow.active_roughness == 0
+    assert restored_glow.override_active_metallic and restored_glow.active_metallic == 1
     restored_light = bpy.data.objects['Indicator'].luz_mechanisms['illumination']
     assert (restored_light.type, restored_light.subtype) == ('actuator', 'light')
+    assert restored_light.override_active_intensity
+    assert restored_light.override_active_color and list(restored_light.active_color) == [0.5, 0, 1]
+    assert restored_light.override_active_range and restored_light.active_range == 8
+    assert (
+        restored_light.override_active_cone_angle and abs(math.degrees(restored_light.active_cone_angle) - 60) < 0.0001
+    )
+    assert restored_light.override_active_cone_falloff and restored_light.active_cone_falloff == 0
 exporter.unregister()
 assert not hasattr(bpy.types.Object, 'luz_mechanisms')
 assert not hasattr(bpy.types.Object, 'luz_sensor_index')

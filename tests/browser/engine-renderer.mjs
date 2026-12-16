@@ -9,6 +9,7 @@ import {
   Camera,
   Light,
   createDebugSettings,
+  createDefaultMaterialGraph,
   Quaternion,
   Vector3,
   AnimationLoop,
@@ -118,10 +119,16 @@ try {
   const camera = new Camera()
   const lightEntity = new Entity()
   const light = new Light()
+  const graph = createDefaultMaterialGraph()
+
+  graph.outputs.emissionColor = { value: [0.08, 0, 0, 1] }
+
   const model = await Model.deserialize({
     type: 'model',
+    materials: { rim: { graph } },
     meshes: {
       triangle: {
+        material: 'rim',
         topology: 'triangles',
         vertices: [-1, -1, -3, 0, 0, 1, 0, 0, 1, -1, -3, 0, 0, 1, 1, 0, 0, 1, -3, 0, 0, 1, 0.5, 1]
       }
@@ -184,8 +191,27 @@ try {
   light.intensity = 0
 
   scene.update(0)
-  renderer.render(scene, { camera, target, time: 0 })
-  gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, unlitPixels)
+
+  const readEmission = () => {
+    renderer.render(scene, { camera, target, time: 0 })
+    gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, unlitPixels)
+
+    return unlitPixels[(32 * 64 + 32) * 4]
+  }
+
+  const idleEmission = readEmission()
+
+  model.materialOverrides.set('rim', { emissionMultiplier: 4 })
+  assertCondition(readEmission() > idleEmission + 10, 'The emission multiplier brightens the compiled material')
+  model.materialOverrides.set('rim', { emissionColor: new Float32Array([0, 0.5, 0]) })
+  assertCondition(
+    readEmission() < idleEmission - 10 && unlitPixels[(32 * 64 + 32) * 4 + 1] > idleEmission,
+    'Emission color switches from red to green'
+  )
+  model.materialOverrides.set('rim', { emissionMultiplier: 0 })
+  assertCondition(readEmission() < idleEmission - 10, 'Zero emission turns off the glow')
+  model.materialOverrides.delete('rim')
+  assertCondition(Math.abs(readEmission() - idleEmission) <= 1, 'Clearing the multiplier restores authored emission')
 
   light.intensity = 3
 
@@ -197,7 +223,84 @@ try {
     litPixels.some((value, index) => index % 4 !== 3 && value > unlitPixels[index] + 20),
     'Additive direct lighting brightens the scene'
   )
+  model.materialOverrides.set('rim', {
+    baseColor: new Float32Array([0, 0, 1]),
+    emissionMultiplier: 0,
+    roughness: 1,
+    metallic: 0
+  })
+
+  const red = readEmission()
+
+  assertCondition(unlitPixels[(32 * 64 + 32) * 4 + 2] > red + 10, 'The lit material responds to a blue base color')
+  model.materialOverrides.delete('rim')
   renderer.setRenderingSetting('shadows', 'isEnabled', true)
+
+  // An off-axis pane intersects the light ray to the center pixel, outside the camera ray.
+  const pane = new Entity()
+  const glass = createDefaultMaterialGraph()
+
+  glass.outputs.baseColor = { value: [1, 0.05, 0.01, 1] }
+  glass.outputs.alpha = { value: 0.5 }
+  pane.components.model = await Model.deserialize({
+    type: 'model',
+    materials: { glass: { graph: glass, alphaMode: 'blend' } },
+    meshes: {
+      triangle: {
+        material: 'glass',
+        topology: 'triangles',
+        vertices: [0.25, -0.5, -1.5, 0, 0, 1, 0, 0, 1.25, -0.5, -1.5, 0, 0, 1, 1, 0, 0.75, 0.5, -1.5, 0, 0, 1, 0.5, 1]
+      }
+    }
+  })
+  scene.entities.pane = pane
+  lightEntity.translation.x = 1.5
+
+  await resources.prepareScene(scene)
+
+  const readCenter = () => {
+    scene.update(0)
+    renderer.render(scene, { camera, target, time: 0 })
+    gl.readPixels(32, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, litPixels)
+
+    return Array.from(litPixels.slice(0, 3))
+  }
+
+  for (const type of ['spot', 'point']) {
+    light.lightType = type
+
+    renderer.setRenderingSetting('shadows', 'areTintedShadowsEnabled', false)
+
+    const ordinary = readCenter()
+
+    renderer.setRenderingSetting('shadows', 'areTintedShadowsEnabled', true)
+
+    const tinted = readCenter()
+
+    assertCondition(tinted[2] + 10 < ordinary[2] && tinted[0] > tinted[2] + 10, `Glass colors the ${type} shadow`)
+    renderer.setRenderingSetting('shadows', 'isEnabled', false)
+    assertCondition(Math.abs(readCenter()[2] - ordinary[2]) <= 2, 'Disabling shadows also disables tint')
+    renderer.setRenderingSetting('shadows', 'isEnabled', true)
+    assertCondition(Math.abs(readCenter()[2] - tinted[2]) <= 2, 'Enabling shadows restores tint')
+
+    pane.components.model.isShadowCaster = false
+
+    assertCondition(Math.abs(readCenter()[2] - ordinary[2]) <= 2, 'Disabled glass casts no tint')
+
+    pane.components.model.isShadowCaster = true
+    pane.translation.z = -3
+
+    assertCondition(Math.abs(readCenter()[2] - ordinary[2]) <= 2, 'Glass behind the receiver has no effect')
+
+    pane.translation.z = 0
+  }
+
+  delete scene.entities.pane
+  lightEntity.translation.x = 0
+  light.lightType = 'directional'
+
+  renderer.setRenderingSetting('shadows', 'areTintedShadowsEnabled', false)
+  scene.update(0)
   renderer.setAntialiasingMode('taa')
 
   settings.areModelBoundingBoxesVisible = true

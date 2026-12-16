@@ -59,6 +59,82 @@ it('reuses each light shadow map across views, refreshes every frame, and releas
   renderer.destroy()
   renderer.destroy()
 })
+it('keeps non-casters visible while excluding them from both shadow passes', async () => {
+  const backend = createBackend()
+  const { compiledModel, entity, model } = createModel()
+  const renderer = new ShadowRenderer(backend, { requireCompiledModel: () => compiledModel })
+  const pipeline = new RenderPipeline({ vertexShader: '', fragmentShader: 'shadow' })
+  const light = new Light()
+  const settings = { ...createRenderingSettings().shadows, areTintedShadowsEnabled: true }
+
+  compiledModel.primitives.glass = { material: { isOpaque: false, canCastTintedShadow: true } }
+
+  assert.equal(model.isShadowCaster, true)
+
+  model.isShadowCaster = false
+
+  const restored = await Model.deserialize({ type: 'model', meshes: {}, isShadowCaster: false })
+
+  assert.equal(restored.serialize().isShadowCaster, false)
+  assert.equal(restored.isVisible, true)
+  renderer.beginFrame([light], settings)
+  renderer.render({ light, entities: [entity] }, pipeline, pipeline)
+  assert.equal(backend.events.length, 0)
+  assert.equal(backend.allocations.size, 2)
+
+  model.isShadowCaster = true
+
+  renderer.beginFrame([light], settings)
+  renderer.render({ light, entities: [entity] }, pipeline, pipeline)
+  assert.equal(backend.events.length, 2)
+  renderer.destroy()
+})
+it('only allocates half-resolution tint maps for visible glass and releases them when disabled', () => {
+  const backend = createBackend()
+  const { compiledModel, entity } = createModel()
+  const renderer = new ShadowRenderer(backend, { requireCompiledModel: () => compiledModel })
+  const pipeline = new RenderPipeline({ vertexShader: '', fragmentShader: 'shadow' })
+  const tintPipeline = new RenderPipeline({ vertexShader: '', fragmentShader: 'tint' })
+  const light = new Light()
+  const batch = { light, entities: [entity] }
+  const settings = createRenderingSettings().shadows
+  const render = () => renderer.render(batch, pipeline, tintPipeline)
+
+  compiledModel.primitives.glass = { material: { isOpaque: false, canCastTintedShadow: true } }
+
+  assert.equal(settings.areTintedShadowsEnabled, true)
+  renderer.beginFrame([light], { ...settings, areTintedShadowsEnabled: false })
+
+  const ordinary = render()
+
+  assert.equal(backend.allocations.size, 2)
+  assert.deepEqual(
+    backend.events.map((event) => event.pipeline),
+    ['shadow']
+  )
+  renderer.beginFrame([light], settings)
+
+  const tinted = render()
+
+  assert.equal(tinted.shadowTexture, ordinary)
+  assert.equal(tinted.shadowTintTexture.width, ordinary.width / 2)
+  assert.equal(tinted.shadowTintDepthTexture.height, ordinary.height / 2)
+  assert.deepEqual(backend.events.at(-1).parameters.at(-1), ['glass'])
+  assert.equal(render().shadowTintTexture, tinted.shadowTintTexture)
+  assert.equal(backend.events.length, 3)
+  renderer.beginFrame([light], settings)
+  assert.equal(renderer.render({ ...batch, entities: [] }, pipeline, tintPipeline), ordinary)
+  assert.equal(backend.allocations.size, 2)
+  renderer.beginFrame([light], settings)
+  render()
+  assert.equal(backend.allocations.size, 5)
+  renderer.beginFrame([light], { ...settings, areTintedShadowsEnabled: false })
+  assert.equal(backend.allocations.size, 2)
+  assert.equal(render(), ordinary)
+  renderer.beginFrame([light], { ...settings, isEnabled: false })
+  assert.equal(backend.allocations.size, 0)
+  renderer.destroy()
+})
 it('binds the matching shared shadow map for opaque, transmissive, transparent and volumetric lighting', () => {
   const backend = createBackend()
   const { compiledModel, entity, batch } = createModel()

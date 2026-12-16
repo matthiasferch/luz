@@ -35,6 +35,7 @@ export interface ModelDefinition {
   $schema?: string
   type: 'model'
   isVisible?: boolean
+  isShadowCaster?: boolean
   meshes: Record<string, MeshDefinition>
   materials?: Record<string, MaterialDefinition>
   armatures?: Record<string, ArmatureDefinition>

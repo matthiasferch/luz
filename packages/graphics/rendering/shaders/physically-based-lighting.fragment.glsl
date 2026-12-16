@@ -119,7 +119,7 @@ void main() {
     : innerConeCosine > outerConeCosine ? smoothstep(outerConeCosine, innerConeCosine, directionCosine) : step(outerConeCosine, directionCosine);
   float attenuation = light.isDirectional ? 1.0 : distanceAttenuation * spotAttenuation;
 
-  float shadow = 1.0;
+  vec3 shadow = vec3(1.0);
 
   if (areShadowsEnabled) {
     vec3 shadowNormal = backNormalLightDot > normalLightDot ? -geometricNormal : cameraNormal;
@@ -210,7 +210,7 @@ void main() {
   }
 
   if (areShadowsVisualized) {
-    outColor = vec4(vec3(shadow), 1.0);
+    outColor = vec4(shadow, 1.0);
 
     return;
   }

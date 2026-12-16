@@ -123,6 +123,7 @@ export {
 
 export type {
   AnimationTransition,
+  MaterialOverrides,
   MixOptions,
   Playback,
   PlaybackController,
@@ -415,6 +416,7 @@ export type {
   ActuatorMechanic,
   TransformActuator,
   LightActuator,
+  MaterialActuator,
   MechanismSettings,
   MechanismDefinition
 } from '@luz/formats'

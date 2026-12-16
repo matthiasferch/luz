@@ -1008,7 +1008,9 @@ export function generateGraphSource(graph: MaterialGraph): GraphSource {
       const color = convert(resolveInput(closure.color), 'vec3').code
       const strength = convert(resolveInput(closure.strength), 'float').code
 
-      closureEmissions.push(`(${inheritedWeight} * ${color} * ${strength})`)
+      closureEmissions.push(
+        `(${inheritedWeight} * luzOverrideColor(${color}, materialEmissionColorOverride) * ${strength})`
+      )
 
       return { coverage: inheritedWeight, isEmissionOnly: true }
     }
@@ -1053,8 +1055,8 @@ export function generateGraphSource(graph: MaterialGraph): GraphSource {
   const glossyAssignments = glossyClosures
     .map(
       (closure, index) => `
-  materialSample.glossy[${index}].color = ${closure.color};
-  materialSample.glossy[${index}].roughness = clamp(${closure.roughness}, 0.0, 1.0);
+  materialSample.glossy[${index}].color = luzOverrideColor(${closure.color}, materialBaseColorOverride);
+  materialSample.glossy[${index}].roughness = luzOverrideFactor(${closure.roughness}, materialRoughnessOverride);
   materialSample.glossy[${index}].tangentNormal = luzCalculateSafeTangentNormal(${closure.normal});
   materialSample.glossy[${index}].weight = clamp(${closure.weight}, 0.0, 1.0);`
     )
@@ -1065,13 +1067,14 @@ MaterialSample evaluateMaterial(MaterialContext context) {
 ${statements.join('\n')}
   MaterialSample materialSample;
 
-  materialSample.baseColor = ${baseColor};
+  materialSample.baseColor = luzOverrideColor(${baseColor}, materialBaseColorOverride);
   materialSample.alpha = clamp(${compiledSurface.coverage}, 0.0, 1.0);
   materialSample.tangentNormal = luzCalculateSafeTangentNormal(${tangentNormal});
-  materialSample.metallic = clamp(${metallic}, 0.0, 1.0);
-  materialSample.roughness = clamp(${roughness}, 0.0, 1.0);
+  materialSample.metallic = luzOverrideFactor(${metallic}, materialMetallicOverride);
+  materialSample.roughness = luzOverrideFactor(${roughness}, materialRoughnessOverride);
   materialSample.occlusion = clamp(${occlusion}, 0.0, 1.0);
-  materialSample.emission = (${principledWeight}) * ${emissionColor} * ${emissionStrength} + ${closureEmission};
+  materialSample.emission = (${principledWeight}) * luzOverrideColor(${emissionColor}, materialEmissionColorOverride) * ${emissionStrength} + ${closureEmission};
+  materialSample.emission *= materialEmissionMultiplier;
   materialSample.transmission = clamp(${transmission}, 0.0, 1.0);
   materialSample.indexOfRefraction = max(${indexOfRefraction}, 1.0001);
   materialSample.specularLevel = max(${specularLevel}, 0.0);

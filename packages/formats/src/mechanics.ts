@@ -72,11 +72,26 @@ export interface LightActuator {
   type: 'actuator'
   subtype: 'light'
   source: SignalReference
-  activeIntensity: number
-  inactiveIntensity: number
+  activeIntensity?: number
+  activeColor?: Tuple3
+  activeRange?: number
+  activeConeAngle?: number
+  activeConeFalloff?: number
 }
 
-export type ActuatorMechanic = TransformActuator | LightActuator
+export interface MaterialActuator {
+  type: 'actuator'
+  subtype: 'material'
+  source: SignalReference
+  material: string
+  activeEmissionMultiplier?: number
+  activeBaseColor?: Tuple3
+  activeEmissionColor?: Tuple3
+  activeRoughness?: number
+  activeMetallic?: number
+}
+
+export type ActuatorMechanic = TransformActuator | LightActuator | MaterialActuator
 
 export type MechanismSettings =
   SupportMechanic | InteractionMechanic | SensorMechanic | ConditionMechanic | ActuatorMechanic

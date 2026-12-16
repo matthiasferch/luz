@@ -84,6 +84,7 @@ export type {
   ActuatorMechanic,
   TransformActuator,
   LightActuator,
+  MaterialActuator,
   MechanismSettings,
   MechanismDefinition
 } from './mechanics'

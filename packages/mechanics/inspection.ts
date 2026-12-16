@@ -42,6 +42,7 @@ export interface MechanicInspection {
   inputs: Array<{ reference: SignalReference; isActive: boolean }>
   motion?: { inactivePosition: Tuple3; activePosition: Tuple3; target: Tuple3; progress: number }
   intensities?: number[]
+  emissionMultiplier?: number
 }
 
 export interface MechanicsInspection {

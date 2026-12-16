@@ -195,6 +195,7 @@ describe('Material graph compiler', () => {
     expect(result.source).to.contain('materialSample.alpha = clamp(')
     expect(result.source).to.contain('1.0 * clamp(')
     expect(result.source).to.contain('materialSample.emission = (0.0)')
+    expect(result.source).to.contain('materialSample.emission *= materialEmissionMultiplier;')
     expect(result.source).to.contain('* materialGraphValue')
   })
   it('adds shader closures at full weight', async () => {
@@ -210,7 +211,8 @@ describe('Material graph compiler', () => {
 
     expect(result.source).to.contain('materialSample.glossyCount = 1')
     expect(result.source).to.contain('materialSample.glossy[0].weight = clamp(1.0')
-    expect(result.source).to.contain('(1.0 * materialGraphValue')
+    expect(result.source).to.contain('(1.0 * luzOverrideColor(materialGraphValue')
+    expect(result.source).to.contain('materialSample.glossy[0].roughness = luzOverrideFactor(')
     expect(result.topology).to.contain('"type":"add"')
   })
   it('adds emission over a transparent mixture without making it opaque', async () => {

@@ -327,7 +327,29 @@ describe('JSON schemas', () => {
         releaseDelay: 0
       },
       { type: 'actuator', subtype: 'transform', source, offset: [0, 1, 0], speed: 1 },
-      { type: 'actuator', subtype: 'light', source, activeIntensity: 2, inactiveIntensity: 0 }
+      { type: 'actuator', subtype: 'light', source, activeIntensity: 2 },
+      {
+        type: 'actuator',
+        subtype: 'light',
+        source,
+        activeColor: [1, 0, 0],
+        activeRange: 4,
+        activeConeAngle: 50,
+        activeConeFalloff: 0
+      },
+      { type: 'actuator', subtype: 'material', source, material: 'Rim', activeEmissionMultiplier: 3 },
+      { type: 'actuator', subtype: 'material', source, material: 'Rim', activeMetallic: 0 },
+      {
+        type: 'actuator',
+        subtype: 'material',
+        source,
+        material: 'Rim',
+        activeEmissionMultiplier: 4,
+        activeBaseColor: [1, 0.5, 0],
+        activeEmissionColor: [0, 0, 0],
+        activeRoughness: 0,
+        activeMetallic: 1
+      }
     ]
 
     for (const settings of variants) {
@@ -337,6 +359,32 @@ describe('JSON schemas', () => {
       assert.deepEqual((await Mechanism.deserialize(document)).serialize(), document)
 
       for (const invalidSettings of [
+        ...(settings.subtype === 'light'
+          ? [
+              { ...settings, activeColor: [0, 0, 1.1] },
+              { ...settings, inactiveIntensity: 0 },
+              { ...settings, inactiveRange: 5 },
+              { ...settings, activeRange: 0 },
+              { ...settings, activeConeAngle: 180 },
+              { ...settings, activeConeAngle: 0 },
+              { ...settings, activeConeFalloff: -1 },
+              { ...settings, activeConeFalloff: 180 },
+              { ...settings, activeIntensity: -1 }
+            ]
+          : []),
+        ...(settings.subtype === 'material'
+          ? [
+              { ...settings, material: ' ' },
+              { ...settings, activeEmissionMultiplier: -1 },
+              { ...settings, inactiveEmissionMultiplier: 1 },
+              { ...settings, inactiveBaseColor: [0, 0, 0] },
+              { ...settings, activeBaseColor: [1, 0] },
+              { ...settings, activeEmissionColor: [0, 1.1, 0] },
+              { ...settings, activeBaseColor: [-1, 0, 1] },
+              { ...settings, activeRoughness: 1.1 },
+              { ...settings, activeMetallic: -1 }
+            ]
+          : []),
         { ...settings, subtype: 'unknown' },
         { ...settings, type: settings.type === 'sensor' ? 'support' : 'sensor' },
         { ...settings, [settings.subtype === 'light' ? 'speed' : 'activeIntensity']: 1 }

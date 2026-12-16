@@ -24,6 +24,9 @@ import type { ColorMask } from '@luz/formats'
 import type { DrawPrimitive } from '../../types/primitive'
 import type { DrawOptions } from '../../types/primitive-options'
 
+// Negative values preserve the graph output, including textures. Zero is a valid override.
+const authoredColor = new Float32Array([-1, -1, -1])
+
 export class WebGL2RenderBackend implements RenderBackend {
   readonly primitives: WebGL2PrimitiveManager
   readonly buffers: WebGL2BufferManager
@@ -506,6 +509,31 @@ export class WebGL2RenderBackend implements RenderBackend {
       const material = primitive.material ?? this.defaultMaterial
 
       const primitiveUniforms: Record<string, UniformValue> = Object.create(null)
+
+      // Compiled primitives are shared across instances. Bind overrides per draw, outside the material cache.
+      const overrides = model.materialOverrides.size
+        ? model.materialOverrides.get(model.meshes[name].material)
+        : undefined
+
+      if (this.hasUniform(program, 'materialEmissionMultiplier')) {
+        primitiveUniforms.materialEmissionMultiplier = overrides?.emissionMultiplier ?? 1
+      }
+
+      if (this.hasUniform(program, 'materialBaseColorOverride')) {
+        primitiveUniforms.materialBaseColorOverride = overrides?.baseColor ?? authoredColor
+      }
+
+      if (this.hasUniform(program, 'materialEmissionColorOverride')) {
+        primitiveUniforms.materialEmissionColorOverride = overrides?.emissionColor ?? authoredColor
+      }
+
+      if (this.hasUniform(program, 'materialRoughnessOverride')) {
+        primitiveUniforms.materialRoughnessOverride = overrides?.roughness ?? -1
+      }
+
+      if (this.hasUniform(program, 'materialMetallicOverride')) {
+        primitiveUniforms.materialMetallicOverride = overrides?.metallic ?? -1
+      }
 
       if (this.hasUniform(program, 'generatedCoordinateMinimum')) {
         primitiveUniforms.generatedCoordinateMinimum = primitive.generatedCoordinateMinimum

@@ -1,15 +1,104 @@
 import { SignalRecorder } from './history'
 import type { SignalHistory } from './history'
 import type { MechanicInspection, MechanicsInspection, SensorEvaluation } from './inspection'
-import type { InteractionMechanic, Tuple3 } from '@luz/formats'
+import type { InteractionMechanic, LightActuator, MaterialActuator, Tuple3 } from '@luz/formats'
 import { isLight } from '@luz/core'
-import type { Entity } from '@luz/core'
+import type { Component, Entity, Light, MaterialOverrides } from '@luz/core'
 import type { MechanismSettings, SupportMechanic, SensorMechanic, SignalReference } from '@luz/formats'
 import { readDefinition } from '@luz/serialization'
 import { Vector3 } from '@luz/math'
 import { Cuboid, isBody, isCuboid, sweepVolume, CollisionDispatcher, calculateColliderBoundingBox } from '@luz/physics'
 import type { Body, Collider } from '@luz/physics'
 import { Mechanism, validateMechanismSettings, validateSignalReference } from './mechanism'
+
+interface MaterialTarget extends Component {
+  readonly materials: Record<string, unknown>
+  readonly materialOverrides: Map<string, MaterialOverrides>
+}
+
+const isMaterialTarget = (component: Component): component is MaterialTarget => component.type === 'model'
+
+interface LightState {
+  intensity?: number
+  color?: Tuple3
+  range?: number
+  coneAngle?: number
+  coneFalloff?: number
+}
+
+interface LightTarget {
+  light: Light
+  original: LightState
+  active: LightState
+}
+
+function bindLight(light: Light, settings: LightActuator): LightTarget {
+  const original: LightState = {}
+
+  if (settings.activeIntensity !== undefined) {
+    original.intensity = light.intensity
+  }
+
+  if (settings.activeColor) {
+    original.color = [light.color.x, light.color.y, light.color.z]
+  }
+
+  if (settings.activeRange !== undefined) {
+    if (light.isDirectional) {
+      throw new Error('Light actuator range requires a point or spot light')
+    }
+
+    original.range = light.range
+  }
+
+  if (settings.activeConeAngle !== undefined) {
+    original.coneAngle = light.coneAngle
+  }
+
+  if (settings.activeConeFalloff !== undefined) {
+    original.coneFalloff = light.coneFalloff
+  }
+
+  if (light.lightType !== 'spot' && (original.coneAngle !== undefined || original.coneFalloff !== undefined)) {
+    throw new Error('Light actuator cone settings require a spot light')
+  }
+
+  const active: LightState = {
+    intensity: settings.activeIntensity,
+    color: settings.activeColor,
+    range: settings.activeRange,
+    coneAngle: settings.activeConeAngle,
+    coneFalloff: settings.activeConeFalloff
+  }
+
+  if (light.lightType === 'spot' && (active.coneFalloff ?? light.coneFalloff) > (active.coneAngle ?? light.coneAngle)) {
+    throw new Error('Light actuator cone falloff must not exceed its angle')
+  }
+
+  return { light, original, active }
+}
+
+function applyLight(light: Light, state: LightState): void {
+  if (state.intensity !== undefined) {
+    light.intensity = state.intensity
+  }
+
+  if (state.color) {
+    light.color.set(state.color)
+  }
+
+  if (state.range !== undefined) {
+    light.range = state.range
+  }
+
+  if (state.coneAngle !== undefined) {
+    light.coneAngle = state.coneAngle
+  }
+
+  if (state.coneFalloff !== undefined) {
+    light.coneFalloff = state.coneFalloff
+  }
+}
 
 interface Binding {
   path: string
@@ -21,6 +110,22 @@ interface Binding {
   isActive: boolean
   isDesired: boolean
   sensor?: SensorEvaluation
+  lightTargets?: LightTarget[]
+  materialTargets?: MaterialTarget[]
+  materialOverrides?: MaterialOverrides
+}
+
+function createOverrides(settings: MaterialActuator): MaterialOverrides {
+  const baseColor = settings.activeBaseColor
+  const emissionColor = settings.activeEmissionColor
+
+  return {
+    emissionMultiplier: settings.activeEmissionMultiplier ?? 1,
+    baseColor: baseColor && new Float32Array(baseColor),
+    emissionColor: emissionColor && new Float32Array(emissionColor),
+    roughness: settings.activeRoughness,
+    metallic: settings.activeMetallic
+  }
 }
 
 const tolerance = 0.002
@@ -78,7 +183,7 @@ export class MechanicsRuntime {
         path,
         name,
         settings: structuredClone(settings),
-        position: toTuple(entity.translation),
+        position: toTuple(entity.parent ? entity.worldTranslation : entity.translation),
         isHeld: this.heldPath === path,
         inputs: [],
         blockedReason: this.blockedReasons.get(path)
@@ -131,6 +236,9 @@ export class MechanicsRuntime {
                 ? Math.min(1, Vector3.subtract(entity.translation, binding.initialPosition).magnitude / distance)
                 : 1
           }
+        } else if (settings.subtype === 'material') {
+          inspection.emissionMultiplier =
+            binding.materialTargets?.[0].materialOverrides.get(settings.material)?.emissionMultiplier ?? 1
         } else {
           inspection.intensities = Object.values(entity.components)
             .filter(isLight)
@@ -234,6 +342,18 @@ export class MechanicsRuntime {
     colliders: Collider[] = [],
     outputs: Record<string, SignalReference> = {}
   ): void {
+    for (const { settings, materialTargets, lightTargets } of this.bindings) {
+      for (const target of lightTargets ?? []) {
+        applyLight(target.light, target.original)
+      }
+
+      if (settings.subtype === 'material') {
+        for (const model of materialTargets ?? []) {
+          model.materialOverrides.delete(settings.material)
+        }
+      }
+    }
+
     this.entities = new Map(entries)
     this.bindings = []
 
@@ -263,7 +383,9 @@ export class MechanicsRuntime {
 
         validateMechanismSettings(settings)
 
-        const type = `${settings.type}/${settings.subtype}`
+        const isMaterial = settings.subtype === 'material'
+        const isAppearanceActuator = isMaterial || settings.subtype === 'light'
+        const type = isMaterial ? `actuator/material/${settings.material}` : `${settings.type}/${settings.subtype}`
 
         if (types.has(type) && !['sensor', 'condition'].includes(settings.type)) {
           throw new Error(`Duplicate ${type} on '${path}'`)
@@ -272,13 +394,14 @@ export class MechanicsRuntime {
         types.add(type)
 
         if (
-          entity.parent ||
-          [entity.rotation[0], entity.rotation[1], entity.rotation[2]].some((value) => Math.abs(value) > 1e-6)
+          !isAppearanceActuator &&
+          (entity.parent ||
+            [entity.rotation[0], entity.rotation[1], entity.rotation[2]].some((value) => Math.abs(value) > 1e-6))
         ) {
           throw new Error(`Mechanism '${path}' must be an axis-aligned scene root; apply rotation in Blender`)
         }
 
-        if (entity.animationMixer?.hasActiveAnimations) {
+        if (!isAppearanceActuator && entity.animationMixer?.hasActiveAnimations) {
           throw new Error(`Mechanism '${path}' cannot also play transform animations`)
         }
 
@@ -306,7 +429,9 @@ export class MechanicsRuntime {
       }
     }
 
-    for (const { path, settings, entity } of this.bindings) {
+    for (const binding of this.bindings) {
+      const { path, settings, entity } = binding
+
       if (settings.type === 'interaction') {
         this.getBinding(settings.surfacePath, 'support')
         this.getBody(path)
@@ -325,8 +450,23 @@ export class MechanicsRuntime {
           ) {
             throw new Error(`'${path}' cannot combine dragging and driven motion`)
           }
-        } else if (!Object.values(entity.components).some(isLight)) {
-          throw new Error(`Light actuator '${path}' requires a light`)
+        } else if (settings.subtype === 'material') {
+          binding.materialOverrides = createOverrides(settings)
+          binding.materialTargets = Object.values(entity.components)
+            .filter(isMaterialTarget)
+            .filter((model) => Object.prototype.hasOwnProperty.call(model.materials, settings.material))
+
+          if (!binding.materialTargets.length) {
+            throw new Error(`Material actuator '${path}' requires material '${settings.material}' on its own entity`)
+          }
+        } else {
+          binding.lightTargets = Object.values(entity.components)
+            .filter(isLight)
+            .map((light) => bindLight(light, settings))
+
+          if (!binding.lightTargets.length) {
+            throw new Error(`Light actuator '${path}' requires a light`)
+          }
         }
       }
 
@@ -405,6 +545,10 @@ export class MechanicsRuntime {
       binding.isDesired = false
       binding.sensor = undefined
 
+      if (binding.settings.subtype === 'material' || binding.settings.subtype === 'light') {
+        continue
+      }
+
       binding.entity.translation.set(binding.initialPosition)
 
       if (binding.settings.type === 'interaction') {
@@ -414,7 +558,7 @@ export class MechanicsRuntime {
       this.refreshBody(binding.entity)
     }
 
-    this.updateLights()
+    this.updateAppearance()
     this.clearSignalHistory()
   }
 
@@ -743,13 +887,25 @@ export class MechanicsRuntime {
     }
   }
 
-  private updateLights(): void {
-    for (const { settings, entity } of this.bindings) {
-      if (settings.type === 'actuator' && settings.subtype === 'light') {
-        for (const light of Object.values(entity.components).filter(isLight)) {
-          light.intensity = this.resolveSignal(settings.source).isActive
-            ? settings.activeIntensity
-            : settings.inactiveIntensity
+  private updateAppearance(): void {
+    for (const { settings, lightTargets, materialTargets, materialOverrides } of this.bindings) {
+      if (settings.type !== 'actuator' || settings.subtype === 'transform') {
+        continue
+      }
+
+      const isActive = this.resolveSignal(settings.source).isActive
+
+      if (settings.subtype === 'material') {
+        for (const model of materialTargets ?? []) {
+          if (isActive && materialOverrides) {
+            model.materialOverrides.set(settings.material, materialOverrides)
+          } else {
+            model.materialOverrides.delete(settings.material)
+          }
+        }
+      } else {
+        for (const target of lightTargets ?? []) {
+          applyLight(target.light, isActive ? target.active : target.original)
         }
       }
     }
@@ -847,7 +1003,7 @@ export class MechanicsRuntime {
       this.dragOrigins.clear()
     }
 
-    this.updateLights()
+    this.updateAppearance()
     this.recordSignals()
   }
 }

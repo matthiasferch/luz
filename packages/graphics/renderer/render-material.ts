@@ -15,6 +15,10 @@ export class RenderMaterial {
     return this.alphaMode !== 'blend' && this.blendMode !== 'additive' && this.blendMode !== 'transmissive'
   }
 
+  get canCastTintedShadow(): boolean {
+    return !this.isOpaque && this.blendMode !== 'additive'
+  }
+
   constructor(source: Material, graph: CompiledMaterialGraph) {
     this.graphSource = graph.source
     this.graphTopology = graph.topology

@@ -2208,6 +2208,9 @@ def build_model_from_object(obj, depsgraph, apply_modifiers, base_path, skeleton
         'meshes': meshes,
     }
 
+    if not obj.visible_shadow:
+        model_data['isShadowCaster'] = False
+
     return model_data
 
 
@@ -4219,11 +4222,43 @@ def build_scene_guidance(scene, signals):
     return result
 
 
+MATERIAL_OVERRIDES = {
+    'emission_multiplier': 'EmissionMultiplier',
+    'base_color': 'BaseColor',
+    'emission_color': 'EmissionColor',
+    'roughness': 'Roughness',
+    'metallic': 'Metallic',
+}
+
+
+def light_overrides(obj):
+    fields = {'intensity': 'Intensity', 'color': 'Color'}
+    if obj.type == 'LIGHT' and obj.data.type in ('POINT', 'SPOT'):
+        fields['range'] = 'Range'
+        if obj.data.type == 'SPOT':
+            fields.update(cone_angle='ConeAngle', cone_falloff='ConeFalloff')
+    return fields
+
+
+def export_overrides(behavior, settings, fields):
+    for field, suffix in fields.items():
+        key = f'active_{field}'
+        if getattr(settings, f'override_{key}'):
+            value = getattr(settings, key)
+            if field.endswith('color'):
+                value = list(value)
+            elif field.startswith('cone_'):
+                value = round5(math.degrees(value))
+            behavior['active' + suffix] = value
+
+
 def build_mechanisms(obj, paths, node):
     settings_list = getattr(obj, 'luz_mechanisms', ())
     if not settings_list:
         return {}
-    if obj.parent or any(abs(value) > 1e-6 for value in node['rotation'][:3]):
+    if any(item.subtype not in ('material', 'light') for item in settings_list) and (
+        obj.parent or any(abs(value) > 1e-6 for value in node['rotation'][:3])
+    ):
         raise RuntimeError(f"Mechanism '{obj.name}' must be an unparented object with applied rotation")
     result = {}
     types = set()
@@ -4233,7 +4268,7 @@ def build_mechanisms(obj, paths, node):
         behavior_subtype = settings.subtype
         if not name.strip() or name in result or name in node['components']:
             raise RuntimeError(f"Mechanism '{obj.name}': component names must be nonempty and unique")
-        type_key = (behavior_type, behavior_subtype)
+        type_key = (behavior_type, behavior_subtype, settings.material if behavior_subtype == 'material' else None)
         if behavior_subtype not in {item[0] for item in MECHANISM_SUBTYPES.get(behavior_type, [])}:
             raise RuntimeError(f"Mechanism '{obj.name}/{name}': choose a valid Type and Subtype")
         if type_key in types and behavior_type not in ('sensor', 'condition'):
@@ -4320,12 +4355,21 @@ def build_mechanisms(obj, paths, node):
                 behavior.update(
                     offset=list(transform_vector(transformation_matrix, settings.offset)), speed=settings.speed
                 )
+            elif behavior_subtype == 'material':
+                if obj.type != 'MESH' or not settings.material or not has_material_slot(settings, settings.material):
+                    raise RuntimeError(f"Material actuator '{obj.name}': choose a material on this mesh")
+                behavior['material'] = settings.material.name
+                export_overrides(behavior, settings, MATERIAL_OVERRIDES)
             else:
                 if obj.type != 'LIGHT':
                     raise RuntimeError(f"Light actuator '{obj.name}' must be a light")
-                behavior.update(
-                    activeIntensity=settings.active_intensity, inactiveIntensity=settings.inactive_intensity
-                )
+                export_overrides(behavior, settings, light_overrides(obj))
+                if obj.data.type == 'SPOT':
+                    light = light_component_from_object(obj)
+                    angle = behavior.get('activeConeAngle', light['coneAngle'])
+                    falloff = behavior.get('activeConeFalloff', light['coneFalloff'])
+                    if falloff > angle:
+                        raise RuntimeError(f"Light actuator '{obj.name}': cone falloff exceeds cone angle")
         result[name] = dict(type='mechanism', schemaVersion=4, settings=behavior)
     return result
 
@@ -4345,6 +4389,7 @@ MECHANISM_SUBTYPES = {
     'actuator': [
         ('transform', 'Transform', 'Translate between two positions from a signal', 4),
         ('light', 'Light', 'Set light intensity from a signal', 5),
+        ('material', 'Material', 'Multiply emission on a mesh material from a signal', 6),
     ],
 }
 
@@ -4515,6 +4560,10 @@ class VIEW3D_GGT_luz_sensors(GizmoGroup):
                 gizmo.matrix_offset = get_sensor_matrix(settings)
 
 
+def has_material_slot(settings, material):
+    return any(slot.material == material for slot in settings.id_data.material_slots)
+
+
 class LuzMechanicsSettings(PropertyGroup):
     name: StringProperty(name='Component name', default='mechanic')
     type: EnumProperty(name='Type', items=MECHANISM_TYPES, update=update_mechanism_type)
@@ -4601,8 +4650,37 @@ class LuzMechanicsSettings(PropertyGroup):
     speed: FloatProperty(name='Speed', default=1.2, min=0.001, unit='VELOCITY')
     activation_delay: FloatProperty(name='Activation delay', default=0, min=0, unit='TIME')
     release_delay: FloatProperty(name='Release delay', default=0, min=0, unit='TIME')
+    override_active_color: BoolProperty(name='Color', description='Override the light when active')
+    active_color: FloatVectorProperty(name='Color', subtype='COLOR', size=3, min=0, max=1, default=(1, 1, 1))
+    override_active_range: BoolProperty(name='Range', description='Override the light when active')
+    active_range: FloatProperty(name='Range', unit='LENGTH', min=0.001, default=6)
+    override_active_cone_angle: BoolProperty(name='Cone angle', description='Override the light when active')
+    active_cone_angle: FloatProperty(
+        name='Cone angle', subtype='ANGLE', min=math.radians(0.01), max=math.radians(179.99), default=math.radians(90)
+    )
+    override_active_cone_falloff: BoolProperty(name='Cone falloff', description='Override the light when active')
+    active_cone_falloff: FloatProperty(
+        name='Cone falloff', subtype='ANGLE', min=0, max=math.radians(179.99), default=math.radians(10)
+    )
+    override_active_intensity: BoolProperty(name='Intensity', description='Override the light when active')
+    override_active_emission_multiplier: BoolProperty(
+        name='Emission multiplier', description='Override the material graph when active'
+    )
     active_intensity: FloatProperty(name='Active intensity', default=5, min=0)
-    inactive_intensity: FloatProperty(name='Inactive intensity', default=0.1, min=0)
+    material: PointerProperty(name='Material', type=bpy.types.Material, poll=has_material_slot)
+    override_active_base_color: BoolProperty(name='Base color', description='Override the material graph when active')
+    active_base_color: FloatVectorProperty(name='Base color', subtype='COLOR', size=3, min=0, max=1, default=(1, 1, 1))
+    override_active_emission_color: BoolProperty(
+        name='Emission color', description='Override the material graph when active'
+    )
+    active_emission_color: FloatVectorProperty(
+        name='Emission color', subtype='COLOR', size=3, min=0, max=1, default=(1, 1, 1)
+    )
+    override_active_roughness: BoolProperty(name='Roughness', description='Override the material graph when active')
+    active_roughness: FloatProperty(name='Roughness', min=0, max=1, default=0.5)
+    override_active_metallic: BoolProperty(name='Metallic', description='Override the material graph when active')
+    active_metallic: FloatProperty(name='Metallic', min=0, max=1, default=0)
+    active_emission_multiplier: FloatProperty(name='Active emission multiplier', default=4, min=0)
 
 
 class OBJECT_OT_luz_add_mechanism(Operator):
@@ -4729,13 +4807,24 @@ class OBJECT_PT_luz_mechanics(Panel):
                 box.operator('scene.luz_edit_signal', text='Add Input', icon='ADD').mechanism_index = index
             elif behavior_type == 'actuator':
                 draw_signal_reference(box, settings.source)
-                fields = (
-                    ('offset', 'speed')
-                    if behavior_subtype == 'transform'
-                    else ('active_intensity', 'inactive_intensity')
-                )
-                for field in fields:
-                    box.prop(settings, field)
+                if behavior_subtype == 'transform':
+                    box.prop(settings, 'offset')
+                    box.prop(settings, 'speed')
+                else:
+                    if behavior_subtype == 'material':
+                        box.prop(settings, 'material')
+                        fields = MATERIAL_OVERRIDES
+                    else:
+                        fields = light_overrides(context.object)
+                    group = box.box()
+                    group.label(text='When active')
+                    for field in fields:
+                        key = f'active_{field}'
+                        toggle = f'override_{key}'
+                        row = group.row(align=True)
+                        row.prop(settings, toggle)
+                        if getattr(settings, toggle):
+                            row.prop(settings, key, text='', slider=field in ('roughness', 'metallic'))
             if behavior_type in ('sensor', 'condition'):
                 box.prop(settings, 'activation_delay')
                 box.prop(settings, 'release_delay')

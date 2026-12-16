@@ -18,6 +18,9 @@ const vec2 SHADOW_POISSON[16] = vec2[](
 );
 
 uniform float shadowGrain;
+uniform bool areTintedShadowsEnabled;
+uniform sampler2D shadowTintTexture;
+uniform sampler2D shadowTintDepthTexture;
 
 float calculateShadowHash(vec2 coordinates) {
   vec3 value = fract(vec3(coordinates.xyx) * 0.1031);
@@ -131,6 +134,68 @@ vec2 calculatePointShadowCoordinates(vec3 lightToPosition, vec2 atlasSize, out v
   return (faceOrigin + coordinates) / atlasSize;
 }
 
+vec3 sampleShadowTint(vec2 coordinates, float receiverDepth) {
+  float glassDepth = texture(shadowTintDepthTexture, coordinates).r;
+
+  return glassDepth < receiverDepth
+    ? texture(shadowTintTexture, coordinates).rgb
+    : vec3(1.0);
+}
+
+vec3 calculateShadowTint(vec2 coordinates, float receiverDepth, vec2 depthGradient) {
+  if (!areTintedShadowsEnabled) {
+    return vec3(1.0);
+  }
+
+  // Compare depth before interpolation so the tint cannot leak onto surfaces in front of the glass.
+  vec2 resolution = vec2(textureSize(shadowTintTexture, 0));
+  vec2 position = coordinates * resolution - 0.5;
+  vec2 fraction = fract(position);
+  vec3 transmission = vec3(0.0);
+
+  for (int index = 0; index < 4; index++) {
+    vec2 corner = vec2(index % 2, index / 2);
+    vec2 center = (clamp(floor(position) + corner, vec2(0.0), resolution - 1.0) + 0.5) / resolution;
+    vec2 weight = mix(1.0 - fraction, fraction, corner);
+    float depth = receiverDepth + dot(depthGradient, center - coordinates);
+
+    transmission += weight.x * weight.y * sampleShadowTint(center, min(depth, 1.0));
+  }
+
+  return transmission;
+}
+
+// A fixed bias in perspective depth opens a widening gap at distant contacts.
+// Convert a fraction of one texel to depth at the receiver, with a small precision floor.
+float calculatePerspectiveShadowBias(float depth, float normalLightDot, float texelAngle) {
+  float depthScale = light.clipPlanes.y / (light.clipPlanes.y - light.clipPlanes.x) - depth;
+  float texelBias = 0.06 + 0.35 * (1.0 - clamp(normalLightDot, 0.0, 1.0));
+
+  return max(0.000002, depthScale * texelAngle * texelBias);
+}
+
+float calculatePointReceiverDepth(
+  vec3 lightToPosition,
+  vec3 receiverNormal,
+  vec3 samplePosition,
+  vec3 sampleDirection
+) {
+  float nearDistance = light.clipPlanes.x;
+  float farDistance = light.clipPlanes.y;
+  float receiverDistance = dot(receiverNormal, lightToPosition);
+  float minimumDenominator = max(length(receiverNormal) * 0.000001, 0.00000000000000000001);
+  float faceDistance = max(max(abs(samplePosition.x), abs(samplePosition.y)), abs(samplePosition.z));
+  float denominator = dot(receiverNormal, sampleDirection);
+
+  // Intersect the actual depth texel's ray with the receiver plane, including across cube faces.
+  if (abs(denominator) > minimumDenominator) {
+    faceDistance = receiverDistance / denominator;
+  }
+
+  return farDistance / (farDistance - nearDistance) -
+  farDistance * nearDistance / ((farDistance - nearDistance) * max(faceDistance, 0.000001));
+}
+
 float calculatePointShadow(sampler2D shadowMap, vec3 lightToPosition, float normalLightDot, vec3 receiverNormal) {
   vec2 atlasSize = vec2(textureSize(shadowMap, 0));
   float faceSize = floor(min(atlasSize.x / 3.0, atlasSize.y / 2.0));
@@ -144,11 +209,6 @@ float calculatePointShadow(sampler2D shadowMap, vec3 lightToPosition, float norm
   vec3 tangent = normalize(cross(direction, abs(direction.z) < 0.99 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0)));
   vec3 bitangent = cross(direction, tangent);
   float radius = 2.0 * distanceToLight / faceSize * max(1.0, 10.0 * faceSize / 1024.0 * max(light.softness, 0.0));
-  float bias = 0.00035 + 0.0025 * (1.0 - normalLightDot);
-  float nearDistance = light.clipPlanes.x;
-  float farDistance = light.clipPlanes.y;
-  float receiverDistance = dot(receiverNormal, lightToPosition);
-  float minimumDenominator = max(length(receiverNormal) * 0.000001, 0.00000000000000000001);
   float visibility = 0.0;
 
   for (int sampleIndex = 0; sampleIndex < 16; ++sampleIndex) {
@@ -156,17 +216,8 @@ float calculatePointShadow(sampler2D shadowMap, vec3 lightToPosition, float norm
     vec3 samplePosition = lightToPosition + tangent * offset.x + bitangent * offset.y;
     vec3 sampleDirection;
     vec2 coordinates = calculatePointShadowCoordinates(samplePosition, atlasSize, sampleDirection);
-    float faceDistance = max(max(abs(samplePosition.x), abs(samplePosition.y)), abs(samplePosition.z));
-    float denominator = dot(receiverNormal, sampleDirection);
-
-    // Intersect the actual depth texel's ray with the receiver plane, including across cube faces.
-    if (abs(denominator) > minimumDenominator) {
-      faceDistance = receiverDistance / denominator;
-    }
-
-    float depth =
-      farDistance / (farDistance - nearDistance) -
-      farDistance * nearDistance / ((farDistance - nearDistance) * max(faceDistance, 0.000001));
+    float depth = calculatePointReceiverDepth(lightToPosition, receiverNormal, samplePosition, sampleDirection);
+    float bias = calculatePerspectiveShadowBias(depth, normalLightDot, 2.0 / faceSize);
 
     visibility += depth < 0.0 || depth > 1.0 ? 1.0 : step(depth - bias, texture(shadowMap, coordinates).r);
   }
@@ -174,7 +225,7 @@ float calculatePointShadow(sampler2D shadowMap, vec3 lightToPosition, float norm
   return visibility / 16.0;
 }
 
-float calculateShadow(
+vec3 calculateShadow(
   sampler2D shadowMap,
   vec4 lightProjection,
   vec3 surfaceNormal,
@@ -186,7 +237,23 @@ float calculateShadow(
   if (light.isPoint) {
     vec3 receiverNormal = cross(dFdx(worldPosition), dFdy(worldPosition));
 
-    return calculatePointShadow(shadowMap, worldPosition - light.translation, normalLightDot, receiverNormal);
+    vec3 lightToPosition = worldPosition - light.translation;
+    float visibility = calculatePointShadow(shadowMap, lightToPosition, normalLightDot, receiverNormal);
+
+    if (!areTintedShadowsEnabled || visibility == 0.0) {
+      return vec3(visibility);
+    }
+
+    vec3 sampleDirection;
+    vec2 atlasSize = vec2(textureSize(shadowTintTexture, 0));
+    float faceSize = floor(min(atlasSize.x / 3.0, atlasSize.y / 2.0));
+    vec2 coordinates = calculatePointShadowCoordinates(lightToPosition, atlasSize, sampleDirection);
+    float depth = calculatePointReceiverDepth(lightToPosition, receiverNormal, lightToPosition, sampleDirection);
+    float bias = calculatePerspectiveShadowBias(depth, normalLightDot, 2.0 / faceSize);
+
+    return depth > 0.0 && depth < 1.0
+      ? visibility * sampleShadowTint(coordinates, depth - bias)
+      : vec3(visibility);
   }
 
   vec3 projectedCoordinates = lightProjection.xyz / max(lightProjection.w, 0.000001);
@@ -203,17 +270,21 @@ float calculateShadow(
     projectedCoordinates.z <= 1.0;
 
   if (!isInRange) {
-    return 1.0;
+    return vec3(1.0);
   }
 
   vec2 shadowResolution = vec2(textureSize(shadowMap, 0));
-  float bias = 0.00035 + 0.0025 * (1.0 - normalLightDot);
+  float bias;
 
   if (light.isDirectional) {
     vec2 worldTexelSize = light.shadowSize / shadowResolution;
     float worldBias = max(worldTexelSize.x, worldTexelSize.y) * (0.1 + 0.75 * (1.0 - normalLightDot));
 
     bias = worldBias / (light.clipPlanes.y - light.clipPlanes.x);
+  } else {
+    float texelAngle = 2.0 * tan(radians(light.coneAngle * 0.5)) / shadowResolution.y;
+
+    bias = calculatePerspectiveShadowBias(projectedCoordinates.z, normalLightDot, texelAngle);
   }
 
   float receiverDepth = projectedCoordinates.z - bias;
@@ -250,8 +321,10 @@ float calculateShadow(
     }
   }
 
+  vec3 tint = calculateShadowTint(projectedCoordinates.xy, receiverDepth, depthGradient);
+
   if (blockerCount == 0.0) {
-    return 1.0;
+    return tint;
   }
 
   float averageBlockerDepth = blockerDepthSum / blockerCount;
@@ -276,5 +349,5 @@ float calculateShadow(
     visibility += step(sampleReceiverDepth, texture(shadowMap, sampleCoordinates).r);
   }
 
-  return visibility / 16.0;
+  return tint * (visibility / 16.0);
 }

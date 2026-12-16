@@ -7,7 +7,7 @@ It has no DOM, renderer, or game-completion dependency.
 
 `Mechanism` uses `schemaVersion: 4` with category `settings.type` and variant `settings.subtype` discriminators. Component
 names are stable connection identifiers, independent of their behavior types.
-Multiple sensors and condition components can share one entity. Other category/subtype pairs are
+Multiple sensors, conditions and material actuators can share one entity. Each material may have one actuator. Other category/subtype pairs are
 limited to one per entity. Held objects, signal values, timers, and latches are
 transient and do not serialize.
 
@@ -18,10 +18,18 @@ transient and do not serialize.
 | `SensorMechanic` / `sensor` + `presence`       | Owns a box volume and counts accepted bodies using center, foot-point, overlap, or containment tests. Emits `active`.  |
 | `ConditionMechanic` / `condition` + `signal`   | ALL, ANY, or NOT of referenced signals, with activation/release delays and optional latch until reset. Emits `active`. |
 | `TransformActuator` / `actuator` + `transform` | Moves between the initial position and an active offset at a bounded speed; carries supported draggable objects.       |
-| `LightActuator` / `actuator` + `light`         | Selects active/inactive light intensities from a signal.                                                               |
+| `LightActuator` / `actuator` + `light`         | Controls intensity, color, range and spotlight cones from a signal.                                                    |
+| `MaterialActuator` / `actuator` + `material`   | Overrides color, emission, roughness and metallic on a named material.                                                 |
 
-`ActuatorMechanic` is the union of `TransformActuator` and `LightActuator`;
-each subtype keeps its own required fields.
+`ActuatorMechanic` includes transform, light and material actuators.
+
+For both appearance actuators, check only the properties that should change under **When active**. The original light or material determines all other values. When the signal switches off, the runtime restores the light and removes the material override.
+
+**Actuator → Light** can set intensity when the signal is active. Enable **Color** for any light, **Range** for point and spot lights, and **Cone angle** or **Cone falloff** for spotlights. Unchecked properties use the values on the original light. Range is a positive distance in world units. The full cone angle is between 0° and 180° exclusively. Falloff is the difference between the outer and inner angles, from zero up to the full angle. Rotated or parented lights keep their transforms.
+
+**Actuator → Material** targets a material on the same mesh. Choose the material in Blender and connect the source to a sensor or condition. The actuator multiplies the shader's final emission by `activeEmissionMultiplier` while the signal is on. The default multiplier is 1. An emission strength of zero stays dark. The inspector reports the live `emissionMultiplier`.
+
+Check **Base color**, **Emission color**, **Roughness**, or **Metallic** to replace that input. Unchecked inputs use the original material graph, including textures. For example, setting only `activeBaseColor` makes the authored color return when the signal switches off. Colors are scene-linear RGB triples and each channel, roughness and metallic range from 0 to 1. Color overrides preserve alpha, emission strength and shader mixing weights. Glossy uses base color and roughness, while metallic applies to Principled. Each model keeps its own runtime-only `materialOverrides` map so instances sharing a compiled material can respond independently.
 
 A signal connection identifies an exact entity, component, and output:
 
@@ -86,8 +94,8 @@ fit inside the box. A sensor needs no physical collider of its own.
 4. Add **Condition → Signal** where needed. Choose ALL/ANY/NOT and add inputs. Every
    input selects an entity, a named sensor/condition component, and its Active output.
    Enable **Latch until reset** for persistent conditions.
-5. Add **Actuator → Transform** or **Actuator → Light**, choose its source signal,
-   and set motion offset/speed or light intensities. Lift decks can combine a
+5. Add **Actuator → Transform**, **Light** or **Material**, choose its source signal,
+   and set motion, light or material properties. Lift decks can combine a
    support and transform actuator. Transform actuators require kinematic boxes.
 6. Under **Scene Properties → luz Signals**, expose any named signals the
    application needs. Export the whole scene and play it in the studio.
@@ -148,8 +156,7 @@ are independent of object scale. Support and collision tolerances remain interna
 
 ## Current limits
 
-Mechanism entities must be unparented, axis aligned, and free of active transform
-animations. Support surfaces are horizontal rectangles. Dragging currently has
+Material and light actuators can run on rotated, animated or parented objects. Other mechanics require unparented, axis-aligned entities without active transform animations. Support surfaces are horizontal rectangles. Dragging currently has
 only `mode: 'surface'`; it preserves height/rotation and checks support continuity
 and swept collisions. Dynamic-body dragging is not implemented. Transform
 actuators translate along authored trajectories without collision response;

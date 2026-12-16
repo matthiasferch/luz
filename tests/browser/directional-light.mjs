@@ -213,8 +213,8 @@ try {
   occluder.refreshWorldTransform()
 
   const renderer = new FrameRenderer(backend, () => renderModel)
-  const renderShadowedSurface = (isOccluderVisible) => {
-    light.lightType = 'directional'
+  const renderShadowedSurface = (isOccluderVisible, lightType = 'directional') => {
+    light.lightType = lightType
     light.softness = 0.15
 
     lightTransform.translation.set([0, 0, 2])
@@ -266,6 +266,17 @@ try {
     `Directional contact shadow must survive a 40-unit depth range: ${contactShadow} vs ${unshadowedSurface}`
   )
   messages.push('PASS shallow directional contact shadows across a wide depth range')
+  light.clipPlanes.set([0.1, 40])
+
+  const spotReference = renderShadowedSurface(false, 'spot')
+  const spotContact = renderShadowedSurface(true, 'spot')
+
+  assertCondition(spotReference > 0.01, 'Spotlight illuminates the contact receiver')
+  assertCondition(
+    spotContact < spotReference * 0.01,
+    `Spotlight contact shadow is detached: ${spotContact} vs ${spotReference}`
+  )
+  messages.push('PASS shallow spotlight contact shadow with a close near plane')
 
   const receiver = new Entity()
 

@@ -55,11 +55,13 @@ void main() {
   attenuation *= light.isDirectional || light.isPoint ? 1.0
     : innerConeCosine > outerConeCosine ? smoothstep(outerConeCosine, innerConeCosine, directionCosine) : step(outerConeCosine, directionCosine);
 
+  vec3 shadow = vec3(1.0);
+
 #ifdef SHADOWS
   if (areShadowsEnabled) {
     vec3 shadowNormal = backLight > frontLight ? -surfaceNormal : surfaceNormal;
 
-    attenuation *= calculateShadow(shadowTexture, v_lightProjection, shadowNormal, lightDirection, v_worldPosition.xyz);
+    shadow = calculateShadow(shadowTexture, v_lightProjection, shadowNormal, lightDirection, v_worldPosition.xyz);
   }
 #endif
 
@@ -102,5 +104,5 @@ void main() {
     discard;
   }
 
-  outColor = vec4(color * attenuation * light.color * light.intensity + emissive, materialSample.alpha);
+  outColor = vec4(color * attenuation * shadow * light.color * light.intensity + emissive, materialSample.alpha);
 }

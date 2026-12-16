@@ -66,6 +66,7 @@ import motionBlurTilePipeline from './pipelines/motion-blur-tile.pipeline.json'
 import motionBlurPipeline from './pipelines/motion-blur.pipeline.json'
 import motionVectorsPipeline from './pipelines/motion-vectors.pipeline.json'
 import presentPipeline from './pipelines/present.pipeline.json'
+import tintedShadowPipeline from './pipelines/tinted-shadow.pipeline.json'
 import shadowingPipeline from './pipelines/shadowing.pipeline.json'
 import skyPipeline from './pipelines/sky.pipeline.json'
 import temporalAntialiasingPipeline from './pipelines/temporal-antialiasing.pipeline.json'
@@ -92,6 +93,7 @@ import depthOfFieldDilateFragmentShader from './shaders/depth-of-field-dilate.fr
 import depthOfFieldLayersFragmentShader from './shaders/depth-of-field-layers.fragment.glsl'
 import depthOfFieldPrefilterFragmentShader from './shaders/depth-of-field-prefilter.fragment.glsl'
 import depthOfFieldSurfaceFragmentShader from './shaders/depth-of-field-surface.fragment.glsl'
+import tintedShadowFragmentShader from './shaders/tinted-shadow.fragment.glsl'
 import depthFragmentShader from './shaders/depth.fragment.glsl'
 import depthVertexShader from './shaders/depth.vertex.glsl'
 import fxaaFragmentShader from './shaders/fxaa.fragment.glsl'
@@ -132,6 +134,7 @@ export const shaderSources: Readonly<Record<string, string>> = {
   './assets/shaders/depth-of-field-layers.fragment.glsl': depthOfFieldLayersFragmentShader,
   './assets/shaders/depth-of-field-prefilter.fragment.glsl': depthOfFieldPrefilterFragmentShader,
   './assets/shaders/depth-of-field-surface.fragment.glsl': depthOfFieldSurfaceFragmentShader,
+  './assets/shaders/tinted-shadow.fragment.glsl': tintedShadowFragmentShader,
   './assets/shaders/depth.fragment.glsl': depthFragmentShader,
   './assets/shaders/depth.vertex.glsl': depthVertexShader,
   './assets/shaders/fxaa.fragment.glsl': fxaaFragmentShader,
@@ -179,6 +182,7 @@ export const pipelineDefinitions: Readonly<Record<string, unknown>> = {
   'motion-blur.pipeline.json': motionBlurPipeline,
   'motion-vectors.pipeline.json': motionVectorsPipeline,
   'present.pipeline.json': presentPipeline,
+  'tinted-shadow.pipeline.json': tintedShadowPipeline,
   'shadowing.pipeline.json': shadowingPipeline,
   'sky.pipeline.json': skyPipeline,
   'temporal-antialiasing.pipeline.json': temporalAntialiasingPipeline,

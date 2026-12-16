@@ -307,20 +307,29 @@ try {
         }
       }
 
-      receiver.scale.set([0.98, 0.98, 0.98])
-      receiver.translation.set([...lightTransform.translation].map((value) => value * 0.02))
-      receiver.refreshWorldTransform()
+      for (const [nearDistance, farDistance, softness, separation] of [
+        [1, 100, 1, 0.02],
+        [0.1, 10, 0, 0.005]
+      ]) {
+        light.softness = softness
 
-      const contactReference = drawReceiver(false)
-      const contactShadow = drawReceiver(true)
-      const centerOffset = (16 * 32 + 16) * 4
+        light.clipPlanes.set([nearDistance, farDistance])
+        receiver.scale.fill(1 - separation)
+        receiver.translation.set([...lightTransform.translation].map((value) => value * separation))
+        receiver.refreshWorldTransform()
 
-      assertCondition(
-        contactShadow
-          .slice(centerOffset, centerOffset + 3)
-          .every((value, index) => value < contactReference[centerOffset + index] * 0.01 + 0.00001),
-        `${pass} nearby occluders still shadow the receiver at ${directionValues}`
-      )
+        const contactReference = drawReceiver(false)
+        const contactShadow = drawReceiver(true)
+        const centerOffset = (16 * 32 + 16) * 4
+
+        assertCondition(
+          contactShadow
+            .slice(centerOffset, centerOffset + 3)
+            .every((value, index) => value < contactReference[centerOffset + index] * 0.01 + 0.00001),
+          `${pass} nearby occluders still shadow the receiver at ${directionValues}, separation=${separation}`
+        )
+      }
+
       backend.primitives.destroy(primitive)
     }
 

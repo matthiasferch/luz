@@ -49,7 +49,14 @@ export interface QueueContext extends RenderContext {
 }
 
 export interface RenderOptions {
-  resolveShadowTexture?: (batch: LightBatch) => Texture
+  resolveShadowTexture?: (batch: LightBatch) =>
+    | Texture
+    | {
+        shadowTexture: Texture
+        shadowTintTexture: Texture
+        shadowTintDepthTexture: Texture
+      }
+  isTintedShadowPass?: boolean
   clear?: Partial<Record<RenderStage, Partial<ClearOptions>>>
   overrideTargets?: Partial<Record<RenderStage, RenderTarget>>
   overrideStates?: Partial<Record<RenderStage, Partial<RenderState>>>
@@ -119,13 +126,17 @@ export class FrameRenderer {
     const enqueueShadowCasters = (queue: RenderQueue, entities: Entity[]) => {
       for (const entity of entities) {
         for (const component of Object.values(entity.components)) {
-          if (!isModel(component) || !component.isVisible) {
+          if (!isModel(component) || !component.isVisible || !component.isShadowCaster) {
             continue
           }
 
           const model = this.resolveModel(component)
           const meshes = Object.entries(model.primitives)
-            .filter(([, primitive]) => primitive.material.isOpaque)
+            .filter(([, primitive]) =>
+              pipelineOverrides?.isTintedShadowPass
+                ? primitive.material.canCastTintedShadow
+                : primitive.material.isOpaque
+            )
             .map(([name]) => name)
 
           if (meshes.length > 0) {
@@ -254,6 +265,21 @@ export class FrameRenderer {
     let isLightQueuePrepared = false
     let isVolumetricQueuePrepared = false
 
+    const resolveShadowUniforms = (batch: LightBatch) => {
+      const textures = pipelineOverrides?.resolveShadowTexture?.(batch)
+
+      if (textures && 'shadowTexture' in textures) {
+        return { ...textures, areTintedShadowsEnabled: true }
+      }
+
+      return {
+        ...(textures ? { shadowTexture: textures } : {}),
+        areTintedShadowsEnabled: false,
+        shadowTintTexture: this.backend.defaultTexture,
+        shadowTintDepthTexture: this.backend.defaultTexture
+      }
+    }
+
     const renderShadows = (batch: LightBatch): void => {
       if (!shadowMappingPipeline) {
         return
@@ -286,8 +312,7 @@ export class FrameRenderer {
     for (const batch of lightBatches) {
       renderShadows(batch)
 
-      const shadowTexture = pipelineOverrides?.resolveShadowTexture?.(batch)
-      const shadowUniforms = shadowTexture ? { shadowTexture } : undefined
+      const shadowUniforms = resolveShadowUniforms(batch)
 
       if (lightingPipeline && lightQueue) {
         if (!isLightQueuePrepared && lightQueue.batches.length === 0) {
@@ -384,9 +409,7 @@ export class FrameRenderer {
         const transparentContext: StageContext = {
           camera: frameContext.camera,
           light: lightBatch.light,
-          uniforms: pipelineOverrides?.resolveShadowTexture
-            ? { shadowTexture: pipelineOverrides.resolveShadowTexture(lightBatch) }
-            : undefined,
+          uniforms: resolveShadowUniforms(lightBatch),
           scissor: lightBatch.scissor
         }
 

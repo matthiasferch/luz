@@ -20,6 +20,19 @@
           "const": "active"
         }
       }
+    },
+    "unitValue": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "linearColor": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "$ref": "#/definitions/unitValue"
+      }
     }
   },
   "type": "object",
@@ -272,7 +285,7 @@
         },
         {
           "type": "object",
-          "required": ["type", "subtype", "source", "activeIntensity", "inactiveIntensity"],
+          "required": ["type", "subtype", "source"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -288,9 +301,58 @@
               "type": "number",
               "minimum": 0
             },
-            "inactiveIntensity": {
+            "activeColor": {
+              "$ref": "#/definitions/linearColor"
+            },
+            "activeRange": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "activeConeAngle": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 180
+            },
+            "activeConeFalloff": {
+              "type": "number",
+              "minimum": 0,
+              "exclusiveMaximum": 180
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "subtype", "source", "material"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "actuator"
+            },
+            "subtype": {
+              "const": "material"
+            },
+            "source": {
+              "$ref": "#/definitions/signalReference"
+            },
+            "activeEmissionMultiplier": {
               "type": "number",
               "minimum": 0
+            },
+            "material": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "activeBaseColor": {
+              "$ref": "#/definitions/linearColor"
+            },
+            "activeEmissionColor": {
+              "$ref": "#/definitions/linearColor"
+            },
+            "activeRoughness": {
+              "$ref": "#/definitions/unitValue"
+            },
+            "activeMetallic": {
+              "$ref": "#/definitions/unitValue"
             }
           }
         }

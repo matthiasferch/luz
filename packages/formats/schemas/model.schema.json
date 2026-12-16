@@ -8,6 +8,7 @@
     "$schema": { "type": "string" },
     "type": { "type": "string", "enum": ["model"] },
     "isVisible": { "type": "boolean", "default": true },
+    "isShadowCaster": { "type": "boolean", "default": true },
     "geometry": {
       "type": "object",
       "required": ["uri", "byteLength"],

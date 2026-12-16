@@ -394,7 +394,8 @@ try {
     ['ambient-occlusion normal', sceneVertexSource, 'ambient-occlusion-normal.fragment.glsl'],
     ['motion vector', motionVectorVertexSource, 'motion-vectors.fragment.glsl'],
     ['depth', depthVertexSource, 'depth.fragment.glsl'],
-    ['shadow', depthVertexSource, 'depth.fragment.glsl']
+    ['shadow', depthVertexSource, 'depth.fragment.glsl'],
+    ['tinted shadow', depthVertexSource, 'tinted-shadow.fragment.glsl']
   ]
 
   for (const [name, vertexSource, fragmentPath] of materialStages) {
@@ -404,7 +405,7 @@ try {
     messages.push(`PASS ${name} material graph shader compiles`)
   }
 
-  // Ambient inherits shared volume samplers that the linker removes.
+  // Ambient inherits shared volume and shadow samplers that the linker removes.
   // Six material maps used to make the declaration-based preflight reject it.
   const materialMaps = Array.from({ length: 6 }, (_, index) => `testMaterialMap${index}`)
   const texturedGraph =
@@ -417,8 +418,8 @@ try {
     materialFragmentHeader.replace(materialGraph, texturedGraph) + (await load('ambient.fragment.glsl'))
 
   assert(
-    (texturedAmbientSource.match(/uniform\s+sampler(?:2D|Cube)\s+\w+/g) ?? []).length === 17,
-    'Ambient regression must reproduce 17 declared samplers'
+    (texturedAmbientSource.match(/uniform\s+sampler(?:2D|Cube)\s+\w+/g) ?? []).length === 19,
+    'Ambient regression must reproduce 19 declared samplers'
   )
 
   const texturedAmbientProgram = createProgram(sceneVertexSource, texturedAmbientSource)
@@ -439,7 +440,13 @@ try {
     assert(gl.getUniformLocation(texturedAmbientProgram, name) !== null, `Material map ${name} must remain active`)
   }
 
-  for (const name of ['volumetricTexture', 'volumetricDepthTexture', 'volumetricSceneDepthTexture']) {
+  for (const name of [
+    'volumetricTexture',
+    'volumetricDepthTexture',
+    'volumetricSceneDepthTexture',
+    'shadowTintTexture',
+    'shadowTintDepthTexture'
+  ]) {
     assert(gl.getUniformLocation(texturedAmbientProgram, name) === null, `Unused ${name} must be eliminated`)
   }
 

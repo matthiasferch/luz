@@ -88,7 +88,7 @@ export class SceneRenderer {
   private readonly frameRenderer: FrameRenderer
 
   private canvasTarget!: RenderTarget
-  private shadowMappingPipeline!: RenderPipeline
+  private tintedShadowPipeline!: RenderPipeline
   private transparentPipeline!: RenderPipeline
   private gaussianBlurPipeline!: RenderPipeline
   private depthPipeline!: RenderPipeline
@@ -208,7 +208,7 @@ export class SceneRenderer {
     this.depthPipeline = compileBuiltinPipeline(this.pipelineCompiler, 'depth.pipeline.json')
     this.ambientPipeline = compileBuiltinPipeline(this.pipelineCompiler, 'ambient.pipeline.json')
     this.lightingPipeline = compileBuiltinPipeline(this.pipelineCompiler, 'lighting.pipeline.json')
-    this.shadowMappingPipeline = compileBuiltinPipeline(this.pipelineCompiler, 'shadowing.pipeline.json')
+    this.tintedShadowPipeline = compileBuiltinPipeline(this.pipelineCompiler, 'tinted-shadow.pipeline.json')
     this.transparentPipeline = compileBuiltinPipeline(this.pipelineCompiler, 'transparent.pipeline.json')
     this.compositePipeline = compileBuiltinPipeline(this.pipelineCompiler, 'composite.pipeline.json')
     this.focus.depthOfFieldDilatePipeline = compileBuiltinPipeline(
@@ -645,7 +645,7 @@ export class SceneRenderer {
     const scenePipelines = { ...pipelines, overlay: undefined, shadowMapping: undefined }
     const resolveShadowTexture =
       areShadowsEnabled && shadowPipeline
-        ? (batch: LightBatch) => this.shadows.render(batch, shadowPipeline)
+        ? (batch: LightBatch) => this.shadows.render(batch, shadowPipeline, this.tintedShadowPipeline)
         : undefined
 
     this.shadows.beginFrame(allLights, this.renderingSettings.shadows)

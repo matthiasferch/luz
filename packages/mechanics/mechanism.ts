@@ -61,6 +61,14 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
     }
   }
 
+  const requireColor = (key: string): void => {
+    requireVector(key, 3)
+
+    if ((data[key] as number[]).some((value) => value < 0 || value > 1)) {
+      throw new Error(`Invalid mechanism ${key}`)
+    }
+  }
+
   switch (data.type) {
     case 'support':
       requireChoice('subtype', ['surface'])
@@ -150,16 +158,71 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
       requireNumber('releaseDelay')
       break
     case 'actuator':
-      requireChoice('subtype', ['transform', 'light'])
+      requireChoice('subtype', ['transform', 'light', 'material'])
       fields.add('source')
       validateSignalReference(data.source)
 
       if (data.subtype === 'transform') {
         requireVector('offset', 3)
         requireNumber('speed', 0, true)
+      } else if (data.subtype === 'material') {
+        fields.add('material')
+
+        if (typeof data.material !== 'string' || !data.material.trim()) {
+          throw new Error('Material actuator requires a material name')
+        }
+
+        if ('activeEmissionMultiplier' in data) {
+          requireNumber('activeEmissionMultiplier')
+        }
+
+        for (const key of ['activeBaseColor', 'activeEmissionColor']) {
+          if (key in data) {
+            requireColor(key)
+          }
+        }
+
+        for (const key of ['activeRoughness', 'activeMetallic']) {
+          if (key in data) {
+            requireNumber(key)
+
+            if ((data[key] as number) > 1) {
+              throw new Error(`Invalid mechanism ${key}`)
+            }
+          }
+        }
       } else {
-        requireNumber('activeIntensity')
-        requireNumber('inactiveIntensity')
+        if ('activeIntensity' in data) {
+          requireNumber('activeIntensity')
+        }
+
+        if ('activeColor' in data) {
+          requireColor('activeColor')
+        }
+
+        if ('activeRange' in data) {
+          requireNumber('activeRange', 0, true)
+        }
+
+        for (const key of ['activeConeAngle', 'activeConeFalloff']) {
+          if (key in data) {
+            requireNumber(key, 0, key === 'activeConeAngle')
+
+            if ((data[key] as number) >= 180) {
+              throw new Error(`Invalid mechanism ${key}`)
+            }
+          }
+        }
+
+        const { activeConeAngle, activeConeFalloff } = data
+
+        if (
+          typeof activeConeAngle === 'number' &&
+          typeof activeConeFalloff === 'number' &&
+          activeConeFalloff > activeConeAngle
+        ) {
+          throw new Error('Light actuator cone falloff must not exceed its angle')
+        }
       }
 
       break

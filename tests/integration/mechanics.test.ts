@@ -1,7 +1,8 @@
 import { expect } from 'chai'
 import { Scene } from '@luz/scene'
-import { Entity } from '@luz/core'
+import { Entity, Light } from '@luz/core'
 import { isBody } from '@luz/physics'
+import { Model, Material } from '@luz/graphics'
 import { Mechanism } from '@luz/mechanics'
 import type { MechanismSettings, SensorMechanic, SignalReference } from '@luz/formats'
 
@@ -649,5 +650,198 @@ describe('signal history', () => {
 
     expect(latched).to.include({ isActive: true, isDesired: false, isLatched: true })
     expect(runtime.inspect().outputs).to.deep.equal(scene.signals)
+  })
+})
+describe('Light actuators', () => {
+  it('restores original spot properties after activation, reset and rebind on a rotated child', async () => {
+    const scene = await createScene()
+    const lamp = new Entity()
+    const light = new Light()
+
+    lamp.rotation.set([0.5, 0.5, 0.5, 0.5])
+    light.color.set([0, 0.25, 1])
+
+    light.intensity = 7
+    light.range = 12
+    light.coneAngle = 80
+    light.coneFalloff = 15
+    lamp.components.light = light
+    lamp.components.effect = new Mechanism({
+      type: 'actuator',
+      subtype: 'light',
+      source: signal('Plate', 'sensor'),
+      activeColor: [1, 0, 0],
+      activeRange: 3,
+      activeConeAngle: 40,
+      activeConeFalloff: 0
+    })
+    scene.entities.Lift.children.Lamp = lamp
+
+    scene.captureSimulationState()
+
+    const checkOriginal = () => {
+      expect(Array.from(light.color)).to.deep.equal([0, 0.25, 1])
+      expect(light).to.include({ intensity: 7, range: 12, coneAngle: 80, coneFalloff: 15 })
+    }
+
+    checkOriginal()
+    scene.mechanics.beginDrag('Cube')
+    scene.mechanics.slide('Cube', 0, 0)
+    scene.mechanics.endDrag()
+    advance(scene, 1)
+    expect(Array.from(light.color)).to.deep.equal([1, 0, 0])
+    expect(light).to.include({ intensity: 7, range: 3, coneAngle: 40, coneFalloff: 0 })
+    expect(light.shadowCamera.fieldOfView).to.equal(40)
+    scene.mechanics.beginDrag('Cube')
+    scene.mechanics.slide('Cube', 0, 1)
+    scene.mechanics.endDrag()
+    advance(scene, 0.5)
+    checkOriginal()
+    expect(light.shadowCamera.fieldOfView).to.equal(80)
+    scene.resetSimulation()
+    checkOriginal()
+    scene.mechanics.beginDrag('Cube')
+    scene.mechanics.slide('Cube', 0, 0)
+    scene.mechanics.endDrag()
+    advance(scene, 1)
+    expect(light.range).to.equal(3)
+    delete lamp.components.effect
+    scene.captureSimulationState()
+    checkOriginal()
+  })
+  it('accepts zero active intensity and restores the original intensity on reset', async () => {
+    const scene = await createScene()
+    const light = new Light()
+
+    light.lightType = 'point'
+    light.intensity = 7
+    scene.entities.Wall.components.light = light
+    scene.entities.Wall.components.effect = new Mechanism({
+      type: 'actuator',
+      subtype: 'light',
+      source: signal('Plate', 'sensor'),
+      activeIntensity: 0,
+      activeRange: 4
+    })
+
+    scene.captureSimulationState()
+    expect(light.intensity).to.equal(7)
+    scene.mechanics.beginDrag('Cube')
+    scene.mechanics.slide('Cube', 0, 0)
+    scene.mechanics.endDrag()
+    advance(scene, 1)
+    expect(light.intensity).to.equal(0)
+    expect(light.range).to.equal(4)
+    scene.resetSimulation()
+    expect(light.intensity).to.equal(7)
+    expect(light.range).to.equal(6)
+  })
+  it('rejects incompatible light types and invalid cone combinations including inherited values', async () => {
+    const scene = await createScene()
+    const light = new Light()
+    const components = scene.entities.Wall.components
+    const settings = { type: 'actuator', subtype: 'light', source: signal('Plate', 'sensor') } as const
+
+    components.light = light
+    light.lightType = 'directional'
+    components.effect = new Mechanism({ ...settings, activeRange: 2 })
+
+    expect(() => scene.captureSimulationState()).to.throw('requires a point or spot light')
+
+    light.lightType = 'point'
+    components.effect = new Mechanism({ ...settings, activeConeFalloff: 0 })
+
+    expect(() => scene.captureSimulationState()).to.throw('require a spot light')
+
+    light.lightType = 'spot'
+    components.effect = new Mechanism({ ...settings, activeConeAngle: 5 })
+
+    expect(() => scene.captureSimulationState()).to.throw('falloff must not exceed')
+    expect(() => new Mechanism({ ...settings, activeConeAngle: 30, activeConeFalloff: 31 })).to.throw(
+      'falloff must not exceed'
+    )
+  })
+})
+describe('Material actuators', () => {
+  const createGlow = (material: string) =>
+    new Mechanism({
+      type: 'actuator',
+      subtype: 'material',
+      material,
+      source: signal('Plate', 'sensor'),
+      activeEmissionMultiplier: 4,
+      activeBaseColor: [1, 0.5, 0],
+      activeEmissionColor: [0, 0, 0],
+      activeRoughness: 0,
+      activeMetallic: 1
+    })
+
+  it('isolates emission on a moving child and clears the override on reset and rebind', async () => {
+    const scene = await createScene()
+    const rim = new Material()
+    const strip = new Entity()
+    const model = new Model({ materials: { Rim: rim, Frame: new Material() } })
+    const other = new Model({ materials: { Rim: rim } })
+
+    strip.components.mesh = model
+    strip.components.glow = createGlow('Rim')
+    strip.translation.y = 0.25
+    scene.entities.Lift.children.Strip = strip
+    scene.entities.Wall.components.mesh = other
+
+    scene.captureSimulationState()
+    expect(model.materialOverrides.has('Rim')).to.equal(false)
+    scene.mechanics.beginDrag('Cube')
+    scene.mechanics.slide('Cube', 0, 0)
+    scene.mechanics.endDrag()
+    advance(scene, 1.5)
+
+    const inspection = scene.mechanics.inspect().components.find((entry) => entry.path === 'Lift/Strip')!
+
+    expect(inspection.inputs[0].isActive).to.equal(true)
+    expect(inspection.position[1]).to.be.closeTo(2.05, 1e-5)
+    expect(inspection.emissionMultiplier).to.equal(4)
+    expect(model.materialOverrides.get('Rim')?.emissionMultiplier).to.equal(4)
+
+    const overrides = model.materialOverrides.get('Rim')!
+
+    expect(Array.from(overrides.baseColor!)).to.deep.equal([1, 0.5, 0])
+    expect(overrides.roughness).to.equal(0)
+    expect(overrides.metallic).to.equal(1)
+    expect(Array.from(overrides.emissionColor!)).to.deep.equal([0, 0, 0])
+    expect(model.materialOverrides.has('Frame')).to.equal(false)
+    expect(other.materialOverrides.size).to.equal(0)
+    expect(model.serialize()).not.to.have.property('materialOverrides')
+    scene.resetSimulation()
+    expect(model.materialOverrides.has('Rim')).to.equal(false)
+    expect(
+      scene.mechanics.inspect().components.find((entry) => entry.path === 'Lift/Strip')?.emissionMultiplier
+    ).to.equal(1)
+    scene.mechanics.beginDrag('Cube')
+    scene.mechanics.slide('Cube', 0, 0)
+    scene.mechanics.endDrag()
+    advance(scene, 1)
+    expect(model.materialOverrides.has('Rim')).to.equal(true)
+    delete strip.components.glow
+
+    scene.captureSimulationState()
+    expect(model.materialOverrides.size).to.equal(0)
+  })
+  it('requires a material on the owning entity and rejects conflicting actuators', async () => {
+    const scene = await createScene()
+    const components = scene.entities.Plate.components
+
+    components.glow = createGlow('Rim')
+
+    expect(() => scene.captureSimulationState()).to.throw("requires material 'Rim'")
+
+    components.mesh = new Model({ materials: { Rim: new Material(), Panel: new Material() } })
+    components.other = createGlow('Rim')
+
+    expect(() => scene.captureSimulationState()).to.throw('Duplicate actuator/material/Rim')
+
+    components.other = createGlow('Panel')
+
+    scene.captureSimulationState()
   })
 })

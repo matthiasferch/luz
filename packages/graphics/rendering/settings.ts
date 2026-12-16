@@ -20,6 +20,7 @@ export interface LightingSettings {
   isSubsurfaceLightingEnabled: boolean
 }
 export interface ShadowSettings {
+  areTintedShadowsEnabled: boolean
   isEnabled: boolean
   quality: ShadowQuality
   softness: number
@@ -144,6 +145,7 @@ export const DEFAULT_RENDERING_SETTINGS: Readonly<RenderingSettings> = {
   },
   shadows: {
     isEnabled: true,
+    areTintedShadowsEnabled: true,
     quality: 'high',
     softness: 0.15,
     grain: 0.7

@@ -38,6 +38,11 @@ struct MaterialSample {
 
 uniform bool isMaterialAlphaMasked;
 uniform float materialAlphaCutoff;
+uniform float materialEmissionMultiplier;
+uniform vec3 materialBaseColorOverride;
+uniform vec3 materialEmissionColorOverride;
+uniform float materialRoughnessOverride;
+uniform float materialMetallicOverride;
 uniform float materialTransmissionDepth;
 uniform float materialTransmissionEdgeFade;
 uniform bool isMaterialDoubleSided;
@@ -46,6 +51,16 @@ uniform float materialTemporalReactive;
 uniform bool isFrontFaceReversed;
 uniform vec3 generatedCoordinateMinimum;
 uniform vec3 generatedCoordinateExtent;
+
+vec3 luzOverrideColor(vec3 authored, vec3 replacement) {
+  return replacement.x < 0.0
+    ? authored
+    : replacement;
+}
+
+float luzOverrideFactor(float authored, float replacement) {
+  return clamp(replacement < 0.0 ? authored : replacement, 0.0, 1.0);
+}
 
 float luzCalculateMaterialFaceSign() {
   bool isLogicalFrontFacing = isFrontFaceReversed ? !gl_FrontFacing : gl_FrontFacing;
