@@ -16,7 +16,16 @@ const load = async (name) => {
 
   assert(response.ok, `Could not load ${name}`)
 
-  return response.text()
+  const source = await response.text()
+
+  // Desktop drivers can silently promote low-precision depth reads and hide mobile shadow banding.
+  const shadowSamplers = /(?:(lowp|mediump|highp)\s+)?sampler2D\s+(shadowTexture|shadowTintDepthTexture|shadowMap)\b/g
+
+  for (const [, precision, sampler] of source.matchAll(shadowSamplers)) {
+    assert(precision === 'highp', `${name} must preserve high precision for ${sampler}`)
+  }
+
+  return source
 }
 
 try {
@@ -418,8 +427,9 @@ try {
     materialFragmentHeader.replace(materialGraph, texturedGraph) + (await load('ambient.fragment.glsl'))
 
   assert(
-    (texturedAmbientSource.match(/uniform\s+sampler(?:2D|Cube)\s+\w+/g) ?? []).length === 19,
-    'Ambient regression must reproduce 19 declared samplers'
+    (texturedAmbientSource.match(/uniform\s+(?:(?:lowp|mediump|highp)\s+)?sampler(?:2D|Cube)\s+\w+/g) ?? []).length ===
+      20,
+    'Ambient regression must reproduce 20 declared samplers'
   )
 
   const texturedAmbientProgram = createProgram(sceneVertexSource, texturedAmbientSource)

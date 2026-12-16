@@ -20,7 +20,7 @@ const vec2 SHADOW_POISSON[16] = vec2[](
 uniform float shadowGrain;
 uniform bool areTintedShadowsEnabled;
 uniform sampler2D shadowTintTexture;
-uniform sampler2D shadowTintDepthTexture;
+uniform highp sampler2D shadowTintDepthTexture;
 
 float calculateShadowHash(vec2 coordinates) {
   vec3 value = fract(vec3(coordinates.xyx) * 0.1031);
@@ -196,7 +196,7 @@ float calculatePointReceiverDepth(
   farDistance * nearDistance / ((farDistance - nearDistance) * max(faceDistance, 0.000001));
 }
 
-float calculatePointShadow(sampler2D shadowMap, vec3 lightToPosition, float normalLightDot, vec3 receiverNormal) {
+float calculatePointShadow(highp sampler2D shadowMap, vec3 lightToPosition, float normalLightDot, vec3 receiverNormal) {
   vec2 atlasSize = vec2(textureSize(shadowMap, 0));
   float faceSize = floor(min(atlasSize.x / 3.0, atlasSize.y / 2.0));
   float distanceToLight = length(lightToPosition);
@@ -226,7 +226,7 @@ float calculatePointShadow(sampler2D shadowMap, vec3 lightToPosition, float norm
 }
 
 vec3 calculateShadow(
-  sampler2D shadowMap,
+  highp sampler2D shadowMap,
   vec4 lightProjection,
   vec3 surfaceNormal,
   vec3 surfaceToLight,

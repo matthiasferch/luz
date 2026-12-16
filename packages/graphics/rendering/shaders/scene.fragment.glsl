@@ -18,7 +18,7 @@ uniform bool areShadowsEnabled;
 uniform bool isSubsurfaceLightingEnabled;
 
 uniform sampler2D depthTexture;
-uniform sampler2D shadowTexture;
+uniform highp sampler2D shadowTexture;
 
 out vec4 outColor;
 

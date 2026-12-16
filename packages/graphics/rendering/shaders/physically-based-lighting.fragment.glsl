@@ -18,7 +18,7 @@ uniform bool areShadowsEnabled;
 uniform bool isSubsurfaceLightingEnabled;
 uniform bool isEmissionSuppressed;
 
-uniform sampler2D shadowTexture;
+uniform highp sampler2D shadowTexture;
 uniform sampler2D ambientOcclusionTexture;
 uniform bool isScreenOcclusionEnabled;
 

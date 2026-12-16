@@ -1,5 +1,5 @@
 uniform sampler2D depthTexture;
-uniform sampler2D shadowTexture;
+uniform highp sampler2D shadowTexture;
 uniform sampler2D noiseTexture;
 uniform vec2 volumetricResolution;
 uniform float elapsedTime;
