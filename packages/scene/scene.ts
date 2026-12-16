@@ -1,14 +1,12 @@
 import { Serializable, Serialize, readDefinition } from '@luz/serialization'
 import { MechanicsRuntime, Mechanism } from '@luz/mechanics'
 import { SynchronizationPolicy } from '@luz/formats'
-import type { SceneGuidance, SignalReference, EnvironmentDefinition } from '@luz/formats'
+import type { SignalReference, EnvironmentDefinition } from '@luz/formats'
 import { Quaternion, Vector3 } from '@luz/math'
 import { Entity, isTransformAnimation, isCamera } from '@luz/core'
 import type { RigidPose, Camera } from '@luz/core'
 import type { Body, CollisionManifold } from '@luz/physics'
 import { Collider, PhysicsWorld, isBiped, isBody } from '@luz/physics'
-
-import { validateGuidance } from './guidance'
 
 const { exp } = Math
 
@@ -138,7 +136,7 @@ export class Scene extends Serializable {
   readonly mechanics = new MechanicsRuntime()
 
   @Serialize()
-  guidance?: SceneGuidance
+  completionSignal?: string
 
   @Serialize()
   readonly signals: Record<string, SignalReference> = {}
@@ -238,7 +236,16 @@ export class Scene extends Serializable {
       throw new Error('Scene isRigidBodyInteractionEnabled must be a boolean')
     }
 
-    validateGuidance(definition.guidance, definition.signals)
+    const completionSignal = definition.completionSignal
+
+    if (
+      completionSignal !== undefined &&
+      (typeof completionSignal !== 'string' ||
+        !completionSignal.trim() ||
+        !Object.prototype.hasOwnProperty.call(definition.signals ?? {}, completionSignal))
+    ) {
+      throw new Error('Scene completionSignal must name an exported signal')
+    }
 
     const scene = (await super.deserialize(definition)) as Scene
 

@@ -80,7 +80,7 @@ describe('JSON schemas', () => {
       await assert.rejects(Scene.deserialize(document), /isRigidBodyInteractionEnabled/)
     }
   })
-  it('round-trips scene guidance and validates its signal references and hint conditions', async () => {
+  it('round-trips the optional scene completion signal and rejects invalid references', async () => {
     const validate = ajv.getSchema('scene.schema.json')
     const document = {
       entities: {
@@ -108,15 +108,7 @@ describe('JSON schemas', () => {
         }
       },
       signals: { opened: { entityPath: 'Check', component: 'condition', output: 'active' } },
-      guidance: {
-        title: 'Test puzzle',
-        objective: 'Open the door',
-        instructions: 'Tap a tile',
-        completionSignal: 'opened',
-        completionText: 'Done',
-        hints: [{ text: 'Find the key', signal: 'opened', isSignalActive: false }, { text: 'Explore' }],
-        statuses: [{ signal: 'opened', activeText: 'Open', inactiveText: 'Closed' }]
-      }
+      completionSignal: 'opened'
     }
 
     assert.ok(validate(document), JSON.stringify(validate.errors))
@@ -124,32 +116,21 @@ describe('JSON schemas', () => {
     const scene = await Scene.deserialize(document)
     const restored = await Scene.deserialize(scene.serialize())
 
-    assert.deepEqual(restored.guidance, document.guidance)
+    assert.equal(restored.completionSignal, 'opened')
     scene.stepSimulation()
     scene.resetSimulation()
-    assert.deepEqual(scene.serialize().guidance, document.guidance)
-    assert.equal((await Scene.deserialize({ entities: {} })).guidance, undefined)
+    assert.equal(scene.serialize().completionSignal, 'opened')
+    assert.equal((await Scene.deserialize({ entities: {} })).completionSignal, undefined)
+    assert.equal(validate({ ...document, guidance: {} }), false)
 
-    for (const guidance of [
-      null,
-      { title: 3 },
-      { hints: {} },
-      { hints: [{ text: '' }] },
-      { hints: [{ text: 'Hint', isSignalActive: false }] },
-      { hints: [{ text: 'Hint', signal: 'opened', isSignalActive: 'yes' }] },
-      { statuses: [{ signal: 'opened', activeText: 'Open' }] }
-    ]) {
-      assert.equal(validate({ ...document, guidance }), false)
+    for (const completionSignal of [null, 3, '', ' ']) {
+      assert.equal(validate({ ...document, completionSignal }), false)
 
-      await assert.rejects(Scene.deserialize({ ...document, guidance }), /guidance/i)
+      await assert.rejects(Scene.deserialize({ ...document, completionSignal }), /completionSignal/)
     }
 
-    for (const guidance of [
-      { completionSignal: 'missing' },
-      { hints: [{ text: 'Hint', signal: 'missing' }] },
-      { statuses: [{ signal: 'missing', activeText: 'On', inactiveText: 'Off' }] }
-    ]) {
-      await assert.rejects(Scene.deserialize({ ...document, guidance }), /unknown signal/)
+    for (const completionSignal of ['missing', 'toString']) {
+      await assert.rejects(Scene.deserialize({ ...document, completionSignal }), /completionSignal/)
     }
   })
   it('validates signal-based mechanisms and rejects the previous contract', async () => {

@@ -30,30 +30,8 @@ export interface EntityDefinition extends TransformDefinition {
   children?: Record<string, EntityDefinition | EntityReference>
 }
 
-export interface GuidanceHint {
-  text: string
-  signal?: string
-  isSignalActive?: boolean
-}
-
-export interface GuidanceStatus {
-  signal: string
-  activeText: string
-  inactiveText: string
-}
-
-export interface SceneGuidance {
-  title?: string
-  objective?: string
-  instructions?: string
-  completionSignal?: string
-  completionText?: string
-  hints?: GuidanceHint[]
-  statuses?: GuidanceStatus[]
-}
-
 export interface SceneDefinition {
-  guidance?: SceneGuidance
+  completionSignal?: string
   signals?: Record<string, SignalReference>
   $schema?: string
   entities: Record<string, EntityDefinition | EntityReference>

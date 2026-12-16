@@ -98,88 +98,10 @@
         "$ref": "mechanism.schema.json#/definitions/signalReference"
       }
     },
-    "guidance": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "title": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S"
-        },
-        "objective": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S"
-        },
-        "instructions": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S"
-        },
-        "completionSignal": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S"
-        },
-        "completionText": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S"
-        },
-        "hints": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["text"],
-            "properties": {
-              "text": {
-                "type": "string",
-                "minLength": 1,
-                "pattern": "\\S"
-              },
-              "signal": {
-                "type": "string",
-                "minLength": 1,
-                "pattern": "\\S"
-              },
-              "isSignalActive": {
-                "type": "boolean",
-                "default": true
-              }
-            },
-            "dependencies": {
-              "isSignalActive": ["signal"]
-            }
-          }
-        },
-        "statuses": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["signal", "activeText", "inactiveText"],
-            "properties": {
-              "signal": {
-                "type": "string",
-                "minLength": 1,
-                "pattern": "\\S"
-              },
-              "activeText": {
-                "type": "string",
-                "minLength": 1,
-                "pattern": "\\S"
-              },
-              "inactiveText": {
-                "type": "string",
-                "minLength": 1,
-                "pattern": "\\S"
-              }
-            }
-          }
-        }
-      }
+    "completionSignal": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
     }
   },
   "required": ["entities"],
