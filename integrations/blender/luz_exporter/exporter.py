@@ -4215,10 +4215,14 @@ def build_mechanisms(obj, paths, node):
     settings_list = getattr(obj, 'luz_mechanisms', ())
     if not settings_list:
         return {}
-    if any(item.subtype not in ('material', 'light', 'audio') for item in settings_list) and (
-        obj.parent or any(abs(value) > 1e-6 for value in node['rotation'][:3])
-    ):
-        raise RuntimeError(f"Mechanism '{obj.name}' must be an unparented object with applied rotation")
+    for item in settings_list:
+        if item.subtype in ('material', 'light', 'audio'):
+            continue
+        x, y, z = node['rotation'][:3]
+        axes = (x, z) if item.subtype == 'drag' else (x, y, z)
+        if obj.parent or any(abs(value) > 1e-6 for value in axes):
+            requirement = 'only vertical-axis rotation' if item.subtype == 'drag' else 'applied rotation'
+            raise RuntimeError(f"Mechanism '{obj.name}' must be an unparented object with {requirement}")
     result = {}
     types = set()
     for settings in settings_list:

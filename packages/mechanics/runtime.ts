@@ -196,6 +196,7 @@ export class MechanicsRuntime {
   private colliders: Collider[] = []
   private heldPath?: string
   private controlledBody?: Body
+  private stackOffset = 0
   private tick = 0
   private time = 0
 
@@ -476,12 +477,16 @@ export class MechanicsRuntime {
 
         types.add(type)
 
-        if (
-          !isAppearanceActuator &&
-          (entity.parent ||
-            [entity.rotation[0], entity.rotation[1], entity.rotation[2]].some((value) => Math.abs(value) > 1e-6))
-        ) {
-          throw new Error(`Mechanism '${path}' must be an axis-aligned scene root; apply rotation in Blender`)
+        if (!isAppearanceActuator) {
+          const { x, y, z } = entity.rotation
+          const isDrag = settings.subtype === 'drag'
+          const axes = isDrag ? [x, z] : [x, y, z]
+
+          if (entity.parent || axes.some((value) => Math.abs(value) > 1e-6)) {
+            const orientation = isDrag ? 'an upright' : 'an axis-aligned'
+
+            throw new Error(`Mechanism '${path}' must be ${orientation} scene root; apply rotation in Blender`)
+          }
         }
 
         if (!isAppearanceActuator && entity.animationMixer?.hasActiveAnimations) {
@@ -621,7 +626,8 @@ export class MechanicsRuntime {
       body.applyTransform(entity)
 
       if (
-        Math.abs(volume.center.y - volume.extents.y - height) >= tolerance ||
+        (Math.abs(volume.center.y - volume.extents.y - height) >= tolerance &&
+          !this.findStackSupport(body, tolerance, surface)) ||
         !this.canSupport(path, entity.translation, entity.translation, surface)
       ) {
         throw new Error(`Drag interaction '${path}' must rest completely on its supporting surface`)
@@ -688,27 +694,21 @@ export class MechanicsRuntime {
       body.applyTransform(entity)
 
       const bottom = calculateColliderBoundingBox(body.volume).minimum.y
-      const surface = this.findSupport(body.volume.center, bottom, 0.02)
+      const surface = this.findSupport(body.volume.center, bottom, 0.02) ?? this.findStackSupport(body, 0.02)
 
       if (!surface) {
         return false
       }
 
-      // Settle the small penetration allowed by the contact solver before sweeping.
       const height = surface.entity.translation.y + (surface.settings as SupportMechanic).height
-      const previousHeight = entity.translation.y
 
-      entity.translation.y += height - bottom
-
-      body.applyTransform(entity)
-
-      if (!this.canSupport(path, entity.translation, entity.translation)) {
-        entity.translation.y = previousHeight
-
-        body.applyTransform(entity)
-
+      if (!this.canSupport(path, entity.translation, entity.translation, undefined, height)) {
         return false
       }
+
+      // Carry a stacked box at its pickup height over the supporting deck. Gravity takes over on release.
+      this.stackOffset = bottom - height > 0.02 ? bottom - height : 0
+      entity.translation.y += height + this.stackOffset - bottom
 
       body.setKinematicControl(true)
 
@@ -740,6 +740,7 @@ export class MechanicsRuntime {
       this.controlledBody.setKinematicControl(false)
 
       this.controlledBody = undefined
+      this.stackOffset = 0
 
       this.dragOrigins.delete(this.heldPath)
       this.supports.delete(this.heldPath)
@@ -790,11 +791,55 @@ export class MechanicsRuntime {
     )
   }
 
-  private canSupport(path: string, start: Vector3, end: Vector3, requiredSurface?: Binding): boolean {
+  private findStackSupport(body: Body, threshold: number, requiredSurface?: Binding): Binding | undefined {
+    if (!body.isDynamic) {
+      return
+    }
+
+    const bounds = calculateColliderBoundingBox(body.volume)
+
+    for (const path of this.interactions.keys()) {
+      const base = this.getBody(path)
+
+      if (base === body || !base.isDynamic) {
+        continue
+      }
+
+      const contact = calculateColliderBoundingBox(base.volume)
+
+      if (
+        Math.abs(contact.maximum.y - bounds.minimum.y) >= threshold ||
+        contact.maximum.x <= bounds.minimum.x ||
+        contact.minimum.x >= bounds.maximum.x ||
+        contact.maximum.z <= bounds.minimum.z ||
+        contact.minimum.z >= bounds.maximum.z
+      ) {
+        continue
+      }
+
+      const surface = this.findSupport(base.volume.center, contact.minimum.y, threshold)
+
+      if (surface && (!requiredSurface || requiredSurface === surface)) {
+        return surface
+      }
+    }
+  }
+
+  private canSupport(
+    path: string,
+    start: Vector3,
+    end: Vector3,
+    requiredSurface?: Binding,
+    supportHeight?: number
+  ): boolean {
     const body = this.getBody(path)
     const volume = body.volume as Cuboid
     const bounds = calculateColliderBoundingBox(volume)
-    const height = bounds.minimum.y
+    const height =
+      supportHeight ??
+      (requiredSurface
+        ? requiredSurface.entity.translation.y + (requiredSurface.settings as SupportMechanic).height
+        : bounds.minimum.y - (this.controlledBody === body ? this.stackOffset : 0))
     const surfaces = (requiredSurface ? [requiredSurface] : this.bindings).filter(
       (binding) =>
         binding.settings.type === 'support' &&
@@ -895,7 +940,6 @@ export class MechanicsRuntime {
     const displacement = Vector3.subtract(target, entity.translation)
     const margin = Math.min(0.001, Math.min(...volume.extents) * 0.1)
     const probe = new Cuboid({
-      origin: Vector3.subtract(volume.center, entity.translation),
       extents: Vector3.subtract(volume.extents, new Vector3([margin, margin, margin]))
     })
 
@@ -910,6 +954,7 @@ export class MechanicsRuntime {
     }
 
     probe.applyTransform(entity)
+    probe.center.set(volume.center)
 
     const dynamicBodies: Body[] = []
     const blockers = [
@@ -977,7 +1022,11 @@ export class MechanicsRuntime {
     }
 
     const center = Vector3.add(volume.center, Vector3.subtract(target, entity.translation))
-    const surface = this.findSupport(center, calculateColliderBoundingBox(volume).minimum.y, tolerance)
+    const surface = this.findSupport(
+      center,
+      calculateColliderBoundingBox(volume).minimum.y - this.stackOffset,
+      tolerance
+    )
 
     if (!surface) {
       this.blockedReasons.set(path, 'unsupported')

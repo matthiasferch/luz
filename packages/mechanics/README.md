@@ -155,7 +155,10 @@ and snaps targets before testing support and swept collisions. The grid is ancho
 to the object's initial position, remains stable across grabs, and applies only to
 enabled axes. Platform transport still carries supported objects normally.
 
-A dynamic box must be resting on a support to be picked up. During a drag,
+A dynamic box can start on its support or one layer up on another draggable
+dynamic box. For a stack, set both boxes' starting surface to the deck beneath
+them. Dragging the top box keeps its pickup height over the deck until release,
+when it drops under gravity. During a drag,
 `body.effectiveMotionType` becomes `kinematic` while the serialized `motionType`
 stays `dynamic`. Release or cancellation restores simulation at the current
 pose with no throw velocity. Reset restores the starting pose.
@@ -171,13 +174,16 @@ are independent of object scale. Support and collision tolerances remain interna
 
 ## Current limits
 
-Material and light actuators can run on rotated, animated or parented objects. Other mechanics require unparented, axis-aligned entities without active transform animations. Support surfaces are horizontal rectangles. Dragging currently has
-only `mode: 'surface'`; it preserves height/rotation and checks support continuity
-and swept collisions. Dynamic-body dragging is not implemented. Transform
-actuators translate along authored trajectories without collision response;
-authors must provide clearance. Rotating/scaling actuators and non-box sensors
-are not implemented. Visual children remain supported; collection-instance and
-standalone entity exports with mechanics are rejected.
+Material, light and audio actuators can run on rotated, animated or parented objects.
+Other mechanics require unparented entities without active transform animations.
+Drag bodies may rotate about the vertical axis. Other physical mechanics remain
+axis-aligned. Support surfaces are horizontal rectangles. Surface dragging preserves
+orientation and checks support continuity and swept collisions. Dynamic boxes
+return to physics on release. Transform actuators translate along authored
+trajectories without collision response, so authors must provide clearance.
+Rotating/scaling actuators and non-box sensors are not implemented. Visual
+children remain supported. Collection-instance and standalone entity exports
+with mechanics are rejected.
 
 Version 4 renames Logic to Condition; version 3 introduced categories and subtypes.
 Version 3 Blender files retain their category through the stable enum ID; open

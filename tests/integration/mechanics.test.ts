@@ -128,6 +128,39 @@ describe('Mechanics', () => {
 
     expect(() => scene.captureSimulationState()).to.throw('must rest completely')
   })
+  it('checks the rotated footprint of upright drag bodies and rejects tilt', async () => {
+    const scene = await createScene()
+    const box = scene.entities.Cube
+    const halfAngle = Math.PI / 8
+
+    box.rotation.set([0, Math.sin(halfAngle), 0, Math.cos(halfAngle)])
+    scene.captureSimulationState()
+    expect(scene.mechanics.beginDrag('Cube')).to.equal(true)
+    // The rotated corner extends beyond the floor even though an unrotated box would fit.
+    expect(scene.mechanics.slide('Cube', 0, 2.64)).to.equal(false)
+    expect(scene.mechanics.slide('Cube', 0, 2.5)).to.equal(true)
+    scene.mechanics.endDrag()
+    scene.resetSimulation()
+    expect(box.rotation.y).to.be.closeTo(Math.sin(halfAngle), 1e-6)
+    box.rotation.set([Math.sin(halfAngle), 0, 0, Math.cos(halfAngle)])
+    expect(() => scene.captureSimulationState()).to.throw('upright')
+  })
+  it('rotates an offset drag collider only once when sweeping against a wall', async () => {
+    const scene = await createScene()
+    const cube = createMovable(0, 1)
+
+    Object.assign(cube.components.body.volume, { origin: [0, 0, 1] })
+
+    scene.entities.Cube = await Entity.deserialize(cube)
+
+    scene.entities.Cube.rotation.set([0, Math.SQRT1_2, 0, Math.SQRT1_2])
+    scene.captureSimulationState()
+    expect(scene.mechanics.beginDrag('Cube')).to.equal(true)
+    // The local Z offset puts the center one unit closer to the wall on X.
+    expect(scene.mechanics.slide('Cube', 0.8, 1)).to.equal(false)
+    expect(scene.mechanics.slide('Cube', 0.5, 1)).to.equal(true)
+    scene.mechanics.endDrag()
+  })
   it('uses the collider center for transport and handles thin drag probes', async () => {
     const scene = await createScene()
     const cell = createMovable(-5, 1)
@@ -187,6 +220,43 @@ describe('Mechanics', () => {
     expect(scene.mechanics.beginDrag('Cube')).to.equal(false)
     advance(scene, 0.2)
     expect(box.translation.y).to.be.lessThan(1)
+  })
+  it('can lift a box off a dynamic base without letting it cross the edge of the deck', async () => {
+    const scene = await createScene()
+    const base = scene.entities.Cube
+    const top = scene.entities.Cell
+
+    for (const box of [base, top]) {
+      Object.values(box.components).find(isBody)!.motionType = 'dynamic'
+    }
+
+    top.translation.set([0, 0.9, 1])
+    scene.captureSimulationState()
+    expect(scene.mechanics.beginDrag('Cell')).to.equal(true)
+    expect(scene.mechanics.slide('Cell', -5, 1)).to.equal(false)
+    expect(scene.mechanics.slide('Cell', -1, 1)).to.equal(true)
+    expect(top.translation.y).to.be.closeTo(0.9, 1e-5)
+    scene.mechanics.endDrag()
+    scene.update(1 / 60)
+    expect(top.translation.y).to.be.lessThan(0.9)
+    expect(scene.mechanics.beginDrag('Cell')).to.equal(false)
+    scene.resetSimulation()
+    expect(scene.mechanics.beginDrag('Cell')).to.equal(true)
+    scene.mechanics.endDrag(true)
+    expect(scene.mechanics.beginDrag('Cube')).to.equal(true)
+    expect(scene.mechanics.slide('Cube', -1, 1)).to.equal(true)
+    expect(base.translation.y).to.be.closeTo(0.3, 1e-5)
+  })
+  it('rejects a dynamic box floating over a gap beside another box', async () => {
+    const scene = await createScene()
+
+    for (const box of [scene.entities.Cube, scene.entities.Cell]) {
+      Object.values(box.components).find(isBody)!.motionType = 'dynamic'
+    }
+
+    scene.entities.Cell.translation.y = 0.9
+
+    expect(() => scene.captureSimulationState()).to.throw('must rest completely')
   })
   it('rejects static drag targets and dynamic transform actuators', async () => {
     const scene = await createScene()

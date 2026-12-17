@@ -220,6 +220,11 @@ assert_invalid(lambda: exporter.build_mechanisms(cell, paths, node), 'Active rig
 node['components']['body']['motionType'] = 'dynamic'
 assert exporter.build_mechanisms(cell, paths, node)['drag']['settings']['surfacePath'] == 'Deck'
 assert_invalid(lambda: exporter.build_mechanisms(lift, paths, node), 'Animated enabled')
+yaw = dict(node, rotation=[0, math.sin(0.1), 0, math.cos(0.1)])
+assert exporter.build_mechanisms(cell, paths, yaw)['drag']['settings']['surfacePath'] == 'Deck'
+assert_invalid(lambda: exporter.build_mechanisms(surface, paths, yaw), 'applied rotation')
+tilted = dict(node, rotation=[math.sin(0.1), 0, 0, math.cos(0.1)])
+assert_invalid(lambda: exporter.build_mechanisms(cell, paths, tilted), 'vertical-axis rotation')
 node['components']['body']['motionType'] = 'kinematic'
 assert_invalid(lambda: exporter.build_mechanisms(detector, {surface: ('Deck',)}, node), 'exported object')
 motion.source.mechanic = 'missing'
