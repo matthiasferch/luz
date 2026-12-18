@@ -1,13 +1,54 @@
 import { Register, Serialize, Uniform } from '@luz/serialization'
 import { Matrix4, Vector3 } from '@luz/math'
+import type { CameraNavigation } from '@luz/formats'
 import type { Component } from '../component'
 import type { Transform } from '../transform'
 import { Projector } from '../projector'
+
+const validateNavigation = (navigation: CameraNavigation): void => {
+  if (!navigation || typeof navigation !== 'object' || Array.isArray(navigation)) {
+    throw new Error('Invalid camera navigation')
+  }
+
+  if (navigation.mode === 'free' && Object.keys(navigation).length === 1) {
+    return
+  }
+
+  if (navigation.mode !== 'orbit') {
+    throw new Error('Invalid camera navigation mode or options')
+  }
+
+  const { pivot, minimumPitch, maximumPitch, minimumDistance, maximumDistance, panLimit, verticalPanLimit } = navigation
+
+  if (
+    Object.keys(navigation).length !== 8 ||
+    !Array.isArray(pivot) ||
+    pivot.length !== 3 ||
+    !pivot.every(Number.isFinite) ||
+    ![minimumPitch, maximumPitch, minimumDistance, maximumDistance, panLimit, verticalPanLimit].every(
+      Number.isFinite
+    ) ||
+    minimumPitch <= -90 ||
+    maximumPitch >= 90 ||
+    minimumPitch > maximumPitch ||
+    minimumDistance <= 0 ||
+    minimumDistance > maximumDistance ||
+    panLimit < 0 ||
+    panLimit > 1 ||
+    verticalPanLimit < 0 ||
+    verticalPanLimit > 1
+  ) {
+    throw new Error('Invalid camera navigation pivot or orbit limits')
+  }
+}
 
 @Register('camera')
 export class Camera extends Projector {
   readonly type = 'camera'
   readonly timestep: Component.Timestep = 'variable'
+
+  @Serialize()
+  navigation?: CameraNavigation
 
   @Serialize()
   trackTargetPath?: string
@@ -55,6 +96,10 @@ export class Camera extends Projector {
 
   static async deserialize(data: unknown): Promise<Camera> {
     const camera = (await super.deserialize(data)) as Camera
+
+    if (camera.navigation !== undefined) {
+      validateNavigation(camera.navigation)
+    }
 
     if (
       camera.trackTargetPath !== undefined &&

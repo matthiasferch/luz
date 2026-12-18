@@ -506,6 +506,49 @@ describe('JSON schemas', () => {
 
     assert.equal(validate({ ...document, clearStencil: 1.5 }), false)
   })
+  it('validates and round-trips free and orbit navigation on cameras', async () => {
+    const validate = ajv.getSchema('camera.schema.json')
+    const camera = { type: 'camera', fieldOfView: 50, clipPlanes: [0.1, 100] }
+    const orbit = {
+      mode: 'orbit',
+      pivot: [2, 1, -4],
+      minimumPitch: -75,
+      maximumPitch: 10,
+      minimumDistance: 2,
+      maximumDistance: 20,
+      panLimit: 0.6,
+      verticalPanLimit: 0.2
+    }
+
+    assert.equal((await Camera.deserialize(camera)).navigation, undefined)
+
+    for (const navigation of [{ mode: 'free' }, orbit]) {
+      const document = (await Camera.deserialize({ ...camera, navigation })).serialize()
+
+      assert.ok(validate(document), ajv.errorsText(validate.errors))
+      assert.deepEqual(document.navigation, navigation)
+    }
+
+    for (const navigation of [
+      null,
+      { mode: 'unknown' },
+      { mode: 'free', pivot: [0, 0, 0] },
+      { mode: 'orbit' },
+      { ...orbit, pivot: [1, 2] },
+      { ...orbit, minimumPitch: -90 },
+      { ...orbit, minimumDistance: 0 },
+      { ...orbit, panLimit: 1.5 },
+      { ...orbit, verticalPanLimit: -1 }
+    ]) {
+      assert.equal(validate({ ...camera, navigation }), false)
+
+      await assert.rejects(Camera.deserialize({ ...camera, navigation }), /navigation/)
+    }
+
+    for (const change of [{ minimumPitch: 15 }, { maximumDistance: 1 }, { pivot: [0, Infinity, 0] }]) {
+      await assert.rejects(Camera.deserialize({ ...camera, navigation: { ...orbit, ...change } }), /navigation/)
+    }
+  })
   it('validates and round-trips camera target paths without storing runtime references', async () => {
     const validate = ajv.getSchema('camera.schema.json')
     const definition = { type: 'camera', fieldOfView: 50, clipPlanes: [0.1, 100], trackTargetPath: '2/Body~1A/Aim~0' }

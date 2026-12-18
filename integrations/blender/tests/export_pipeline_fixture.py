@@ -81,6 +81,25 @@ def run_fixture(directory):
         action.luz.playback = 'inherit'
         assert 'luz_loop_animation' not in action
         scene.frame_set(2)
+        lens = bpy.data.cameras.new('Lens')
+        camera = bpy.data.objects.new('Orbit Camera', lens)
+        scene.collection.objects.link(camera)
+        settings = camera.luz_navigation
+        assert 'navigation' not in exporter.camera_component_from_object(camera, scene)
+        settings.mode = 'orbit'
+        settings.pivot = (2, -3, 4)
+        settings.minimum_distance = 8
+        settings.maximum_distance = 5
+        try:
+            exporter.camera_component_from_object(camera, scene)
+        except RuntimeError as error:
+            assert 'minimums' in str(error)
+        else:
+            raise AssertionError('Reversed distance limits must fail export')
+        settings.maximum_distance = 18
+        settings.pan_limit = 40
+        free = bpy.data.objects.new('Free Camera', lens)
+        scene.collection.objects.link(free)
         original_world = scene.world
         blend = directory / 'source.blend'
         bpy.ops.wm.save_as_mainfile(filepath=str(blend))
@@ -111,6 +130,18 @@ def run_fixture(directory):
         assert len(published) == 1
         document = published[0]
         assert document['gravity'] == [0, -4, 0]
+        navigation = document['entities']['Orbit Camera']['components']['Lens']['navigation']
+        assert navigation == {
+            'mode': 'orbit',
+            'pivot': [2, 4, 3],
+            'minimumPitch': -85,
+            'maximumPitch': -30,
+            'minimumDistance': 8,
+            'maximumDistance': 18,
+            'panLimit': 0.4,
+            'verticalPanLimit': 0.25,
+        }
+        assert 'navigation' not in document['entities']['Free Camera']['components']['Lens']
         assert document['isRigidBodyInteractionEnabled'] is True
         body = document['entities']['Platform']['components']['Body']
         assert body['isContinuousCollisionEnabled'] and body['motionType'] == 'kinematic'
@@ -171,6 +202,8 @@ def run_fixture(directory):
         bpy.ops.wm.save_as_mainfile(filepath=str(blend))
         bpy.ops.wm.open_mainfile(filepath=str(blend))
         assert not bpy.context.scene.luz_rigid_body_interaction_enabled
+        assert bpy.data.objects['Orbit Camera'].luz_navigation.mode == 'orbit'
+        assert bpy.data.objects['Free Camera'].luz_navigation.mode == 'free'
         assert bpy.context.scene.luz_export.animation_source == 'actions'
         assert bpy.ops.export_scene.luz_again() == {'FINISHED'}
         assert json.loads(output.read_text())['isRigidBodyInteractionEnabled'] is False

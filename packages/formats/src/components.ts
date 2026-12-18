@@ -14,7 +14,21 @@ export interface AnimationDocument {
   tracks: TransformTracks
 }
 
+export interface OrbitNavigation {
+  mode: 'orbit'
+  pivot: Tuple3
+  minimumPitch: number
+  maximumPitch: number
+  minimumDistance: number
+  maximumDistance: number
+  panLimit: number
+  verticalPanLimit: number
+}
+
+export type CameraNavigation = { mode: 'free' } | OrbitNavigation
+
 export interface CameraDefinition {
+  navigation?: CameraNavigation
   $schema?: string
   type: 'camera'
   aspect?: number

@@ -55,6 +55,8 @@ export type {
   AnimationDocument,
   SoundDefinition,
   CameraDefinition,
+  CameraNavigation,
+  OrbitNavigation,
   LightDefinition,
   ReflectorDefinition,
   VolumeDefinition,

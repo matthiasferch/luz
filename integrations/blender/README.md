@@ -102,6 +102,21 @@ animation** names an exported clip. Use **Loop animations by default** on the ob
 or the active action's **Loop/Once** override to control repetition. Without an
 override, playback remains once; autoplay does not imply looping.
 
+### Camera navigation
+
+Select a camera and open **Camera Data Properties → luz Navigation**.
+Each camera object has its own settings, even if several objects share a lens.
+**Free** is the default. Choose **Orbit** on a perspective camera to rotate around
+a fixed **Pivot** in Blender world coordinates. Negative pitch looks downward.
+Set minimum and maximum pitch and distance, measured along the viewing axis in
+scene units. Equal limits lock that axis. Horizontal rotation remains unrestricted.
+
+**Pan Limit** sets how far the pivot can move from the center toward a screen
+edge. Set it to 0% to center the pivot. **Vertical Cap** also limits vertical
+movement as a percentage of camera distance on tall displays. Studio honors
+these limits without sets or mechanics. Camera animation and live tracking
+take precedence over manual orbit controls.
+
 ### Track a moving object with a camera
 
 On the camera, add an object **Track To** constraint. Pick the rigid body as the

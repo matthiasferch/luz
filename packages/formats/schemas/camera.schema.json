@@ -9,6 +9,69 @@
       "type": "string",
       "const": "camera"
     },
+    "navigation": {
+      "description": "Interactive camera navigation. Omission selects free navigation.",
+      "type": "object",
+      "oneOf": [
+        {
+          "properties": { "mode": { "const": "free" } },
+          "required": ["mode"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "mode": { "const": "orbit" },
+            "pivot": {
+              "description": "World-space pivot in luz coordinates.",
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": { "type": "number" }
+            },
+            "minimumPitch": {
+              "description": "Degrees from horizontal, negative looks down.",
+              "type": "number",
+              "exclusiveMinimum": -90,
+              "exclusiveMaximum": 90
+            },
+            "maximumPitch": { "type": "number", "exclusiveMinimum": -90, "exclusiveMaximum": 90 },
+            "minimumDistance": {
+              "description": "Closest pivot depth in world units.",
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "maximumDistance": {
+              "description": "Farthest pivot depth in world units.",
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "panLimit": {
+              "description": "Maximum offset as a fraction of each viewport half extent.",
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "verticalPanLimit": {
+              "description": "Additional vertical cap as a fraction of pivot depth.",
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "mode",
+            "pivot",
+            "minimumPitch",
+            "maximumPitch",
+            "minimumDistance",
+            "maximumDistance",
+            "panLimit",
+            "verticalPanLimit"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
     "trackTargetPath": {
       "description": "Relative entity path from the camera. Start with the number of ancestors to ascend, then append slash-separated entity names escaped as JSON Pointer tokens.",
       "type": "string",

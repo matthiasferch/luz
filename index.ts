@@ -20,6 +20,8 @@ export type {
   BoneWeight,
   SoundDefinition,
   CameraDefinition,
+  CameraNavigation,
+  OrbitNavigation,
   SynchronizationPolicy,
   ColliderDefinition,
   ColorMask,

@@ -2937,6 +2937,26 @@ def light_component_from_object(obj):
     return component
 
 
+def camera_navigation(obj):
+    settings = getattr(obj, 'luz_navigation', None)
+    if not settings or settings.mode == 'free':
+        return None
+    if obj.data.type != 'PERSP':
+        raise RuntimeError(f"Camera '{obj.name}' requires a perspective lens for orbit navigation")
+    if settings.minimum_pitch > settings.maximum_pitch or settings.minimum_distance > settings.maximum_distance:
+        raise RuntimeError(f"Camera '{obj.name}' orbit minimums cannot exceed their maximums")
+    return {
+        'mode': 'orbit',
+        'pivot': list(transform_vector(transformation_matrix, settings.pivot)),
+        'minimumPitch': round5(math.degrees(settings.minimum_pitch)),
+        'maximumPitch': round5(math.degrees(settings.maximum_pitch)),
+        'minimumDistance': settings.minimum_distance,
+        'maximumDistance': settings.maximum_distance,
+        'panLimit': settings.pan_limit / 100,
+        'verticalPanLimit': settings.vertical_pan_limit / 100,
+    }
+
+
 def camera_component_from_object(obj, scene):
     camera = obj.data
 
@@ -2980,8 +3000,10 @@ def camera_component_from_object(obj, scene):
         if not math.isfinite(value) or value <= 0.0:
             raise RuntimeError(f"Camera '{obj.name}' has invalid depth-of-field value '{name}': {value}")
 
+    navigation = camera_navigation(obj)
     return {
         'type': 'camera',
+        **({'navigation': navigation} if navigation else {}),
         'aspect': float(aspect),
         'fieldOfView': float(field_of_view),
         'clipPlanes': [clip_start, clip_end],
@@ -5269,6 +5291,60 @@ class SCENE_PT_luz_sets(Panel):
             row.operator('scene.luz_edit_set', text='Show All', icon='HIDE_OFF').action = 'show'
 
 
+class LuzCameraNavigation(PropertyGroup):
+    mode: EnumProperty(
+        name='Mode',
+        items=[('free', 'Free', 'Look and move freely'), ('orbit', 'Orbit', 'Rotate around a fixed world point')],
+        default='free',
+        options=set(),
+    )
+    pivot: FloatVectorProperty(
+        name='Pivot',
+        subtype='TRANSLATION',
+        unit='LENGTH',
+        description='World position in Blender coordinates',
+        options=set(),
+    )
+    minimum_pitch: FloatProperty(
+        name='Minimum Pitch',
+        subtype='ANGLE',
+        min=math.radians(-89.99),
+        max=math.radians(89.99),
+        default=math.radians(-85),
+        description='Lowest viewing angle from horizontal. Negative angles look down',
+        options=set(),
+    )
+    maximum_pitch: FloatProperty(
+        name='Maximum Pitch',
+        subtype='ANGLE',
+        min=math.radians(-89.99),
+        max=math.radians(89.99),
+        default=math.radians(-30),
+        description='Highest viewing angle from horizontal',
+        options=set(),
+    )
+    minimum_distance: FloatProperty(name='Minimum Distance', subtype='DISTANCE', min=0.0001, default=1, options=set())
+    maximum_distance: FloatProperty(name='Maximum Distance', subtype='DISTANCE', min=0.0001, default=100, options=set())
+    pan_limit: FloatProperty(
+        name='Pan Limit',
+        subtype='PERCENTAGE',
+        min=0,
+        max=100,
+        default=70,
+        description='How far the pivot can move from the screen center toward each edge. Zero locks it to the center',
+        options=set(),
+    )
+    vertical_pan_limit: FloatProperty(
+        name='Vertical Cap',
+        subtype='PERCENTAGE',
+        min=0,
+        max=100,
+        default=25,
+        description='Additional maximum vertical pan as a percentage of camera distance',
+        options=set(),
+    )
+
+
 class LuzObjectSettings(PropertyGroup):
     preview_only: BoolProperty(
         name='Exclude from export', get=get_property('luz_preview_only', False), set=set_property('luz_preview_only')
@@ -5446,6 +5522,39 @@ class OBJECT_PT_luz_export(Panel):
         action = obj.animation_data.action if obj.animation_data else None
         if action:
             self.layout.prop(action.luz, 'playback', text=action.name)
+
+
+class DATA_PT_luz_navigation(Panel):
+    bl_label = 'luz Navigation'
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = 'data'
+
+    @classmethod
+    def poll(cls, context):
+        return context.object is not None and context.object.type == 'CAMERA'
+
+    def draw(self, context):
+        obj = context.object
+        settings = obj.luz_navigation
+        layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+        layout.prop(settings, 'mode')
+        if settings.mode != 'orbit':
+            return
+        if obj.data.type != 'PERSP':
+            layout.label(text='Orbit requires a perspective lens', icon='ERROR')
+        if camera_tracking_constraint(obj):
+            layout.label(text='Track To overrides navigation', icon='INFO')
+        layout.prop(settings, 'pivot')
+        for field in ('pitch', 'distance'):
+            column = layout.column(align=True)
+            column.alert = getattr(settings, 'minimum_' + field) > getattr(settings, 'maximum_' + field)
+            column.prop(settings, 'minimum_' + field)
+            column.prop(settings, 'maximum_' + field)
+        layout.prop(settings, 'pan_limit')
+        layout.prop(settings, 'vertical_pan_limit')
 
 
 class DATA_PT_luz_light(Panel):
@@ -5727,6 +5836,7 @@ def menu_func_export(self, context):
 classes = (
     LuzExportSettings,
     LuzObjectSettings,
+    LuzCameraNavigation,
     LuzSoundSettings,
     OBJECT_OT_luz_edit_sound,
     OBJECT_OT_luz_open_sound,
@@ -5753,6 +5863,7 @@ classes = (
     SCENE_PT_luz_interaction,
     SCENE_PT_luz_export,
     OBJECT_PT_luz_export,
+    DATA_PT_luz_navigation,
     DATA_PT_luz_light,
     WORLD_PT_luz_environment,
 )
@@ -5777,6 +5888,7 @@ def register():
     bpy.types.Scene.luz_sets = CollectionProperty(type=LuzSceneSet)
     bpy.types.Scene.luz_initial_set = StringProperty(name='Initial Set')
     bpy.types.Object.luz = PointerProperty(type=LuzObjectSettings)
+    bpy.types.Object.luz_navigation = PointerProperty(type=LuzCameraNavigation)
     bpy.types.Action.luz = PointerProperty(type=LuzActionSettings)
     bpy.types.World.luz = PointerProperty(type=LuzWorldSettings)
     bpy.types.TOPBAR_MT_file_export.append(menu_func_export)
@@ -5799,6 +5911,7 @@ def unregister():
     del bpy.types.Scene.luz_initial_set
     del bpy.types.Scene.luz_sets
     del bpy.types.Scene.luz_signals
+    del bpy.types.Object.luz_navigation
     del bpy.types.Object.luz
     del bpy.types.Scene.luz_rigid_body_interaction_enabled
     del bpy.types.Scene.luz_export
