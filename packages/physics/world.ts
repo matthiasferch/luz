@@ -510,6 +510,11 @@ export class PhysicsWorld {
     }
 
     this.setObjects(bodies, colliders)
+
+    for (const body of bodies) {
+      body.impactSpeed = 0
+    }
+
     this.solveContinuous(bodies)
 
     this.deltaTime = deltaTime

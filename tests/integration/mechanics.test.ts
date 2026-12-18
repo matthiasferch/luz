@@ -8,7 +8,9 @@ import type { MechanismSettings, SensorMechanic, SignalReference } from '@luz/fo
 
 const signal = (entityPath: string, mechanic: string): SignalReference => ({ entityPath, mechanic, output: 'active' })
 
-const createSensor = (acceptedPaths: string[], extents: [number, number, number]): SensorMechanic => ({
+type PresenceSensor = Extract<SensorMechanic, { subtype: 'presence' }>
+
+const createSensor = (acceptedPaths: string[], extents: [number, number, number]): PresenceSensor => ({
   type: 'sensor',
   subtype: 'presence',
   shape: { type: 'box', extents },
@@ -101,6 +103,103 @@ const advance = (scene: Scene, seconds: number) => {
 }
 
 describe('Mechanics', () => {
+  it('carries released boxes between supports at constant speed and cancels transit on reset', async () => {
+    const scene = await Scene.deserialize({
+      entities: {
+        Floor: {
+          components: {
+            surface: createMechanism({
+              type: 'support',
+              subtype: 'conveyor',
+              halfSize: [1, 1],
+              height: 0,
+              speed: 2,
+              route: [
+                [0, 0, 0],
+                [0, 1, 0],
+                [3, 1, 0]
+              ]
+            })
+          }
+        },
+        Landing: {
+          translation: [3, 1, 0],
+          components: { surface: createMechanism({ type: 'support', subtype: 'surface', halfSize: [1, 1], height: 0 }) }
+        },
+        Cube: createMovable(0, 0)
+      }
+    })
+    const { mechanics, entities } = scene
+
+    expect(mechanics.readSignal(signal('Floor', 'surface'))).to.equal(true)
+    expect(mechanics.beginDrag('Cube')).to.equal(true)
+    mechanics.endDrag(true)
+    mechanics.update(1)
+    expect(entities.Cube.translation.y).to.be.closeTo(0.3, 0.0001)
+    expect(mechanics.beginDrag('Cube')).to.equal(true)
+    mechanics.endDrag()
+    mechanics.update(0.75)
+    expect(entities.Cube.translation.x).to.be.closeTo(0.5, 0.0001)
+    expect(mechanics.beginDrag('Cube')).to.equal(false)
+    mechanics.update(1.25)
+    expect(mechanics.beginDrag('Cube')).to.equal(true)
+    expect(mechanics.slide('Cube', 3.5, 0)).to.equal(true)
+    mechanics.endDrag()
+    scene.resetSimulation()
+    mechanics.beginDrag('Cube')
+    mechanics.endDrag()
+    mechanics.update(0.75)
+    scene.resetSimulation()
+    mechanics.update(1)
+    expect(entities.Cube.translation.x).to.equal(0)
+    expect(mechanics.beginDrag('Cube')).to.equal(true)
+  })
+  it('rejects discontinuous conveyor returns and routes that cannot advance', () => {
+    const belt: Extract<MechanismSettings, { subtype: 'conveyor' }> = {
+      type: 'support',
+      subtype: 'conveyor',
+      halfSize: [1, 1],
+      height: 0,
+      speed: 1,
+      route: [
+        [0, 0, 0],
+        [1, 0, 0],
+        [2, 0, 0]
+      ]
+    }
+    const source = signal('Switch', 'sensor')
+
+    expect(() => new Mechanism({ ...belt, speed: 0 })).to.throw('speed')
+    expect(() => new Mechanism({ ...belt, route: [[0, 0, 0]] })).to.throw('route')
+    expect(
+      () =>
+        new Mechanism({
+          ...belt,
+          diverter: {
+            source,
+            index: 1,
+            returnRoute: [
+              [1, 0, 0],
+              [2, 0, 0]
+            ]
+          }
+        })
+    ).to.throw('return route')
+    expect(
+      () =>
+        new Mechanism({
+          ...belt,
+          diverter: {
+            source,
+            index: 0,
+            returnRoute: [
+              [0, 0, 0],
+              [0, 0, 0]
+            ]
+          }
+        })
+    ).to.throw('return route')
+  })
   it('runs continuous input once per simulated step including catch-up frames', () => {
     const scene = new Scene()
     const steps: number[] = []
@@ -524,7 +623,7 @@ const createCondition = (operation: 'all' | 'any' | 'not', inputs: SignalReferen
     releaseDelay: 0
   })
 
-const createDetectionScene = (test: SensorMechanic['test'], x = 0.8, minimumCount = 1) =>
+const createDetectionScene = (test: PresenceSensor['test'], x = 0.8, minimumCount = 1) =>
   Scene.deserialize({
     gravity: [0, 0, 0],
     signals: { occupied: signal('Detector', 'sensor') },
@@ -550,6 +649,40 @@ const createDetectionScene = (test: SensorMechanic['test'], x = 0.8, minimumCoun
   })
 
 describe('General signals', () => {
+  it('pulses once per impact and suppresses light contacts and rebounds during cooldown', async () => {
+    const settings = { type: 'sensor', subtype: 'impact', minimumSpeed: 1, cooldown: 0.2 } as const
+    const scene = await Scene.deserialize({
+      entities: {
+        Crate: {
+          components: {
+            body: { type: 'body', motionType: 'dynamic', volume: { type: 'sphere', radius: 0.3 } },
+            hit: createMechanism(settings)
+          }
+        }
+      }
+    })
+    const body = Object.values(scene.entities.Crate.components).find(isBody)!
+    const step = (speed: number) => {
+      body.impactSpeed = speed
+
+      scene.mechanics.update(0.05)
+
+      return scene.mechanics.readSignal(signal('Crate', 'hit'))
+    }
+
+    expect([step(0.1), step(1), step(2), step(0), step(2), step(2)]).to.deep.equal([
+      false,
+      true,
+      false,
+      false,
+      false,
+      true
+    ])
+    scene.mechanics.reset()
+    expect(step(1)).to.equal(true)
+    expect(() => new Mechanism({ ...settings, minimumSpeed: 0 })).to.throw()
+    expect(() => new Mechanism({ ...settings, cooldown: -1 })).to.throw()
+  })
   it('detects dynamic bodies with overlap, center, foot point, and containment tests', async () => {
     for (const [test, x, isExpected] of [
       ['overlap', 0.8, true],

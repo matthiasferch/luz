@@ -4198,6 +4198,19 @@ def resolve_mechanism_path(target, paths):
     return '/'.join(name.replace('~', '~0').replace('/', '~1') for name in paths[target])
 
 
+def conveyor_points(owner, curve):
+    if not curve or curve.type != 'CURVE' or len(curve.data.splines) != 1:
+        raise RuntimeError(f"Conveyor '{owner.name}' needs a single open poly curve for each path")
+    spline = curve.data.splines[0]
+    if spline.type != 'POLY' or spline.use_cyclic_u or len(spline.points) < 2:
+        raise RuntimeError(f"Conveyor '{owner.name}' needs open poly paths with two or more points")
+    result = []
+    for point in spline.points:
+        position = curve.matrix_world @ point.co.xyz - owner.matrix_world.translation
+        result.append([round5(position.x), round5(position.z), round5(-position.y)])
+    return result
+
+
 def build_signal_reference(reference, paths):
     path = resolve_mechanism_path(reference.source, paths)
     matches = [item for item in reference.source.luz_mechanisms if item.name == reference.mechanic]
@@ -4330,7 +4343,7 @@ def build_mechanisms(obj, paths, node):
     if not settings_list:
         return {}
     for item in settings_list:
-        if item.subtype in ('material', 'light', 'audio', 'set'):
+        if item.subtype in ('material', 'light', 'audio', 'set', 'impact'):
             continue
         x, y, z = node['rotation'][:3]
         axes = (x, z) if item.subtype == 'drag' else (x, y, z)
@@ -4367,6 +4380,20 @@ def build_mechanisms(obj, paths, node):
             behavior.update(
                 halfSize=[obj.dimensions.x / 2, obj.dimensions.y / 2], height=max(c.z for c in corners) * obj.scale.z
             )
+            if behavior_subtype == 'conveyor':
+                route = conveyor_points(obj, settings.route)
+                behavior.update(speed=settings.conveyor_speed, route=route)
+                if settings.return_route:
+                    returning = conveyor_points(obj, settings.return_route)
+                    if returning[0] not in route[:-1] or returning[-1] != route[0]:
+                        raise RuntimeError(
+                            f"Conveyor '{obj.name}': return path must join the branch point to the start"
+                        )
+                    behavior['diverter'] = dict(
+                        source=build_signal_reference(settings.source, paths),
+                        index=route.index(returning[0]),
+                        returnRoute=returning,
+                    )
         if (behavior_type, behavior_subtype) in (('interaction', 'drag'), ('actuator', 'transform')):
             body = next(
                 (c for c in node['components'].values() if isinstance(c, dict) and c.get('type') == 'body'), None
@@ -4388,6 +4415,10 @@ def build_mechanisms(obj, paths, node):
                 movementAxes=settings.movement_axes,
                 snapStep=settings.snap_step,
             )
+        elif behavior_subtype == 'impact':
+            if not obj.rigid_body or obj.rigid_body.type != 'ACTIVE' or obj.rigid_body.kinematic:
+                raise RuntimeError(f"Impact sensor '{obj.name}' requires a dynamic rigid body")
+            behavior.update(minimumSpeed=settings.minimum_speed, cooldown=settings.cooldown)
         elif behavior_type == 'sensor':
             accepted = list(settings.accepted.all_objects) if settings.accepted else []
             if not accepted:
@@ -4479,9 +4510,15 @@ MECHANISM_TYPES = [
     ('actuator', 'Actuator', 'Drive scene changes from a signal', 500),
 ]
 MECHANISM_SUBTYPES = {
-    'support': [('surface', 'Surface', 'Horizontal rectangular support derived from mesh bounds', 0)],
+    'support': [
+        ('surface', 'Surface', 'Horizontal rectangular support derived from mesh bounds', 0),
+        ('conveyor', 'Conveyor', 'Carry released kinematic boxes along an open poly curve', 9),
+    ],
     'interaction': [('drag', 'Drag', 'Slide a dynamic or kinematic box over connected support surfaces', 1)],
-    'sensor': [('presence', 'Presence', 'Detect accepted objects in a box and emit an active signal', 2)],
+    'sensor': [
+        ('presence', 'Presence', 'Detect accepted objects in a box and emit an active signal', 2),
+        ('impact', 'Impact', 'Pulse when this dynamic body hits another surface', 10),
+    ],
     'condition': [('signal', 'Signal', 'Combine, delay, invert, or latch signals', 3)],
     'actuator': [
         ('transform', 'Transform', 'Translate between two positions from a signal', 4),
@@ -4515,7 +4552,7 @@ ACTIVE_OUTPUT = SIGNAL_OUTPUTS[:1]
 def signal_outputs(item):
     if item.type == 'actuator' and item.subtype in ('transform', 'light', 'material'):
         return SIGNAL_OUTPUTS
-    if item.type in ('interaction', 'sensor', 'condition'):
+    if item.type in ('interaction', 'sensor', 'condition') or item.subtype == 'conveyor':
         return ACTIVE_OUTPUT
     return []
 
@@ -4765,7 +4802,7 @@ def get_editable_sensor_index(obj):
     indices = [
         index
         for index, settings in enumerate(obj.luz_mechanisms)
-        if settings.type == 'sensor' and settings.is_sensor_visible
+        if settings.subtype == 'presence' and settings.is_sensor_visible
     ]
     return obj.luz_sensor_index if obj.luz_sensor_index in indices else next(iter(indices), -1)
 
@@ -4782,7 +4819,7 @@ class OBJECT_OT_luz_edit_sensor(Operator):
         if not obj or not 0 <= self.index < len(obj.luz_mechanisms):
             return {'CANCELLED'}
         settings = obj.luz_mechanisms[self.index]
-        if settings.type != 'sensor':
+        if settings.subtype != 'presence':
             return {'CANCELLED'}
         settings.is_sensor_visible = True
         obj.luz_sensor_index = self.index
@@ -4803,7 +4840,7 @@ class VIEW3D_GGT_luz_sensors(GizmoGroup):
             context.mode == 'OBJECT'
             and context.space_data.overlay.show_overlays
             and any(
-                settings.type == 'sensor' and settings.is_sensor_visible
+                settings.subtype == 'presence' and settings.is_sensor_visible
                 for obj in context.visible_objects
                 for settings in obj.luz_mechanisms
             )
@@ -4818,7 +4855,7 @@ class VIEW3D_GGT_luz_sensors(GizmoGroup):
             (obj.as_pointer(), settings.as_pointer()): (obj, settings, index)
             for obj in context.visible_objects
             for index, settings in enumerate(obj.luz_mechanisms)
-            if settings.type == 'sensor' and settings.is_sensor_visible
+            if settings.subtype == 'presence' and settings.is_sensor_visible
         }
         for key in list(self.sensor_gizmos):
             if key not in sensors:
@@ -4902,6 +4939,9 @@ class LuzMechanicsSettings(PropertyGroup):
         ],
     )
     surface: PointerProperty(name='Starting surface', type=bpy.types.Object)
+    conveyor_speed: FloatProperty(name='Speed', default=1.5, min=0.001, unit='VELOCITY')
+    route: PointerProperty(name='Delivery path', type=bpy.types.Object, poll=lambda self, obj: obj.type == 'CURVE')
+    return_route: PointerProperty(name='Return path', type=bpy.types.Object, poll=lambda self, obj: obj.type == 'CURVE')
     lift_offset: FloatProperty(
         name='Grab lift offset',
         default=0.08,
@@ -4958,6 +4998,16 @@ class LuzMechanicsSettings(PropertyGroup):
     )
     is_latched: BoolProperty(name='Latch until reset')
     is_sensor_visible: BoolProperty(name='Show detection box', default=True, update=redraw_mechanic_views)
+    minimum_speed: FloatProperty(
+        name='Minimum Speed',
+        unit='VELOCITY',
+        min=0.001,
+        default=0.9,
+        description='Minimum closing speed along the contact normal',
+    )
+    cooldown: FloatProperty(
+        name='Cooldown', unit='TIME', min=0, default=0.18, description='Minimum interval between impact pulses'
+    )
     sensor_extents: FloatVectorProperty(
         name='Box half-size', size=3, default=(0.5, 0.5, 0.5), min=0.001, subtype='XYZ', update=redraw_mechanic_views
     )
@@ -5127,6 +5177,13 @@ class OBJECT_PT_luz_mechanics(Panel):
             behavior_subtype = settings.subtype
             if behavior_type == 'support':
                 box.label(text='Horizontal support from mesh bounds.')
+                if behavior_subtype == 'conveyor':
+                    box.prop(settings, 'conveyor_speed')
+                    box.prop(settings, 'route')
+                    box.prop(settings, 'return_route')
+                    if settings.return_route:
+                        box.label(text='Divert to delivery when active')
+                        draw_signal_reference(box, settings.source)
             elif behavior_type == 'interaction':
                 box.label(text='Movement: Surface')
                 box.prop(settings, 'surface')
@@ -5136,6 +5193,9 @@ class OBJECT_PT_luz_mechanics(Panel):
                 box.prop(settings, 'touch_radius')
                 box.prop(settings, 'movement_axes')
                 box.prop(settings, 'snap_step')
+            elif behavior_subtype == 'impact':
+                box.prop(settings, 'minimum_speed')
+                box.prop(settings, 'cooldown')
             elif behavior_type == 'sensor':
                 row = box.row()
                 row.prop(settings, 'is_sensor_visible')
@@ -5195,7 +5255,7 @@ class OBJECT_PT_luz_mechanics(Panel):
                         row.prop(settings, toggle)
                         if getattr(settings, toggle):
                             row.prop(settings, key, text='', slider=field in ('roughness', 'metallic'))
-            if behavior_type in ('sensor', 'condition'):
+            if behavior_subtype in ('presence', 'signal'):
                 box.prop(settings, 'activation_delay')
                 box.prop(settings, 'release_delay')
             if signal_outputs(settings):

@@ -40,6 +40,18 @@
     },
     "easing": {
       "enum": ["linear", "easeIn", "easeOut", "easeInOut"]
+    },
+    "route": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 3,
+        "items": {
+          "type": "number"
+        }
+      }
     }
   },
   "type": "object",
@@ -69,7 +81,9 @@
               "type": "array",
               "minItems": 2,
               "maxItems": 2,
-              "items": { "type": "number" }
+              "items": {
+                "type": "number"
+              }
             },
             "halfSize": {
               "type": "array",
@@ -82,6 +96,63 @@
             },
             "height": {
               "type": "number"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "subtype", "halfSize", "height", "speed", "route"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "support"
+            },
+            "subtype": {
+              "const": "conveyor"
+            },
+            "offset": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "type": "number"
+              }
+            },
+            "halfSize": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "height": {
+              "type": "number"
+            },
+            "speed": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "route": {
+              "$ref": "#/definitions/route"
+            },
+            "diverter": {
+              "type": "object",
+              "required": ["source", "index", "returnRoute"],
+              "additionalProperties": false,
+              "properties": {
+                "source": {
+                  "$ref": "#/definitions/signalReference"
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "returnRoute": {
+                  "$ref": "#/definitions/route"
+                }
+              }
             }
           }
         },
@@ -132,6 +203,17 @@
               "minimum": 0,
               "default": 0
             }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "subtype", "minimumSpeed", "cooldown"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "sensor" },
+            "subtype": { "const": "impact" },
+            "minimumSpeed": { "type": "number", "exclusiveMinimum": 0 },
+            "cooldown": { "type": "number", "minimum": 0 }
           }
         },
         {
@@ -279,7 +361,9 @@
             "subtype": {
               "const": "transform"
             },
-            "yawOffset": { "type": "number" },
+            "yawOffset": {
+              "type": "number"
+            },
             "source": {
               "$ref": "#/definitions/signalReference"
             },

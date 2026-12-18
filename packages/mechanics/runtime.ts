@@ -19,6 +19,13 @@ import { Cuboid, isBody, isCuboid, sweepVolume, CollisionDispatcher, calculateCo
 import type { Body, Collider } from '@luz/physics'
 import { Mechanism, validateMechanismSettings, validateSignalReference } from './mechanism'
 
+interface Shipment {
+  conveyor: Extract<SupportMechanic, { subtype: 'conveyor' }>
+  origin: Vector3
+  index: number
+  isReturning: boolean
+}
+
 interface MaterialTarget extends Component {
   readonly materials: Record<string, unknown>
   readonly materialOverrides: Map<string, MaterialOverrides>
@@ -127,6 +134,8 @@ interface Binding {
   isDesired: boolean
   weight: number
   sensor?: SensorEvaluation
+  impactBody?: Body
+  impactCooldown?: number
   lightTargets?: LightTarget[]
   materialTargets?: MaterialTarget[]
   materialOverrides?: MaterialOverrides
@@ -192,7 +201,7 @@ function getSurfaceFrame(entity: Entity, settings: SupportMechanic) {
 function getOutputs(binding: Binding): SignalReference['output'][] {
   const settings = binding.settings
 
-  if (settings.type === 'support' || settings.subtype === 'audio' || settings.subtype === 'set') {
+  if (settings.subtype === 'surface' || settings.subtype === 'audio' || settings.subtype === 'set') {
     return []
   }
 
@@ -212,6 +221,9 @@ export class MechanicsRuntime {
 
   private entities = new Map<string, Entity>()
   private supports = new Map<string, string>()
+
+  private readonly shipments = new Map<string, Shipment>()
+
   private dragOrigins = new Map<string, Vector3>()
   private colliders: Collider[] = []
   private heldPath?: string
@@ -291,6 +303,12 @@ export class MechanicsRuntime {
       }
 
       if (settings.type === 'support') {
+        if (settings.subtype === 'conveyor' && settings.diverter) {
+          const reference = settings.diverter.source
+
+          inspection.inputs = [{ reference: { ...reference }, isActive: this.getOutput(reference) }]
+        }
+
         const y = inspection.position[1]
         const { cosine, sine, centerX, centerZ } = getSurfaceFrame(entity, settings)
         const width = Math.abs(cosine) * settings.halfSize[0] + Math.abs(sine) * settings.halfSize[1]
@@ -300,7 +318,7 @@ export class MechanicsRuntime {
           minimum: [centerX - width, y + settings.height, centerZ - depth],
           maximum: [centerX + width, y + settings.height, centerZ + depth]
         }
-      } else if (settings.type === 'sensor') {
+      } else if (settings.subtype === 'presence') {
         const center = Vector3.add(entity.translation, new Vector3(settings.offset))
 
         inspection.bounds = {
@@ -315,7 +333,7 @@ export class MechanicsRuntime {
           reference: { ...reference },
           isActive: this.getOutput(reference)
         }))
-      } else {
+      } else if (settings.type === 'actuator') {
         const isActive = this.getOutput(settings.source)
 
         inspection.inputs = [{ reference: { ...settings.source }, isActive }]
@@ -341,7 +359,8 @@ export class MechanicsRuntime {
 
       if (settings.type === 'sensor' || settings.type === 'condition') {
         const isLatched = settings.type === 'condition' && settings.isLatched && binding.isActive
-        const delay = binding.isDesired ? settings.activationDelay : settings.releaseDelay
+        const delay =
+          settings.subtype === 'impact' ? 0 : binding.isDesired ? settings.activationDelay : settings.releaseDelay
 
         inspection.signal = {
           isActive: binding.isActive,
@@ -491,9 +510,18 @@ export class MechanicsRuntime {
         validateMechanismSettings(settings)
 
         const isMaterial = settings.subtype === 'material'
-        const isAppearanceActuator =
-          isMaterial || settings.subtype === 'light' || settings.subtype === 'audio' || settings.subtype === 'set'
-        const type = isMaterial ? `actuator/material/${settings.material}` : `${settings.type}/${settings.subtype}`
+        const isTransformIndependent =
+          settings.subtype === 'impact' ||
+          isMaterial ||
+          settings.subtype === 'light' ||
+          settings.subtype === 'audio' ||
+          settings.subtype === 'set'
+        const type =
+          settings.type === 'support'
+            ? 'support'
+            : isMaterial
+              ? `actuator/material/${settings.material}`
+              : `${settings.type}/${settings.subtype}`
 
         if (
           types.has(type) &&
@@ -506,7 +534,7 @@ export class MechanicsRuntime {
 
         types.add(type)
 
-        if (!isAppearanceActuator && retained.get(settings)?.entity !== entity) {
+        if (!isTransformIndependent && retained.get(settings)?.entity !== entity) {
           const { x, y, z } = entity.rotation
           const isDrag = settings.subtype === 'drag'
           const axes = isDrag ? [x, z] : [x, y, z]
@@ -518,7 +546,7 @@ export class MechanicsRuntime {
           }
         }
 
-        if (!isAppearanceActuator && entity.animationMixer?.hasActiveAnimations) {
+        if (!isTransformIndependent && entity.animationMixer?.hasActiveAnimations) {
           throw new Error(`Mechanism '${path}' cannot also play transform animations`)
         }
 
@@ -605,7 +633,17 @@ export class MechanicsRuntime {
         }
       }
 
-      if (settings.type === 'sensor') {
+      if (settings.subtype === 'impact') {
+        const body = Object.values(entity.components).find(isBody)
+
+        if (body?.motionType !== 'dynamic') {
+          throw new Error(`Impact sensor '${path}' requires a dynamic body`)
+        }
+
+        binding.impactBody = body
+      }
+
+      if (settings.subtype === 'presence') {
         for (const acceptedPath of settings.acceptedPaths) {
           if (!Object.values(this.entities.get(acceptedPath)?.components ?? {}).some(isBody)) {
             throw new Error(`Sensor '${path}/${settings.type}' requires a body at '${acceptedPath}'`)
@@ -630,6 +668,10 @@ export class MechanicsRuntime {
       }
 
       pending.add(binding)
+
+      if (binding.settings.subtype === 'conveyor' && binding.settings.diverter) {
+        visit(this.resolveSignal(binding.settings.diverter.source))
+      }
 
       if (binding.settings.type === 'condition') {
         binding.settings.inputs.forEach((input) => visit(this.resolveSignal(input)))
@@ -688,6 +730,7 @@ export class MechanicsRuntime {
 
     this.blockedReasons.clear()
     this.supports.clear()
+    this.shipments.clear()
     this.dragOrigins.clear()
 
     for (const binding of this.bindings) {
@@ -696,13 +739,20 @@ export class MechanicsRuntime {
 
         if (support && this.entities.get(support) === previous.entities.get(support)) {
           this.supports.set(binding.path, support)
+
+          const shipment = previous.shipments.get(binding.path)
+
+          if (shipment) {
+            this.shipments.set(binding.path, { ...shipment })
+          }
         }
 
         continue
       }
 
       binding.elapsed = 0
-      binding.isActive = false
+      binding.isActive = binding.settings.subtype === 'conveyor'
+      binding.impactCooldown = 0
       binding.isDesired = false
       binding.sensor = undefined
       binding.weight = 0
@@ -748,7 +798,12 @@ export class MechanicsRuntime {
   }
 
   beginDrag(path: string): boolean {
-    if (!this.interactions.has(path) || this.heldPath !== undefined || this.isTurning(this.supports.get(path))) {
+    if (
+      !this.interactions.has(path) ||
+      this.shipments.has(path) ||
+      this.heldPath !== undefined ||
+      this.isTurning(this.supports.get(path))
+    ) {
       return false
     }
 
@@ -797,6 +852,96 @@ export class MechanicsRuntime {
 
     if (path !== undefined) {
       this.setHeld(path, false, isCancelled)
+
+      const support = this.supports.get(path)
+
+      if (support && !isCancelled) {
+        const { settings, entity } = this.getBinding(support, 'support')
+
+        if (settings.subtype === 'conveyor') {
+          const volume = this.getBody(path).volume
+          const bottom = calculateColliderBoundingBox(volume).minimum.y
+          const origin = Vector3.subtract(
+            this.entities.get(path)!.translation,
+            new Vector3([volume.center.x, bottom, volume.center.z])
+          ).add(entity.translation)
+
+          this.shipments.set(path, { conveyor: settings, origin, index: 0, isReturning: false })
+          this.blockedReasons.delete(path)
+        }
+      }
+    }
+  }
+
+  private advanceConveyors(deltaTime: number): void {
+    for (const [path, shipment] of this.shipments) {
+      const { conveyor, origin } = shipment
+      const { diverter, route } = conveyor
+      const entity = this.entities.get(path)!
+
+      let remaining = conveyor.speed * deltaTime
+      let previousBudget: number | undefined
+
+      const start = entity.translation.clone()
+
+      // Consume the full distance even when a tick crosses a junction or several short segments.
+      while (remaining > 0) {
+        const points = shipment.isReturning && diverter ? diverter.returnRoute : route
+        const target = Vector3.add(origin, new Vector3(points[shipment.index]))
+        const displacement = Vector3.subtract(target, entity.translation)
+        const distance = displacement.magnitude
+
+        if (distance > remaining) {
+          entity.translation.add(displacement.scale(remaining / distance))
+          break
+        }
+
+        entity.translation.set(target)
+
+        remaining -= distance
+
+        if (shipment.isReturning && shipment.index === points.length - 1) {
+          // A signal cannot change within one tick. Skip any additional complete laps.
+          if (previousBudget !== undefined) {
+            const lap = previousBudget - remaining
+
+            remaining = lap > 0 ? remaining % lap : 0
+          }
+
+          previousBudget = remaining
+          shipment.isReturning = false
+          shipment.index = 0
+        } else if (!shipment.isReturning && shipment.index === route.length - 1) {
+          this.shipments.delete(path)
+          break
+        }
+
+        if (
+          !shipment.isReturning &&
+          diverter &&
+          shipment.index === diverter.index &&
+          !this.getOutput(diverter.source)
+        ) {
+          shipment.isReturning = true
+          shipment.index = 0
+        }
+
+        shipment.index++
+      }
+
+      this.dragOrigins.set(path, start)
+      this.refreshBody(entity)
+
+      if (!this.shipments.has(path)) {
+        const volume = this.getBody(path).volume
+        const surface = this.findSupport(volume.center, calculateColliderBoundingBox(volume).minimum.y, tolerance)
+
+        if (!surface) {
+          throw new Error(`Conveyor carrying '${path}' must end on a support surface`)
+        }
+
+        this.supports.set(path, surface.path)
+      }
     }
   }
 
@@ -1127,7 +1272,7 @@ export class MechanicsRuntime {
     return true
   }
 
-  private countOccupants(binding: Binding, settings: SensorMechanic): number {
+  private countOccupants(binding: Binding, settings: Extract<SensorMechanic, { subtype: 'presence' }>): number {
     const sensor = new Cuboid({ origin: new Vector3(settings.offset), extents: new Vector3(settings.shape.extents) })
 
     sensor.applyTransform(binding.entity)
@@ -1250,7 +1395,23 @@ export class MechanicsRuntime {
     for (const binding of this.bindings) {
       const settings = binding.settings
 
-      if (settings.type === 'sensor') {
+      if (settings.subtype === 'impact') {
+        binding.impactCooldown = Math.max(0, (binding.impactCooldown ?? 0) - deltaTime)
+
+        const body = binding.impactBody!
+        const isHit =
+          deltaTime > 0 &&
+          !binding.isActive &&
+          binding.impactCooldown <= 1e-8 &&
+          body.isDynamic &&
+          body.impactSpeed >= settings.minimumSpeed
+
+        this.updateSignal(binding, isHit, 0, deltaTime)
+
+        if (isHit) {
+          binding.impactCooldown = settings.cooldown
+        }
+      } else if (settings.subtype === 'presence') {
         const isOccupied = this.countOccupants(binding, settings) >= settings.minimumCount
 
         this.updateSignal(binding, isOccupied, isOccupied ? settings.activationDelay : settings.releaseDelay, deltaTime)
@@ -1361,6 +1522,8 @@ export class MechanicsRuntime {
     }
 
     if (deltaTime > 0) {
+      this.advanceConveyors(deltaTime)
+
       for (const path of this.interactions.keys()) {
         const entity = this.entities.get(path)!
         const body = this.getBody(path)

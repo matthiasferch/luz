@@ -19,6 +19,16 @@ export function validateSignalReference(value: unknown): asserts value is Signal
   }
 }
 
+function validateRoute(points: unknown): asserts points is number[][] {
+  if (
+    !Array.isArray(points) ||
+    points.length < 2 ||
+    points.some((point) => !Array.isArray(point) || point.length !== 3 || !point.every(Number.isFinite))
+  ) {
+    throw new Error('A conveyor route needs at least two finite 3D points')
+  }
+}
+
 export function validateMechanismSettings(value: unknown): asserts value is MechanismSettings {
   const data = readDefinition(value, 'Mechanism settings')
   const fields = new Set(['type', 'subtype'])
@@ -72,7 +82,47 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
 
   switch (data.type) {
     case 'support':
-      requireChoice('subtype', ['surface'])
+      requireChoice('subtype', ['surface', 'conveyor'])
+
+      if (data.subtype === 'conveyor') {
+        requireNumber('speed', 0, true)
+        fields.add('route')
+        validateRoute(data.route)
+
+        if ('diverter' in data) {
+          fields.add('diverter')
+
+          const diverter = readDefinition(data.diverter, 'Conveyor diverter')
+          const { index, returnRoute } = diverter
+
+          validateSignalReference(diverter.source)
+          validateRoute(returnRoute)
+
+          if (
+            Object.keys(diverter).some((key) => !['source', 'index', 'returnRoute'].includes(key)) ||
+            typeof index !== 'number' ||
+            !Number.isInteger(index) ||
+            index < 0 ||
+            index >= data.route.length - 1
+          ) {
+            throw new Error('Invalid conveyor junction')
+          }
+
+          const junction = data.route[index]
+          const start = data.route[0]
+
+          if (
+            returnRoute[0].some((value, axis) => value !== junction[axis]) ||
+            returnRoute[returnRoute.length - 1].some((value, axis) => value !== start[axis]) ||
+            ![...data.route.slice(0, index + 1), ...returnRoute].some((point) =>
+              point.some((value, axis) => value !== start[axis])
+            )
+          ) {
+            throw new Error('Conveyor return route must connect the junction to the start and have positive length')
+          }
+        }
+      }
+
       requireVector('halfSize', 2, true)
 
       if ('offset' in data) {
@@ -103,7 +153,14 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
 
       break
     case 'sensor': {
-      requireChoice('subtype', ['presence'])
+      requireChoice('subtype', ['presence', 'impact'])
+
+      if (data.subtype === 'impact') {
+        requireNumber('minimumSpeed', 0, true)
+        requireNumber('cooldown')
+        break
+      }
+
       fields.add('shape')
       fields.add('acceptedPaths')
 

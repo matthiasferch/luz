@@ -610,6 +610,18 @@ export class CollisionSolver {
           }
 
           const impactSpeed = Vector3.calculateDotProduct(calculateRelativeVelocity(), normal)
+
+          // Sample before impulses change the contact velocities on subsequent iterations.
+          if (isWarmStartEnabled && impactSpeed < 0) {
+            if (firstBody.isDynamic) {
+              firstBody.impactSpeed = Math.max(firstBody.impactSpeed, -impactSpeed)
+            }
+
+            if (secondBody?.isDynamic) {
+              secondBody.impactSpeed = Math.max(secondBody.impactSpeed, -impactSpeed)
+            }
+          }
+
           const isRestingContact = this.isRestingSupportManifold(manifold, normal)
           const restitution =
             isRestingContact || impactSpeed > -0.5

@@ -112,6 +112,8 @@ export class Body extends Component {
   readonly angularVelocity: Vector3
   readonly angularCorrection: Vector3
 
+  /** Largest normal closing speed at a contact in the last physics step, in m/s. */
+  impactSpeed = 0
   isSleeping: boolean = false
   sleepFrames: number = 0
   wakeRevision: number = 0
@@ -272,6 +274,7 @@ export class Body extends Component {
   }
 
   resetMotion() {
+    this.impactSpeed = 0
     this.kinematicTarget = undefined
 
     this.force.reset()

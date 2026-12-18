@@ -6,14 +6,33 @@ export interface SignalReference {
   output: 'active' | 'inactive' | 'transition'
 }
 
-export interface SupportMechanic {
+interface SupportBounds {
   type: 'support'
-  subtype: 'surface'
   // Local X/Z displacement from the pivot in world units.
   offset?: Tuple2
   halfSize: Tuple2
   height: number
 }
+
+interface SurfaceSupport extends SupportBounds {
+  subtype: 'surface'
+}
+
+interface Diverter {
+  source: SignalReference
+  index: number
+  returnRoute: Tuple3[]
+}
+
+interface ConveyorSupport extends SupportBounds {
+  subtype: 'conveyor'
+  speed: number
+  // Local contact points, from the loading surface to the receiving surface.
+  route: Tuple3[]
+  diverter?: Diverter
+}
+
+export type SupportMechanic = SurfaceSupport | ConveyorSupport
 
 export interface InteractionMechanic {
   type: 'interaction'
@@ -38,7 +57,16 @@ export interface InteractionMechanic {
   snapStep?: number
 }
 
-export interface SensorMechanic {
+export type SensorMechanic = PresenceSensor | ImpactSensor
+
+interface ImpactSensor {
+  type: 'sensor'
+  subtype: 'impact'
+  minimumSpeed: number
+  cooldown: number
+}
+
+interface PresenceSensor {
   type: 'sensor'
   subtype: 'presence'
   shape: { type: 'box'; extents: Tuple3 }

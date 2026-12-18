@@ -11,17 +11,19 @@ Multiple sensors, conditions, set actuators, audio actuators and material actuat
 limited to one per entity. Held objects, signal values, timers, and latches are
 transient and do not serialize.
 
-| Interface / type                               | Purpose                                                                                                                |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `SupportMechanic` / `support` + `surface`      | Horizontal rectangular support; world X/Z half-size and top height relative to the entity origin.                      |
-| `InteractionMechanic` / `interaction` + `drag` | Surface-constrained dragging of a dynamic or kinematic cuboid, starting on `surfacePath`.                              |
-| `SensorMechanic` / `sensor` + `presence`       | Owns a box volume and counts accepted bodies using center, foot-point, overlap, or containment tests. Emits `active`.  |
-| `ConditionMechanic` / `condition` + `signal`   | ALL, ANY, or NOT of referenced signals, with activation/release delays and optional latch until reset. Emits `active`. |
-| `TransformActuator` / `actuator` + `transform` | Translates and turns a body, carrying supported kinematic objects.                                                     |
-| `LightActuator` / `actuator` + `light`         | Controls intensity, color, range and spotlight cones from a signal.                                                    |
-| `MaterialActuator` / `actuator` + `material`   | Overrides color, emission, roughness and metallic on a named material.                                                 |
-| `AudioActuator` / `actuator` + `audio`         | Plays a named sound when a signal changes or loops it while the signal is active.                                      |
-| `SetActuator` / `actuator` + `set`             | Switches to a target scene set on a rising signal.                                                                     |
+| Interface / type                               | Purpose                                                                                                                     |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `SupportMechanic` / `support` + `surface`      | Horizontal rectangular support; world X/Z half-size and top height relative to the entity origin.                           |
+| `SupportMechanic` / `support` + `conveyor`     | Moves released kinematic drag objects along a path. Emits `active` while running, including when empty.                     |
+| `InteractionMechanic` / `interaction` + `drag` | Surface-constrained dragging of a dynamic or kinematic cuboid, starting on `surfacePath`.                                   |
+| `SensorMechanic` / `sensor` + `presence`       | Owns a box volume and counts accepted bodies using center, foot-point, overlap, or containment tests. Emits `active`.       |
+| `SensorMechanic` / `sensor` + `impact`         | Pulses `active` for one step when a dynamic body hits a surface at or above `minimumSpeed` (m/s). `cooldown` is in seconds. |
+| `ConditionMechanic` / `condition` + `signal`   | ALL, ANY, or NOT of referenced signals, with activation/release delays and optional latch until reset. Emits `active`.      |
+| `TransformActuator` / `actuator` + `transform` | Translates and turns a body, carrying supported kinematic objects.                                                          |
+| `LightActuator` / `actuator` + `light`         | Controls intensity, color, range and spotlight cones from a signal.                                                         |
+| `MaterialActuator` / `actuator` + `material`   | Overrides color, emission, roughness and metallic on a named material.                                                      |
+| `AudioActuator` / `actuator` + `audio`         | Plays a named sound when a signal changes or loops it while the signal is active.                                           |
+| `SetActuator` / `actuator` + `set`             | Switches to a target scene set on a rising signal.                                                                          |
 
 Transform, light and material actuators accept an **Activation duration** (`activationDuration`, seconds) and **Easing** (`easing`). Choose **Linear** (`linear`, default), **Ease In** (`easeIn`, quadratic), **Ease Out** (`easeOut`, quadratic), or **Ease In Out** (`easeInOut`, smoothstep). Release runs the same curve backward. A signal that changes mid-transition reverses from the current point. Pausing freezes progress and reset restores the authored values.
 
@@ -120,10 +122,15 @@ fit inside the box. A sensor needs no physical collider of its own.
    **Show detection box** controls the viewport display only; it does not disable
    detection or change exports. The object's ordinary Empty display is separate.
    These gizmos add no mesh objects or exported geometry.
+   For collisions, add **Sensor → Impact** to a dynamic rigid body. The solver
+   measures closing speed along the contact normal, including rotation. The
+   sensor emits a one-step pulse on the next fixed update. All contacts on
+   that body in a step share the strongest hit. Use **Minimum Speed** to
+   ignore gentle contacts and **Cooldown** to suppress rapid rebounds.
 4. Add **Condition → Signal** where needed. Choose ALL/ANY/NOT and add inputs. Every
-   input selects **Entity → Mechanic → Output**. The picker lists drag interactions,
-   sensors, conditions and transform, light and material actuators. Support surfaces
-   and audio actuators have no signal outputs.
+   input selects **Entity → Mechanic → Output**. The picker lists conveyors, drag interactions,
+   sensors, conditions and transform, light and material actuators. Ordinary support surfaces, audio actuators
+   and set actuators have no signal outputs.
    Enable **Latch until reset** for persistent conditions.
 5. Add **Actuator → Transform**, **Light** or **Material**, choose its source signal,
    and set motion, light or material properties. Lift decks can combine a
@@ -136,6 +143,20 @@ and bakes sensor-object scale into box dimensions and offsets. Runtime dimension
 are in world units. Connections use mechanic names. Update connections after
 renaming mechanics. Object references use Blender pickers and export as escaped
 scene paths (`~0` for `~`, `~1` for `/`). Behaviors run in luz, not Blender playback.
+
+## Conveyor supports
+
+Choose **Support → Conveyor** on a stationary mesh. The mesh bounds define its intake.
+Assign a single open **Poly** curve as the delivery path. Start at the loading surface and
+end on a support with enough room for the whole box. The exporter stores the path as local
+foot positions in `route`. The runtime follows the segments at `speed` world units per second,
+keeping the box upright and preventing dragging during transport. Lay out the route clear of
+obstacles and other cargo. The path prescribes motion and does not simulate belt friction.
+
+For a loop, assign a second open Poly curve as the return path. Snap its start to an
+intermediate delivery vertex and its end to the first delivery vertex. At that junction,
+the active signal selects delivery. Otherwise the object travels back and tries again.
+The signal is sampled once per pass. Reset clears transit and restores the authored pose.
 
 ## Runtime inspection
 
