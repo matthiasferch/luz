@@ -58,6 +58,8 @@ export type {
   PlaybackMode,
   PrimitiveTopology,
   ReflectorDefinition,
+  SceneContentDefinition,
+  SceneSetDefinition,
   SceneDefinition,
   SkeletalClip,
   SkeletalDocument,
@@ -326,6 +328,7 @@ export type { OverlayCategory } from '@luz/graphics'
 
 export {
   DEFAULT_RENDERING_SETTINGS,
+  SCREEN_REFLECTION_QUALITY,
   SHADOW_RESOLUTIONS,
   DEFAULT_ENVIRONMENT_SETTINGS,
   createRenderingSettings,
@@ -350,6 +353,7 @@ export type {
   ShadowSettings,
   ShadowQuality,
   PlanarReflectionSettings,
+  ScreenReflectionSettings,
   AntialiasingSettings,
   AmbientOcclusionSettings,
   VolumetricLightingSettings,
@@ -414,6 +418,7 @@ export type {
   ActuatorMechanic,
   TransformActuator,
   AudioActuator,
+  SetActuator,
   LightActuator,
   MaterialActuator,
   MechanismSettings,

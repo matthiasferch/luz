@@ -3359,6 +3359,7 @@ class EntityHierarchyExporter:
         return result
 
     def forest(self, objects, document, standalone=False, collection_source=False, offset=None):
+        scopes = {} if standalone or collection_source else scene_set_members(self.context.scene)
         members = set(objects)
         included = set()
         for obj in members:
@@ -3431,7 +3432,10 @@ class EntityHierarchyExporter:
                 if reflector:
                     self.add_generated_component(components, 'Reflector', reflector)
                 for index, vertices in enumerate(polygons):
-                    self.colliders[f'{key}_collider_{index}'] = {'type': 'polygon', 'vertices': vertices}
+                    collider_name = f'{key}_collider_{index}'
+                    self.colliders[collider_name] = {'type': 'polygon', 'vertices': vertices}
+                    if obj in scopes:
+                        self.collider_sets[collider_name] = scopes[obj]
             elif visible and obj.type == 'CAMERA':
                 components[obj.data.name] = camera_component_from_object(obj, self.context.scene)
             elif visible and obj.type == 'LIGHT':
@@ -3462,13 +3466,19 @@ class EntityHierarchyExporter:
             return result
 
         entities = {name: build(obj, (name,)) for name, obj in self.keys(roots).items()}
+        scoped_paths = {
+            key: {obj: path for obj, path in paths.items() if obj not in scopes or scopes[obj] == key}
+            for key in {None, *scopes.values()}
+        }
         for obj, node in mechanism_nodes:
-            mechanisms = build_mechanisms(obj, paths, node)
+            mechanisms = build_mechanisms(obj, scoped_paths[scopes.get(obj)], node)
             if mechanisms and (standalone or collection_source):
                 raise RuntimeError('Mechanics require a whole-scene export; collection instances are not supported')
             for name, mechanism in mechanisms.items():
                 node['components'][name] = mechanism
         for obj, node, constraint in tracking_cameras:
+            if constraint.target in paths and constraint.target not in scoped_paths[scopes.get(obj)]:
+                raise RuntimeError('Camera tracking cannot cross set boundaries')
             target_path = paths.get(constraint.target)
             if target_path is None:
                 print(
@@ -3485,7 +3495,9 @@ class EntityHierarchyExporter:
             node['components'][obj.data.name]['trackTargetPath'] = '/'.join(tokens)
             self.tracking_constraints[id(node)] = constraint
         if not standalone and not collection_source:
-            self.signals = build_scene_signals(self.context.scene, paths)
+            self.scene_paths = paths
+            self.scopes = scopes
+            self.signals = build_scene_signals(self.context.scene, paths, scopes)
         return entities
 
     @staticmethod
@@ -3882,6 +3894,7 @@ def _export_luz_scene(
         animation_source,
         in_place,
     )
+    writer.collider_sets = {}
     entities = writer.forest(context.scene.objects, writer.filepath)
     if not entities:
         raise RuntimeError('No entities found to export (check visibility filter).')
@@ -3896,12 +3909,12 @@ def _export_luz_scene(
         else [0, 0, 0],
     }
     scene_data['isRigidBodyInteractionEnabled'] = getattr(context.scene, 'luz_rigid_body_interaction_enabled', True)
-    if getattr(writer, 'signals', None):
+    if writer.signals:
         scene_data['signals'] = writer.signals
-        if completion_signal := getattr(context.scene, 'luz_completion_signal', ''):
-            scene_data['completionSignal'] = completion_signal
     if writer.colliders:
         scene_data['colliders'] = writer.colliders
+    if getattr(context.scene, 'luz_sets', None):
+        export_sets(context.scene, writer, scene_data)
     write_export_status(writer.filepath, 'Exporting environment from Blender')
     environment = export_world_environment(context.scene.world, writer.filepath)
     if environment:
@@ -4005,7 +4018,11 @@ def export_luz_scene(
     scene_filepath = ensure_extension(scene_filepath, '.scene.json')
     write_export_status(scene_filepath, 'Preparing Blender export')
     try:
-        with stage_export(scene_filepath) as prepared, animation_export_state(context, bake_animation):
+        with (
+            stage_export(scene_filepath) as prepared,
+            show_export_sets(context),
+            animation_export_state(context, bake_animation),
+        ):
             _export_luz_scene(
                 context,
                 prepared,
@@ -4169,16 +4186,91 @@ def build_signal_reference(reference, paths):
     return dict(entityPath=path, mechanic=reference.mechanic, output=reference.output)
 
 
-def build_scene_signals(scene, paths):
+def build_scene_signals(scene, paths, scopes=None, key=None):
     result = {}
     for reference in getattr(scene, 'luz_signals', ()):
+        if scopes is not None and scopes.get(reference.source) != key:
+            continue
         if not reference.name.strip() or reference.name in result:
-            raise RuntimeError('Exported signal names must be nonempty and unique')
+            raise RuntimeError('Exported signal names must be nonempty and unique within each set')
         result[reference.name] = build_signal_reference(reference, paths)
-    completion_signal = getattr(scene, 'luz_completion_signal', '')
-    if completion_signal and completion_signal not in result:
-        raise RuntimeError(f"Scene completion references unknown signal '{completion_signal}'")
     return result
+
+
+def scene_set_members(scene):
+    scopes = {}
+    keys = set()
+    for entry in getattr(scene, 'luz_sets', ()):
+        if not entry.name.strip() or entry.name in keys:
+            raise RuntimeError('Set keys must be nonempty and unique')
+        keys.add(entry.name)
+        if not entry.collection or entry.collection not in scene.collection.children_recursive:
+            raise RuntimeError(f"Choose a collection in this scene for set '{entry.name}'")
+        for obj in entry.collection.all_objects:
+            if obj in scopes:
+                raise RuntimeError(f"'{obj.name}' belongs to multiple sets")
+            scopes[obj] = entry.name
+    if keys and scene.luz_initial_set not in keys:
+        raise RuntimeError('Choose an initial set')
+    for obj in scene.objects:
+        if obj.parent and scopes.get(obj) != scopes.get(obj.parent):
+            raise RuntimeError(f'Parent and child must belong to the same set: {obj.name}')
+    return scopes
+
+
+def export_sets(scene, writer, document):
+    paths = writer.scene_paths
+    scopes = writer.scopes
+    document['initialSet'] = scene.luz_initial_set
+    sets = document['sets'] = {}
+    for entry in scene.luz_sets:
+        key = entry.name
+        content = sets[key] = dict(name=entry.label.strip() or key, entities={})
+        if entry.camera:
+            if entry.camera.type != 'CAMERA' or scopes.get(entry.camera, key) != key:
+                raise RuntimeError(f"Choose a shared camera or a camera in '{key}'")
+            content['camera'] = resolve_mechanism_path(entry.camera, paths)
+        signals = build_scene_signals(scene, paths, scopes, key)
+        if signals.keys() & writer.signals.keys():
+            raise RuntimeError('Set signals conflict with shared signals')
+        if signals:
+            content['signals'] = signals
+    for obj, path in paths.items():
+        if obj in scopes and len(path) == 1:
+            sets[scopes[obj]]['entities'][path[0]] = document['entities'].pop(path[0])
+    for name, key in writer.collider_sets.items():
+        sets[key].setdefault('colliders', {})[name] = document['colliders'].pop(name)
+    for key, content in sets.items():
+        if not content['entities']:
+            raise RuntimeError(f"Set '{key}' contains no exported entities")
+
+
+def set_layers(context):
+    collections = {item.collection: item.name for item in getattr(context.scene, 'luz_sets', ()) if item.collection}
+
+    def walk(layer):
+        if layer.collection in collections:
+            yield layer, collections[layer.collection]
+        for child in layer.children:
+            yield from walk(child)
+
+    yield from walk(context.view_layer.layer_collection)
+
+
+@contextmanager
+def show_export_sets(context):
+    hidden = [layer for layer, _ in set_layers(context) if layer.hide_viewport]
+    try:
+        for layer in hidden:
+            layer.hide_viewport = False
+        if hidden:
+            context.view_layer.update()
+        yield
+    finally:
+        for layer in hidden:
+            layer.hide_viewport = True
+        if hidden:
+            context.view_layer.update()
 
 
 MATERIAL_OVERRIDES = {
@@ -4216,7 +4308,7 @@ def build_mechanisms(obj, paths, node):
     if not settings_list:
         return {}
     for item in settings_list:
-        if item.subtype in ('material', 'light', 'audio'):
+        if item.subtype in ('material', 'light', 'audio', 'set'):
             continue
         x, y, z = node['rotation'][:3]
         axes = (x, z) if item.subtype == 'drag' else (x, y, z)
@@ -4234,7 +4326,11 @@ def build_mechanisms(obj, paths, node):
         type_key = (behavior_type, behavior_subtype, settings.material if behavior_subtype == 'material' else None)
         if behavior_subtype not in {item[0] for item in MECHANISM_SUBTYPES.get(behavior_type, [])}:
             raise RuntimeError(f"Mechanism '{obj.name}/{name}': choose a valid Type and Subtype")
-        if type_key in types and behavior_type not in ('sensor', 'condition') and behavior_subtype != 'audio':
+        if (
+            type_key in types
+            and behavior_type not in ('sensor', 'condition')
+            and behavior_subtype not in ('audio', 'set')
+        ):
             raise RuntimeError(f"Duplicate {behavior_type}/{behavior_subtype} on '{obj.name}'")
         types.add(type_key)
         behavior = dict(type=behavior_type, subtype=behavior_subtype)
@@ -4242,8 +4338,10 @@ def build_mechanisms(obj, paths, node):
             if obj.type != 'MESH':
                 raise RuntimeError(f"Support surface '{obj.name}' must be a mesh")
             corners = [mathutils.Vector(corner) for corner in obj.bound_box]
-            if any(abs(min(c[axis] for c in corners) + max(c[axis] for c in corners)) > 1e-5 for axis in (0, 1)):
-                raise RuntimeError(f"Support surface '{obj.name}' must have a centered origin in X and Y")
+            center = sum(corners, mathutils.Vector((0, 0, 0))) / len(corners)
+            offset = [round5(center.x * obj.scale.x), round5(-center.y * obj.scale.y)]
+            if any(offset):
+                behavior['offset'] = offset
             behavior.update(
                 halfSize=[obj.dimensions.x / 2, obj.dimensions.y / 2], height=max(c.z for c in corners) * obj.scale.z
             )
@@ -4316,6 +4414,14 @@ def build_mechanisms(obj, paths, node):
                 if any(item.type == 'interaction' for item in settings_list):
                     raise RuntimeError('Dragging and driven motion cannot share an object')
                 behavior['offset'] = list(transform_vector(transformation_matrix, settings.offset))
+                if settings.yaw_offset:
+                    behavior['yawOffset'] = round(math.degrees(settings.yaw_offset), 5)
+            elif behavior_subtype == 'set':
+                if not settings.target_set or settings.target_set not in bpy.context.scene.luz_sets:
+                    raise RuntimeError(f"Set actuator '{obj.name}/{name}' needs a registered target set")
+                behavior.update(target=settings.target_set, transition=settings.set_transition)
+                if settings.set_transition == 'fade':
+                    behavior['activationDuration'] = settings.activation_duration
             elif behavior_subtype == 'audio':
                 sound = node['components'].get(settings.sound)
                 if not isinstance(sound, dict) or sound.get('type') != 'sound':
@@ -4336,7 +4442,7 @@ def build_mechanisms(obj, paths, node):
                     falloff = behavior.get('activeConeFalloff', light['coneFalloff'])
                     if falloff > angle:
                         raise RuntimeError(f"Light actuator '{obj.name}': cone falloff exceeds cone angle")
-            if settings.activation_duration > 0:
+            if settings.activation_duration > 0 and (behavior_subtype != 'set' or settings.set_transition == 'fade'):
                 behavior['activationDuration'] = settings.activation_duration
                 behavior['easing'] = settings.easing
         result[name] = dict(type='mechanism', schemaVersion=4, settings=behavior)
@@ -4360,6 +4466,7 @@ MECHANISM_SUBTYPES = {
         ('light', 'Light', 'Set light intensity from a signal', 5),
         ('material', 'Material', 'Set mesh material properties from a signal', 6),
         ('audio', 'Audio', 'Play a sound on a signal edge or while active', 7),
+        ('set', 'Set', 'Activate a scene set on a rising signal', 8),
     ],
 }
 
@@ -4738,7 +4845,28 @@ def has_material_slot(settings, material):
     return any(slot.material == material for slot in settings.id_data.material_slots)
 
 
+def restore_set_render(entry, context):
+    collection = entry.render_hidden_by_isolation
+    if collection:
+        if collection.is_editable:
+            collection.hide_render = False
+        entry.render_hidden_by_isolation = None
+
+
+class LuzSceneSet(PropertyGroup):
+    name: StringProperty(name='Key')
+    label: StringProperty(name='Name')
+    collection: PointerProperty(name='Collection', type=bpy.types.Collection, update=restore_set_render)
+    render_hidden_by_isolation: PointerProperty(type=bpy.types.Collection, options={'HIDDEN'})
+    camera: PointerProperty(name='Camera', type=bpy.types.Object, poll=lambda self, obj: obj.type == 'CAMERA')
+
+
 class LuzMechanicsSettings(PropertyGroup):
+    target_set: StringProperty(name='Target Set')
+    set_transition: EnumProperty(
+        name='Transition', items=[('instant', 'Instant', 'Switch immediately'), ('fade', 'Fade', 'Fade through black')]
+    )
+
     name: StringProperty(name='Mechanic name', default='mechanic')
     type: EnumProperty(name='Type', items=MECHANISM_TYPES, update=update_mechanism_type)
     subtype: EnumProperty(name='Subtype', items=get_mechanism_subtypes, update=redraw_mechanic_views)
@@ -4828,6 +4956,11 @@ class LuzMechanicsSettings(PropertyGroup):
     is_support_required: BoolProperty(
         name='Require support',
         description='Accepted objects must have Interaction / Drag and rest on a support surface',
+    )
+    yaw_offset: FloatProperty(
+        name='Yaw offset',
+        subtype='ANGLE',
+        description='Rotate around the vertical axis through the object origin and carry supported objects',
     )
     offset: FloatVectorProperty(name='Active offset', size=3, default=(0, 0, 2), subtype='TRANSLATION', unit='LENGTH')
     activation_duration: FloatProperty(
@@ -5012,9 +5145,15 @@ class OBJECT_PT_luz_mechanics(Panel):
                 draw_signal_reference(box, settings.source)
                 if behavior_subtype == 'transform':
                     box.prop(settings, 'offset')
+                    box.prop(settings, 'yaw_offset')
                 elif behavior_subtype == 'audio':
                     box.prop_search(settings, 'sound', context.object, 'luz_sounds')
                     box.prop(settings, 'playback')
+                elif behavior_subtype == 'set':
+                    box.prop_search(settings, 'target_set', context.scene, 'luz_sets')
+                    box.prop(settings, 'set_transition')
+                    if settings.set_transition == 'instant':
+                        continue
                 box.prop(settings, 'activation_duration')
                 row = box.row()
                 row.enabled = settings.activation_duration > 0
@@ -5058,7 +5197,76 @@ class SCENE_PT_luz_signals(Panel):
             draw_signal_reference(box, reference)
             box.operator('scene.luz_edit_signal', text='Remove Signal', icon='REMOVE').index = index
         self.layout.operator('scene.luz_edit_signal', text='Add Signal', icon='ADD')
-        self.layout.prop_search(context.scene, 'luz_completion_signal', context.scene, 'luz_signals')
+
+
+class SCENE_OT_luz_edit_set(Operator):
+    bl_idname = 'scene.luz_edit_set'
+    bl_label = 'Edit Scene Sets'
+    bl_options = {'REGISTER', 'UNDO'}
+    action: EnumProperty(items=[(k, k.title(), '') for k in ('add', 'remove', 'isolate', 'show')])
+    index: IntProperty(default=-1)
+
+    def execute(self, context):
+        scene = context.scene
+        sets = scene.luz_sets
+        if self.action == 'add':
+            index = 1
+            while f'set{index}' in sets:
+                index += 1
+            entry = sets.add()
+            entry.name = f'set{index}'
+            if len(sets) == 1:
+                scene.luz_initial_set = entry.name
+        elif self.action == 'remove':
+            restore_set_render(sets[self.index], context)
+            for layer, key in set_layers(context):
+                if key == sets[self.index].name:
+                    layer.hide_viewport = False
+            sets.remove(self.index)
+            if scene.luz_initial_set not in sets:
+                scene.luz_initial_set = sets[0].name if sets else ''
+        else:
+            entry = sets[self.index] if self.action == 'isolate' else None
+            for item in sets:
+                collection = item.collection
+                if not entry or item == entry:
+                    restore_set_render(item, context)
+                elif collection and collection.is_editable and not collection.hide_render:
+                    item.render_hidden_by_isolation = collection
+                    collection.hide_render = True
+            for layer, key in set_layers(context):
+                layer.hide_viewport = bool(entry and key != entry.name)
+            if entry and entry.camera:
+                scene.camera = entry.camera
+            context.view_layer.update()
+        return {'FINISHED'}
+
+
+class SCENE_PT_luz_sets(Panel):
+    bl_label = 'luz Sets'
+    bl_idname = 'SCENE_PT_luz_sets'
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = 'scene'
+
+    def draw(self, context):
+        scene = context.scene
+        layout = self.layout
+        if scene.luz_sets:
+            layout.prop_search(scene, 'luz_initial_set', scene, 'luz_sets')
+        for index, entry in enumerate(scene.luz_sets):
+            box = layout.box()
+            for field in ('name', 'label', 'collection', 'camera'):
+                box.prop(entry, field)
+            row = box.row(align=True)
+            for action, text, icon in [('isolate', 'Isolate Set', 'HIDE_OFF'), ('remove', 'Remove', 'REMOVE')]:
+                button = row.operator('scene.luz_edit_set', text=text, icon=icon)
+                button.action = action
+                button.index = index
+        row = layout.row(align=True)
+        row.operator('scene.luz_edit_set', text='Add Set', icon='ADD').action = 'add'
+        if scene.luz_sets:
+            row.operator('scene.luz_edit_set', text='Show All', icon='HIDE_OFF').action = 'show'
 
 
 class LuzObjectSettings(PropertyGroup):
@@ -5525,7 +5733,10 @@ classes = (
     OBJECT_OT_luz_preview_sound,
     OBJECT_PT_luz_sounds,
     LuzSignalReference,
+    LuzSceneSet,
     LuzMechanicsSettings,
+    SCENE_OT_luz_edit_set,
+    SCENE_PT_luz_sets,
     VIEW3D_GGT_luz_sensors,
     OBJECT_OT_luz_edit_sensor,
     OBJECT_OT_luz_add_mechanism,
@@ -5563,11 +5774,8 @@ def register():
     bpy.types.Object.luz_mechanisms = CollectionProperty(type=LuzMechanicsSettings)
     bpy.types.Object.luz_sensor_index = IntProperty(default=-1, options={'SKIP_SAVE'}, update=redraw_mechanic_views)
     bpy.types.Scene.luz_signals = CollectionProperty(type=LuzSignalReference)
-    bpy.types.Scene.luz_completion_signal = StringProperty(
-        name='Completion Signal',
-        description='Optional named signal that ends dragging in Studio until reset',
-        options=set(),
-    )
+    bpy.types.Scene.luz_sets = CollectionProperty(type=LuzSceneSet)
+    bpy.types.Scene.luz_initial_set = StringProperty(name='Initial Set')
     bpy.types.Object.luz = PointerProperty(type=LuzObjectSettings)
     bpy.types.Action.luz = PointerProperty(type=LuzActionSettings)
     bpy.types.World.luz = PointerProperty(type=LuzWorldSettings)
@@ -5588,7 +5796,8 @@ def unregister():
     stop_preview()
     del bpy.types.Object.luz_sounds
     del bpy.types.Object.luz_mechanisms
-    del bpy.types.Scene.luz_completion_signal
+    del bpy.types.Scene.luz_initial_set
+    del bpy.types.Scene.luz_sets
     del bpy.types.Scene.luz_signals
     del bpy.types.Object.luz
     del bpy.types.Scene.luz_rigid_body_interaction_enabled

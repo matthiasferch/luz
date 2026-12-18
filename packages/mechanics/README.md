@@ -7,7 +7,7 @@ It has no DOM, renderer, or game-completion dependency.
 
 `Mechanism` uses `schemaVersion: 4` with category `settings.type` and variant `settings.subtype` discriminators. Component
 names are stable connection identifiers, independent of their behavior types.
-Multiple sensors, conditions, audio actuators and material actuators can share one entity. Each material may have one actuator. Other category/subtype pairs are
+Multiple sensors, conditions, set actuators, audio actuators and material actuators can share one entity. Each material may have one actuator. Other category/subtype pairs are
 limited to one per entity. Held objects, signal values, timers, and latches are
 transient and do not serialize.
 
@@ -17,14 +17,17 @@ transient and do not serialize.
 | `InteractionMechanic` / `interaction` + `drag` | Surface-constrained dragging of a dynamic or kinematic cuboid, starting on `surfacePath`.                              |
 | `SensorMechanic` / `sensor` + `presence`       | Owns a box volume and counts accepted bodies using center, foot-point, overlap, or containment tests. Emits `active`.  |
 | `ConditionMechanic` / `condition` + `signal`   | ALL, ANY, or NOT of referenced signals, with activation/release delays and optional latch until reset. Emits `active`. |
-| `TransformActuator` / `actuator` + `transform` | Moves between the initial position and an active offset and carries supported objects.                                 |
+| `TransformActuator` / `actuator` + `transform` | Translates and turns a body, carrying supported kinematic objects.                                                     |
 | `LightActuator` / `actuator` + `light`         | Controls intensity, color, range and spotlight cones from a signal.                                                    |
 | `MaterialActuator` / `actuator` + `material`   | Overrides color, emission, roughness and metallic on a named material.                                                 |
 | `AudioActuator` / `actuator` + `audio`         | Plays a named sound when a signal changes or loops it while the signal is active.                                      |
+| `SetActuator` / `actuator` + `set`             | Switches to a target scene set on a rising signal.                                                                     |
 
 Transform, light and material actuators accept an **Activation duration** (`activationDuration`, seconds) and **Easing** (`easing`). Choose **Linear** (`linear`, default), **Ease In** (`easeIn`, quadratic), **Ease Out** (`easeOut`, quadratic), or **Ease In Out** (`easeInOut`, smoothstep). Release runs the same curve backward. A signal that changes mid-transition reverses from the current point. Pausing freezes progress and reset restores the authored values.
 
-All actuators switch immediately when duration is zero or omitted. To fade a plate rim, set **Activation duration** to 0.25 s, **Easing** to **Ease In Out**, and enable **Emission multiplier** under **When active**. Colors and surface factors blend from the shader's sampled values, including textures.
+These three actuators switch immediately when duration is zero or omitted. To fade a plate rim, set **Activation duration** to 0.25 s, **Easing** to **Ease In Out**, and enable **Emission multiplier** under **When active**. Colors and surface factors blend from the shader's sampled values, including textures.
+
+**Yaw offset** (`yawOffset`, signed degrees) turns a transform around its vertical axis through the object origin. Leave **Active offset** at zero for pure rotation or combine the two. Both use the same duration and easing. A support turns its kinematic passengers with it. Dragging onto or along the rotating deck resumes when it stops. Keep the swept area clear of obstacles. Blender exports the horizontal center of a support mesh relative to its origin as an optional `offset` in local X/Z, with scale applied. To build a rotating arm, place the origin at the hub and model only the cargo floor on the support object. Put the beam and guards on child meshes. Only the floor carries cargo.
 
 For constant motion, use **Linear** easing. To migrate an older transform, divide the length of its offset by its previous speed and enter the result in seconds. Remove `speed` from the mechanism settings before loading the scene.
 
@@ -55,13 +58,31 @@ if (scene.mechanics.beginDrag('EnergyCell')) {
 scene.resetSimulation()
 ```
 
-The optional scene `signals` dictionary exposes application-facing aliases for
-signal references. Power the Exit exports `completion`, `liftPowered`, and
-`gatePowered`. Its completion component is an ALL of the two plate sensors and
-exit sensor, delayed 0.4 seconds and latched. The studio reads this signal to show
-success and stop accepting drags. The runtime itself keeps accepting interactions.
+The optional `signals` dictionary exposes aliases for signal references. Shared and active set signals are available through `scene.mechanics.getSignal(name)`. A name such as `completion` has no special meaning to the runtime.
 
-A drag interaction emits `active` from pickup until release, including while the object is stationary. Transform, light and material actuators expose three mutually exclusive outputs. `inactive` means the original endpoint, `transition` means between endpoints in either direction, and `active` means the fully activated endpoint. An instantaneous switch skips `transition`. Audio actuators have no outputs.
+## Scene sets
+
+Use `sets` and `initialSet` together. Each key selects a definition with a display `name`, `entities`, and optional `camera` (entity path), `colliders` and `signals`. Scene-level content stays shared. Use `EntityLoader` for external asset references. It loads local entities on demand. Re-entering a set creates fresh local objects.
+
+```ts
+const advance = {
+  type: 'actuator',
+  subtype: 'set',
+  source,
+  target: 'relay',
+  transition: 'fade',
+  activationDuration: 1.2,
+  easing: 'easeInOut'
+} as const
+```
+
+The first rising edge in a tick wins. Instant transitions are the default. A fade splits the total duration (default 0.8 seconds) between covering and revealing the view. Keep calling `scene.update(dt)` during a transition. The host can draw a black overlay with opacity `scene.setFade` and block input while `scene.isChangingSet`. Audio follows the fade automatically with the browser backend.
+
+For manual navigation, await `scene.activateSet(key)`, `scene.resetSet()` or `scene.restart()`. The last one also resets shared simulation state. Use `scene.subscribeToSets(listener)` to refresh camera and object references after a switch. The returned function removes the listener. Use `onPrepareSet(content, candidate)` for GPU uploads and camera checks, `onReleaseSet(content)` for releasing outgoing resources and `onSetError` for actuator failures. Failed preparation keeps the current set playable. Manual calls reject on failure.
+
+## Signal outputs
+
+A drag interaction emits `active` from pickup until release, including while the object is stationary. Transform, light and material actuators expose three mutually exclusive outputs. `inactive` means the original endpoint, `transition` means between endpoints in either direction, and `active` means the fully activated endpoint. An instantaneous switch skips `transition`. Audio and set actuators have no outputs.
 
 Sensors evaluate first. Conditions and actuators then evaluate in dependency order. Cycles and missing or non-signal references fail at
 binding. Movement into a sensor is detected on the following simulation step.
@@ -176,12 +197,12 @@ are independent of object scale. Support and collision tolerances remain interna
 
 Material, light and audio actuators can run on rotated, animated or parented objects.
 Other mechanics require unparented entities without active transform animations.
-Drag bodies may rotate about the vertical axis. Other physical mechanics remain
+Drag bodies may rotate about the vertical axis. Other physical mechanics start
 axis-aligned. Support surfaces are horizontal rectangles. Surface dragging preserves
 orientation and checks support continuity and swept collisions. Dynamic boxes
-return to physics on release. Transform actuators translate along authored
+return to physics on release. Transform actuators translate and turn along authored
 trajectories without collision response, so authors must provide clearance.
-Rotating/scaling actuators and non-box sensors are not implemented. Visual
+Pitch, roll, scaling actuators and non-box sensors are unsupported. Visual
 children remain supported. Collection-instance and standalone entity exports
 with mechanics are rejected.
 

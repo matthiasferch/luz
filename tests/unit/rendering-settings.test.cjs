@@ -11,11 +11,33 @@ const {
 } = require('@luz/graphics')
 const { createBackend } = require('../fixtures/renderer-backend.cjs')
 
+it('keeps optional effects off by default and retains full-shutter object blur when enabled', () => {
+  const { lighting, planarReflections, ambientOcclusion, motionBlur } = normalizeRenderingSettings({})
+
+  assert.equal(lighting.isSubsurfaceLightingEnabled, false)
+  assert.equal(planarReflections.isEnabled, false)
+  assert.equal(ambientOcclusion.isEnabled, false)
+  assert.equal(motionBlur.isEnabled, false)
+  assert.equal(motionBlur.isCameraBlurEnabled, false)
+  assert.equal(motionBlur.shutterAngle, 360)
+
+  const overrides = { isEnabled: true, isCameraBlurEnabled: true, shutterAngle: 180 }
+
+  assert.deepEqual(normalizeRenderingSettings({ motionBlur: overrides }).motionBlur, { ...motionBlur, ...overrides })
+})
 it('normalizes partial and malformed settings without mutating input or sharing defaults', () => {
   const input = {
     motionBlur: { shutterAngle: 500, maximumSamples: 17 },
     bloom: { isEnabled: 'yes', intensity: Infinity },
     antialiasing: { method: 'invalid' },
+    screenReflections: {
+      quality: 'invalid',
+      intensity: 3,
+      blur: 2,
+      fadeDistance: -4,
+      maximumRoughness: -1,
+      maximumDistance: 150
+    },
     ambientOcclusion: { quality: 'high', radius: -2 },
     debug: { isDepthVisualized: true },
     unknown: { value: true }
@@ -29,6 +51,15 @@ it('normalizes partial and malformed settings without mutating input or sharing 
   assert.equal(settings.bloom.intensity, 0.35)
   assert.equal(settings.antialiasing.method, 'taa')
   assert.equal(settings.ambientOcclusion.quality, 'high')
+  assert.deepEqual(settings.screenReflections, {
+    isEnabled: false,
+    quality: 'medium',
+    intensity: 2,
+    blur: 1,
+    fadeDistance: 0.1,
+    maximumRoughness: 0,
+    maximumDistance: 50
+  })
   assert.equal(settings.shadows.quality, 'high')
   assert.equal(normalizeRenderingSettings({ shadows: { quality: 'low' } }).shadows.quality, 'low')
   assert.equal(normalizeRenderingSettings({ shadows: { quality: 'invalid' } }).shadows.quality, 'high')

@@ -66,6 +66,7 @@ export interface RenderOptions {
   onStageRendering?: (stage: RenderStage) => void
   onStageRendered?: (stage: RenderStage) => void
 
+  onOpaqueStageRendered?: () => void
   onTransmissionStagePreparing?: StageCallback
   onTransmissionLayerPreparing?: TransmissionLayerCallback
   resolveTransmissionLightingTarget?: TransmissionLightingTarget
@@ -365,6 +366,8 @@ export class FrameRenderer {
         )
       }
     }
+
+    pipelineOverrides?.onOpaqueStageRendered?.()
 
     if (transmissionPipeline && transmissionQueue && transmissionBatches.length > 0) {
       transmissionQueue.batches.length = 0

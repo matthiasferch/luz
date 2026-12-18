@@ -29,6 +29,21 @@ export interface ShadowSettings {
 export interface PlanarReflectionSettings {
   isEnabled: boolean
 }
+export const SCREEN_REFLECTION_QUALITY = {
+  low: { stepCount: 16, resolutionScale: 1 / 3 },
+  medium: { stepCount: 32, resolutionScale: 0.5 },
+  high: { stepCount: 64, resolutionScale: 0.5 }
+} as const
+
+export interface ScreenReflectionSettings {
+  isEnabled: boolean
+  quality: keyof typeof SCREEN_REFLECTION_QUALITY
+  intensity: number
+  blur: number
+  fadeDistance: number
+  maximumRoughness: number
+  maximumDistance: number
+}
 export interface AntialiasingSettings {
   method: AntialiasingMode
 }
@@ -100,6 +115,7 @@ export interface RenderingSettings {
   lighting: LightingSettings
   shadows: ShadowSettings
   planarReflections: PlanarReflectionSettings
+  screenReflections: ScreenReflectionSettings
   antialiasing: AntialiasingSettings
   ambientOcclusion: AmbientOcclusionSettings
   volumetricLighting: VolumetricLightingSettings
@@ -153,6 +169,15 @@ export const DEFAULT_RENDERING_SETTINGS: Readonly<RenderingSettings> = {
   planarReflections: {
     isEnabled: false
   },
+  screenReflections: {
+    isEnabled: false,
+    quality: 'medium',
+    intensity: 0.5,
+    blur: 0.55,
+    fadeDistance: 4,
+    maximumRoughness: 0.6,
+    maximumDistance: 8
+  },
   antialiasing: {
     method: 'taa'
   },
@@ -184,8 +209,8 @@ export const DEFAULT_RENDERING_SETTINGS: Readonly<RenderingSettings> = {
   },
   motionBlur: {
     isEnabled: false,
-    isCameraBlurEnabled: true,
-    shutterAngle: 180,
+    isCameraBlurEnabled: false,
+    shutterAngle: 360,
     maximumRadius: 32,
     maximumSamples: 24
   },
@@ -227,6 +252,11 @@ export function createRenderingSettings(): RenderingSettings {
 
 const renderingRanges: Readonly<Record<string, Readonly<Tuple2>>> = {
   'lighting.scissorMargin': [0, 64],
+  'screenReflections.intensity': [0, 2],
+  'screenReflections.blur': [0, 1],
+  'screenReflections.fadeDistance': [0.1, 50],
+  'screenReflections.maximumRoughness': [0, 1],
+  'screenReflections.maximumDistance': [0.1, 50],
   'shadows.softness': [0, 10],
   'shadows.grain': [0, 1],
   'motionBlur.shutterAngle': [0, 360],
@@ -296,6 +326,9 @@ export function normalizeRenderingSetting<
     (path === 'shadows.quality' &&
       typeof value === 'string' &&
       Object.prototype.hasOwnProperty.call(SHADOW_RESOLUTIONS, value)) ||
+    (path === 'screenReflections.quality' &&
+      typeof value === 'string' &&
+      Object.prototype.hasOwnProperty.call(SCREEN_REFLECTION_QUALITY, value)) ||
     (path === 'ambientOcclusion.quality' && isAmbientOcclusionQuality(value)) ||
     (path === 'volumetricLighting.quality' && isVolumetricQuality(value))
   ) {

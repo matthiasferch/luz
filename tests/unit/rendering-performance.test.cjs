@@ -418,3 +418,82 @@ it('releases failed shadow allocations and retries failed rendering without reus
   renderer.destroy()
   assert.equal(backend.allocations.size, 0)
 })
+it('allocates reflection buffers on demand and resolves opaque reflections before temporal antialiasing', async () => {
+  const backend = createBackend()
+  const { compiledModel, entity } = createModel()
+  const renderer = await SceneRenderer.create({
+    backend,
+    models: { requireCompiledModel: () => compiledModel },
+    decodeImage: async () => ({ width: 1, height: 1 })
+  })
+  const scene = new Scene()
+  const camera = new Camera()
+
+  scene.entities.surface = entity
+
+  scene.update(0, false)
+  camera.updateFromMatrix(Transform.createOrigin().modelMatrix)
+
+  const draw = (width = 65) => {
+    backend.events.length = 0
+
+    renderer.render(scene, { camera, target: { width, height: 49 }, time: 0 })
+
+    return backend.events.map(({ pipeline }) => pipeline.split('/').pop())
+  }
+
+  try {
+    const trace = 'screen-reflection.fragment.glsl'
+    const blur = 'screen-reflection-blur.fragment.glsl'
+    const resolve = 'screen-reflection-resolve.fragment.glsl'
+
+    assert.ok(!draw().includes(trace))
+    renderer.setRenderingSetting('screenReflections', 'isEnabled', true)
+
+    const passes = draw()
+    const index = passes.indexOf(trace)
+
+    assert.ok(index > 0, passes.join(', '))
+    assert.ok(passes.indexOf('ambient.fragment.glsl') < index)
+    assert.deepEqual(passes.slice(index + 1, index + 4), [blur, blur, resolve])
+    assert.ok(passes.indexOf('temporal-antialiasing.fragment.glsl') > index + 3)
+
+    const { target, uniforms } = backend.events[index]
+    const texture = backend.attachments.get(target.frameBuffer).get(0x8ce0)
+
+    assert.deepEqual([target.width, target.height, uniforms.reflectionStepCount], [33, 25, 32])
+    assert.ok(backend.allocations.has(texture))
+    assert.equal(uniforms.fadeDistance, 4)
+    assert.equal(uniforms.reflectionIntensity, 0.5)
+
+    const horizontal = backend.events[index + 1]
+    const vertical = backend.events[index + 2]
+
+    assert.equal(horizontal.uniforms.reflectionBlur, 0.55)
+    assert.equal(horizontal.uniforms.reflectionTexture, texture)
+    assert.equal(
+      vertical.uniforms.reflectionTexture,
+      backend.attachments.get(horizontal.target.frameBuffer).get(0x8ce0)
+    )
+    assert.equal(vertical.target.frameBuffer, target.frameBuffer)
+    renderer.setRenderingSetting('screenReflections', 'blur', 0)
+    assert.ok(!draw().includes(blur))
+    assert.ok(!backend.allocations.has(horizontal.target.frameBuffer))
+    renderer.setRenderingSetting('screenReflections', 'quality', 'low')
+    draw(70)
+    assert.ok(!backend.allocations.has(texture))
+
+    const low = backend.events.find((event) => event.pipeline.endsWith(trace))
+
+    assert.deepEqual([low.target.width, low.target.height, low.uniforms.reflectionStepCount], [24, 17, 16])
+    renderer.setRenderingSetting('debug', 'isDepthVisualized', true)
+    assert.ok(!draw(70).includes(trace))
+    assert.ok(!backend.allocations.has(low.target.frameBuffer))
+    renderer.setRenderingSetting('debug', 'isDepthVisualized', false)
+    assert.ok(draw().includes(resolve))
+    renderer.setRenderingSetting('screenReflections', 'isEnabled', false)
+    assert.ok(!draw().includes(resolve))
+  } finally {
+    renderer.destroy()
+  }
+})

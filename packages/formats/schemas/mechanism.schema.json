@@ -65,6 +65,12 @@
             "subtype": {
               "const": "surface"
             },
+            "offset": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": { "type": "number" }
+            },
             "halfSize": {
               "type": "array",
               "minItems": 2,
@@ -273,6 +279,7 @@
             "subtype": {
               "const": "transform"
             },
+            "yawOffset": { "type": "number" },
             "source": {
               "$ref": "#/definitions/signalReference"
             },
@@ -403,6 +410,36 @@
             },
             "playback": {
               "enum": ["onActivate", "onDeactivate", "whileActive"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "subtype", "source", "target"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "actuator"
+            },
+            "source": {
+              "$ref": "#/definitions/signalReference"
+            },
+            "activationDuration": {
+              "$ref": "#/definitions/activationDuration"
+            },
+            "easing": {
+              "$ref": "#/definitions/easing"
+            },
+            "subtype": {
+              "const": "set"
+            },
+            "target": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "transition": {
+              "enum": ["instant", "fade"]
             }
           }
         }

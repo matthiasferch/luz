@@ -12,6 +12,7 @@ export interface AudioBackend<Clip> {
   decode(data: ArrayBuffer): Promise<Clip>
   readonly isRunning?: boolean
   resume(): Promise<void>
+  setVolume?(volume: number): void
   setListener(position: ArrayLike<number>, direction: ArrayLike<number>, rotation: ArrayLike<number>): void
   createVoice(clip: Clip, sound: Sound, settings: AudioActuator, onEnded: () => void): AudioVoice
   dispose(): void
@@ -28,6 +29,9 @@ interface Channel<Clip> {
 }
 
 interface SceneSource {
+  sets?: object
+  setFade?: number
+  subscribeToSets?(listener: () => void): () => void
   mechanics: MechanicsRuntime
   collectEntities(): Entity[]
 }
@@ -46,6 +50,8 @@ export class AudioRuntime<Clip> {
   private readonly channels = new Map<AudioActuator, Channel<Clip>>()
   private readonly voices = new Map<AudioVoice, Channel<Clip>>()
   private readonly requests = new AbortController()
+  private readonly clips = new Map<string, Promise<Clip | undefined>>()
+  private readonly unsubscribe?: () => void
 
   private isEnabled = false
   private isReady = false
@@ -53,18 +59,40 @@ export class AudioRuntime<Clip> {
   private constructor(
     private readonly scene: SceneSource,
     private readonly backend: AudioBackend<Clip>,
-    readBinary: typeof loadClip
+    private readonly readBinary: typeof loadClip
   ) {
-    const clips = new Map<string, Promise<Clip | undefined>>()
+    this.bindChannels()
+
+    this.unsubscribe = scene.subscribeToSets?.(() => this.bindChannels())
+  }
+
+  private bindChannels() {
+    const { scene, clips, readBinary } = this
+    const entities = new Set(scene.collectEntities())
+
+    for (const [settings, channel] of this.channels) {
+      if (!entities.has(channel.entity)) {
+        this.stopChannel(channel, 0)
+        this.channels.delete(settings)
+      }
+    }
+
     const signal = this.requests.signal
 
-    for (const entity of scene.collectEntities()) {
+    for (const entity of entities) {
       for (const component of Object.values(entity.components)) {
         if (!(component instanceof Mechanism) || component.settings.subtype !== 'audio') {
           continue
         }
 
         const settings = component.settings
+        const existing = this.channels.get(settings)
+
+        if (existing) {
+          existing.isActive = scene.mechanics.readSignal(settings.source)
+          continue
+        }
+
         const sound = entity.components[settings.sound]
 
         if (!isSound(sound)) {
@@ -93,7 +121,7 @@ export class AudioRuntime<Clip> {
             .then((data) => {
               signal.throwIfAborted()
 
-              return backend.decode(data)
+              return this.backend.decode(data)
             })
             .catch((error: unknown) => {
               if (!signal.aborted) {
@@ -107,7 +135,7 @@ export class AudioRuntime<Clip> {
         }
 
         void promise.then((clip) => {
-          if (signal.aborted || clip === undefined) {
+          if (signal.aborted || clip === undefined || this.channels.get(settings) !== channel) {
             return
           }
 
@@ -126,7 +154,7 @@ export class AudioRuntime<Clip> {
     createBackend: () => AudioBackend<Clip>,
     readBinary: typeof loadClip = loadClip
   ): AudioRuntime<Clip> | undefined {
-    if (!scene.collectEntities().some((entity) => Object.values(entity.components).some(isSound))) {
+    if (!scene.sets && !scene.collectEntities().some((entity) => Object.values(entity.components).some(isSound))) {
       return
     }
 
@@ -278,6 +306,7 @@ export class AudioRuntime<Clip> {
       return
     }
 
+    this.backend.setVolume?.(1 - (this.scene.setFade ?? 0))
     this.backend.setListener(camera.worldTranslation, camera.direction, camera.rotationMatrix)
 
     for (const [voice, channel] of this.voices) {
@@ -290,6 +319,7 @@ export class AudioRuntime<Clip> {
       return
     }
 
+    this.unsubscribe?.()
     this.requests.abort()
 
     if (this.scene.mechanics.onAudioChange === this.onAudioChange) {

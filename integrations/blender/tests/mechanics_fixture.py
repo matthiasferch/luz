@@ -67,6 +67,7 @@ connect(condition.inputs.add(), detector, 'sensor')
 lift, motion = create_object('Lift', 'actuator', 'transform', 'motion')
 connect(motion.source, detector, 'condition')
 motion.offset = (1, 2, 3)
+motion.yaw_offset = -1.5707963267948966
 reference = bpy.context.scene.luz_signals.add()
 reference.name = 'completion'
 connect(reference, detector, 'condition')
@@ -88,6 +89,12 @@ paths = {obj: (obj.name,) for obj in (surface, cell, detector, lift, lamp)}
 node = dict(
     rotation=[0, 0, 0, 1], components={'body': dict(type='body', motionType='kinematic', volume=dict(type='cuboid'))}
 )
+assert 'offset' not in exporter.build_mechanisms(surface, paths, node)['support']['settings']
+surface.data.transform(Matrix.Translation((0.25, -0.75, 0)))
+surface.scale = (2, 3, 1)
+bpy.context.view_layer.update()
+deck = exporter.build_mechanisms(surface, paths, node)['support']['settings']
+assert deck['offset'] == [0.5, 2.25] and deck['halfSize'] == [2, 3]
 assert exporter.build_mechanisms(cell, paths, node)['drag']['settings'] == dict(
     type='interaction',
     subtype='drag',
@@ -106,6 +113,7 @@ assert settings['sensor']['settings']['acceptedPaths'] == ['Cell~1A~0B']
 assert settings['condition']['settings']['inputs'] == [dict(entityPath='Detector', mechanic='sensor', output='active')]
 movement = exporter.build_mechanisms(lift, paths, node)['motion']['settings']
 assert movement['offset'] == [1, 3, -2]
+assert movement['yawOffset'] == -90
 assert not hasattr(motion, 'speed') and not hasattr(motion, 'motion_timing')
 assert 'speed' not in movement and 'activationDuration' not in movement and 'easing' not in movement
 motion.activation_duration = 2
@@ -279,10 +287,8 @@ assert authored_glow['activeRoughness'] == 0 and authored_glow['activeMetallic']
 assert not any(key.startswith('inactive') for key in authored_glow)
 
 assert not hasattr(bpy.types.Scene, 'luz_guidance')
-assert not bpy.context.scene.luz_completion_signal
-bpy.context.scene.luz_completion_signal = 'missing'
-assert_invalid(lambda: exporter.build_scene_signals(bpy.context.scene, paths), 'unknown signal')
-bpy.context.scene.luz_completion_signal = 'completion'
+assert not hasattr(bpy.types.Scene, 'luz_completion_signal')
+assert not bpy.context.scene.luz_sets
 assert 'completion' in exporter.build_scene_signals(bpy.context.scene, paths)
 with tempfile.TemporaryDirectory() as directory:
     clip = Path(directory) / 'motor.wav'
@@ -330,7 +336,7 @@ with tempfile.TemporaryDirectory() as directory:
     bpy.ops.wm.save_as_mainfile(filepath=filename)
     bpy.ops.wm.open_mainfile(filepath=filename)
     assert bpy.data.objects['Cell/A~B'].luz_mechanisms['drag'].surface == bpy.data.objects['Deck']
-    assert bpy.context.scene.luz_completion_signal == 'completion'
+    assert not bpy.context.scene.luz_sets
     restored_drag = bpy.data.objects['Cell/A~B'].luz_mechanisms['drag']
     assert restored_drag.lift_offset == 0.25 and restored_drag.touch_radius == 48
     assert restored_drag.lift_duration == 0.25 and restored_drag.settle_duration == 0.5
@@ -366,9 +372,28 @@ with tempfile.TemporaryDirectory() as directory:
         restored_light.override_active_cone_angle and abs(math.degrees(restored_light.active_cone_angle) - 60) < 0.0001
     )
     assert restored_light.override_active_cone_falloff and restored_light.active_cone_falloff == 0
+scene = bpy.context.scene
+for name in ('Lift Set', 'Dock Set', 'Hidden Set'):
+    entry = scene.luz_sets.add()
+    entry.name = name
+    entry.collection = bpy.data.collections.new(name)
+    scene.collection.children.link(entry.collection)
+lift, dock, hidden = scene.luz_sets
+hidden.collection.hide_render = True
+bpy.ops.scene.luz_edit_set(action='isolate', index=1)
+assert lift.collection.hide_render and not dock.collection.hide_render
+bpy.ops.scene.luz_edit_set(action='isolate', index=0)
+assert not lift.collection.hide_render and dock.collection.hide_render
+bpy.ops.scene.luz_edit_set(action='show')
+assert not lift.collection.hide_render and not dock.collection.hide_render and hidden.collection.hide_render
+bpy.ops.scene.luz_edit_set(action='isolate', index=0)
+dock_collection = dock.collection
+bpy.ops.scene.luz_edit_set(action='remove', index=1)
+assert not dock_collection.hide_render
+
 exporter.unregister()
 assert not hasattr(bpy.types.Object, 'luz_sounds')
 assert not hasattr(bpy.types.Object, 'luz_mechanisms')
 assert not hasattr(bpy.types.Object, 'luz_sensor_index')
-assert not hasattr(bpy.types.Scene, 'luz_completion_signal')
+assert not hasattr(bpy.types.Scene, 'luz_sets')
 print('Mechanics authoring fixture passed')

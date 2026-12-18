@@ -74,6 +74,11 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
     case 'support':
       requireChoice('subtype', ['surface'])
       requireVector('halfSize', 2, true)
+
+      if ('offset' in data) {
+        requireVector('offset', 2)
+      }
+
       requireNumber('height', -Infinity)
       break
     case 'interaction':
@@ -159,7 +164,7 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
       requireNumber('releaseDelay')
       break
     case 'actuator':
-      requireChoice('subtype', ['transform', 'light', 'material', 'audio'])
+      requireChoice('subtype', ['transform', 'light', 'material', 'audio', 'set'])
       fields.add('source')
       validateSignalReference(data.source)
 
@@ -173,6 +178,20 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
 
       if (data.subtype === 'transform') {
         requireVector('offset', 3)
+
+        if ('yawOffset' in data) {
+          requireNumber('yawOffset', -Infinity)
+        }
+      } else if (data.subtype === 'set') {
+        fields.add('target')
+
+        if (typeof data.target !== 'string' || !data.target.trim()) {
+          throw new Error('Set actuator requires a target')
+        }
+
+        if ('transition' in data) {
+          requireChoice('transition', ['instant', 'fade'])
+        }
       } else if (data.subtype === 'audio') {
         requireChoice('playback', ['onActivate', 'onDeactivate', 'whileActive'])
         fields.add('sound')

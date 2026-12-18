@@ -47,15 +47,17 @@ export class EntityLoader {
     const absoluteUrl = this.resolveAbsoluteUrl(url)
     const definition = readDefinition(data, `Scene '${absoluteUrl}'`)
     const nodes = definition.entities === undefined ? {} : readDefinition(definition.entities, 'Scene entities')
-    const entities = Object.fromEntries(
-      await Promise.all(
-        Object.entries(nodes).map(async ([name, node]) => [
-          name,
-          await this.createEntityNode(node, absoluteUrl, [absoluteUrl])
-        ])
+    const loadEntities = async (entries: Record<string, unknown>): Promise<Record<string, Entity>> =>
+      Object.fromEntries(
+        await Promise.all(
+          Object.entries(entries).map(async ([name, node]) => [
+            name,
+            await this.createEntityNode(node, absoluteUrl, [absoluteUrl])
+          ])
+        )
       )
-    )
-    const scene = await Scene.deserialize({ ...definition, entities })
+    const entities = await loadEntities(nodes)
+    const scene = await Scene.deserialize({ ...definition, entities }, loadEntities)
 
     if (scene.environment) {
       for (const key of ['sky', 'radiance', 'irradiance'] as const) {

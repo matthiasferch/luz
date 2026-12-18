@@ -17,6 +17,7 @@ import type { RenderModel } from '../renderer/render-model'
 import type { RenderPipeline } from '../renderer/render-pipeline'
 import type { RenderTarget } from '../renderer/render-target'
 import { ResourceScope } from '../resources/resource-scope'
+import { ScreenReflections } from './screen-reflections'
 import { AmbientOcclusion } from './ambient-occlusion-effect'
 import { BloomEffect } from './bloom-effect'
 import { Culling } from './culling'
@@ -68,6 +69,7 @@ export class SceneRenderer {
   private readonly postProcessing: PostProcessing
   private readonly environment: EnvironmentManager
   private readonly history: TemporalHistory
+  private readonly screenReflections: ScreenReflections
   private readonly occlusion: AmbientOcclusion
   private readonly motion: MotionBlur
   private readonly focus: FocusEffect
@@ -331,6 +333,12 @@ export class SceneRenderer {
       frameRenderer: this.frameRenderer,
       renderingSettings: this.renderingSettings
     })
+    this.screenReflections = new ScreenReflections(
+      this.backend,
+      this.pipelineCompiler,
+      this.frameRenderer,
+      this.fullscreenModel
+    )
     this.occlusion = new AmbientOcclusion({
       backend: this.backend,
       viewport: this.viewport,
@@ -436,6 +444,7 @@ export class SceneRenderer {
     this.frameRenderer.clear()
     this.blurEffect.clearCache()
     this.pipelineCompiler.clear()
+    this.screenReflections.destroy()
     this.targets.destroy()
     this.environment.destroy()
     this.motion.destroy()
@@ -495,6 +504,7 @@ export class SceneRenderer {
       this.history.destroyTemporalResources()
       this.focus.destroyDepthOfFieldResources()
       this.bloomEffect.destroyBloomResources()
+      this.screenReflections.destroy()
       this.targets.prepareRenderTargets()
       this.motion.resize(this.targets.depthTexture)
       this.volume.prepareVolumetricTarget()
@@ -642,7 +652,40 @@ export class SceneRenderer {
 
     const { pipelines } = this.renderFlow
     const shadowPipeline = pipelines.shadowMapping
-    const scenePipelines = { ...pipelines, overlay: undefined, shadowMapping: undefined }
+    const specular = this.environment.environmentSpecularTexture
+    const cube = this.environment.environmentSpecularCubeTexture
+    const specularUniforms = {
+      environmentSpecularTexture: specular,
+      ...(cube ? { environmentSpecularCube: cube } : {}),
+      environmentRotation: this.environment.calculateEnvironmentRotation(),
+      environmentSpecularStrength: this.environmentSettings.specularStrength,
+      isCubeEnvironmentEnabled: this.environment.isCubeEnvironmentEnabled,
+      environmentSpecularMaximumLevelOfDetail: cube
+        ? this.environment.environmentSpecularCubeMaximumLevelOfDetail
+        : (this.environment.environmentSpecular2DMaximumLevelOfDetail ??
+          Math.floor(Math.log2(Math.max(specular.width, specular.height))))
+    }
+    const reflectionSettings = this.renderingSettings.screenReflections
+    const reflections = this.screenReflections.beginFrame(
+      {
+        camera: this.camera,
+        sceneTexture: this.targets.sceneTexture,
+        depthTexture: this.targets.depthTexture,
+        settings: reflectionSettings,
+        specularUniforms
+      },
+      !isDebugViewActive &&
+        reflectionSettings.isEnabled &&
+        reflectionSettings.intensity > 0 &&
+        reflectionSettings.maximumRoughness > 0 &&
+        opaqueBatches.length > 0
+    )
+    const scenePipelines = {
+      ...pipelines,
+      ambient: reflections?.pipeline ?? pipelines.ambient,
+      overlay: undefined,
+      shadowMapping: undefined
+    }
     const resolveShadowTexture =
       areShadowsEnabled && shadowPipeline
         ? (batch: LightBatch) => this.shadows.render(batch, shadowPipeline, this.tintedShadowPipeline)
@@ -773,28 +816,11 @@ export class SceneRenderer {
               ambientBrightness: this.environmentSettings.ambientBrightness,
               environmentDiffuseTexture: this.environment.environmentDiffuseTexture,
               environmentDiffuseStrength: this.environmentSettings.diffuseStrength,
-              environmentSpecularTexture: this.environment.environmentSpecularTexture,
+              ...specularUniforms,
               reflectanceLookupTexture: this.targets.reflectanceLookupTexture,
               ...(this.environment.environmentDiffuseCubeTexture
                 ? { environmentDiffuseCube: this.environment.environmentDiffuseCubeTexture }
                 : {}),
-              ...(this.environment.environmentSpecularCubeTexture
-                ? { environmentSpecularCube: this.environment.environmentSpecularCubeTexture }
-                : {}),
-              environmentSpecularMaximumLevelOfDetail: this.environment.environmentSpecularCubeTexture
-                ? this.environment.environmentSpecularCubeMaximumLevelOfDetail
-                : (this.environment.environmentSpecular2DMaximumLevelOfDetail ??
-                  Math.floor(
-                    Math.log2(
-                      Math.max(
-                        this.environment.environmentSpecularTexture.width,
-                        this.environment.environmentSpecularTexture.height
-                      )
-                    )
-                  )),
-              environmentSpecularStrength: this.environmentSettings.specularStrength,
-              environmentRotation: this.environment.calculateEnvironmentRotation(),
-              isCubeEnvironmentEnabled: this.environment.isCubeEnvironmentEnabled,
               clipPlane: reflectionClipPlane,
               isFrontFaceReversed: true,
               isPlanarReflectionEnabled: false,
@@ -1000,6 +1026,7 @@ export class SceneRenderer {
         resolveShadowTexture,
         resolveTransmissionLightingTarget: (batch) => transmissionLightingTargets.get(batch),
         overrideTargets: {
+          ambient: reflections?.target,
           volumetricLighting: this.volume.volumetricLighting.target
         },
         additionalUniforms: {
@@ -1010,28 +1037,11 @@ export class SceneRenderer {
             ambientBrightness: this.environmentSettings.ambientBrightness,
             environmentDiffuseTexture: this.environment.environmentDiffuseTexture,
             environmentDiffuseStrength: this.environmentSettings.diffuseStrength,
-            environmentSpecularTexture: this.environment.environmentSpecularTexture,
+            ...specularUniforms,
             reflectanceLookupTexture: this.targets.reflectanceLookupTexture,
             ...(this.environment.environmentDiffuseCubeTexture
               ? { environmentDiffuseCube: this.environment.environmentDiffuseCubeTexture }
               : {}),
-            ...(this.environment.environmentSpecularCubeTexture
-              ? { environmentSpecularCube: this.environment.environmentSpecularCubeTexture }
-              : {}),
-            environmentSpecularMaximumLevelOfDetail: this.environment.environmentSpecularCubeTexture
-              ? this.environment.environmentSpecularCubeMaximumLevelOfDetail
-              : (this.environment.environmentSpecular2DMaximumLevelOfDetail ??
-                Math.floor(
-                  Math.log2(
-                    Math.max(
-                      this.environment.environmentSpecularTexture.width,
-                      this.environment.environmentSpecularTexture.height
-                    )
-                  )
-                )),
-            environmentSpecularStrength: this.environmentSettings.specularStrength,
-            environmentRotation: this.environment.calculateEnvironmentRotation(),
-            isCubeEnvironmentEnabled: this.environment.isCubeEnvironmentEnabled,
             clipPlane: emptyVector,
             isFrontFaceReversed: false,
             isPlanarReflectionEnabled: false,
@@ -1121,6 +1131,7 @@ export class SceneRenderer {
           }
         },
 
+        onOpaqueStageRendered: reflections ? () => this.screenReflections.render() : undefined,
         onTransmissionStagePreparing: () => {
           if (isCompositingEnabled && !isVolumetricLightingEnabled) {
             this.targets.captureTransmissionDepth(intermediateTarget)

@@ -68,6 +68,9 @@ import motionVectorsPipeline from './pipelines/motion-vectors.pipeline.json'
 import presentPipeline from './pipelines/present.pipeline.json'
 import tintedShadowPipeline from './pipelines/tinted-shadow.pipeline.json'
 import shadowingPipeline from './pipelines/shadowing.pipeline.json'
+import screenReflectionPipeline from './pipelines/screen-reflection.pipeline.json'
+import screenReflectionBlurPipeline from './pipelines/screen-reflection-blur.pipeline.json'
+import screenReflectionResolvePipeline from './pipelines/screen-reflection-resolve.pipeline.json'
 import skyPipeline from './pipelines/sky.pipeline.json'
 import temporalAntialiasingPipeline from './pipelines/temporal-antialiasing.pipeline.json'
 import transmissionPipeline from './pipelines/transmission.pipeline.json'
@@ -106,6 +109,9 @@ import physicallyBasedLightingFragmentShader from './shaders/physically-based-li
 import presentFragmentShader from './shaders/present.fragment.glsl'
 import sceneFragmentShader from './shaders/scene.fragment.glsl'
 import sceneVertexShader from './shaders/scene.vertex.glsl'
+import screenReflectionFragmentShader from './shaders/screen-reflection.fragment.glsl'
+import screenReflectionBlurFragmentShader from './shaders/screen-reflection-blur.fragment.glsl'
+import screenReflectionResolveFragmentShader from './shaders/screen-reflection-resolve.fragment.glsl'
 import skyFragmentShader from './shaders/sky.fragment.glsl'
 import skyVertexShader from './shaders/sky.vertex.glsl'
 import temporalAntialiasingFragmentShader from './shaders/temporal-antialiasing.fragment.glsl'
@@ -147,6 +153,9 @@ export const shaderSources: Readonly<Record<string, string>> = {
   './assets/shaders/present.fragment.glsl': presentFragmentShader,
   './assets/shaders/scene.fragment.glsl': sceneFragmentShader,
   './assets/shaders/scene.vertex.glsl': sceneVertexShader,
+  './assets/shaders/screen-reflection.fragment.glsl': screenReflectionFragmentShader,
+  './assets/shaders/screen-reflection-blur.fragment.glsl': screenReflectionBlurFragmentShader,
+  './assets/shaders/screen-reflection-resolve.fragment.glsl': screenReflectionResolveFragmentShader,
   './assets/shaders/sky.fragment.glsl': skyFragmentShader,
   './assets/shaders/sky.vertex.glsl': skyVertexShader,
   './assets/shaders/temporal-antialiasing.fragment.glsl': temporalAntialiasingFragmentShader,
@@ -184,6 +193,9 @@ export const pipelineDefinitions: Readonly<Record<string, unknown>> = {
   'present.pipeline.json': presentPipeline,
   'tinted-shadow.pipeline.json': tintedShadowPipeline,
   'shadowing.pipeline.json': shadowingPipeline,
+  'screen-reflection.pipeline.json': screenReflectionPipeline,
+  'screen-reflection-blur.pipeline.json': screenReflectionBlurPipeline,
+  'screen-reflection-resolve.pipeline.json': screenReflectionResolvePipeline,
   'sky.pipeline.json': skyPipeline,
   'temporal-antialiasing.pipeline.json': temporalAntialiasingPipeline,
   'transmission.pipeline.json': transmissionPipeline,
@@ -205,6 +217,18 @@ export function compileBuiltinPipeline(compiler: PipelineCompiler, name: string)
   const pipeline = RenderPipeline.createFromDefinition(definition)
 
   compiler.compile(pipeline, shaderSources[pipeline.vertexShader], shaderSources[pipeline.fragmentShader])
+
+  return pipeline
+}
+
+export function compileReflectionSurface(compiler: PipelineCompiler): RenderPipeline {
+  const pipeline = RenderPipeline.createFromDefinition(ambientPipeline)
+
+  compiler.compile(
+    pipeline,
+    shaderSources[pipeline.vertexShader],
+    '#define SCREEN_REFLECTIONS\n' + ambientFragmentShader
+  )
 
   return pipeline
 }

@@ -80,7 +80,7 @@ describe('JSON schemas', () => {
       await assert.rejects(Scene.deserialize(document), /isRigidBodyInteractionEnabled/)
     }
   })
-  it('round-trips the optional scene completion signal and rejects invalid references', async () => {
+  it('round-trips scoped signals and validates scene sets', async () => {
     const validate = ajv.getSchema('scene.schema.json')
     const document = {
       entities: {
@@ -108,7 +108,8 @@ describe('JSON schemas', () => {
         }
       },
       signals: { opened: { entityPath: 'Check', mechanic: 'condition', output: 'active' } },
-      completionSignal: 'opened'
+      sets: { room: { name: 'Room', entities: {} } },
+      initialSet: 'room'
     }
 
     assert.ok(validate(document), JSON.stringify(validate.errors))
@@ -116,7 +117,7 @@ describe('JSON schemas', () => {
     const scene = await Scene.deserialize(document)
     const restored = await Scene.deserialize(scene.serialize())
 
-    assert.equal(restored.completionSignal, 'opened')
+    assert.equal(restored.activeSet, 'room')
     assert.deepEqual(restored.serialize().signals, document.signals)
 
     const legacyReference = { entityPath: 'Check', component: 'condition', output: 'active' }
@@ -127,19 +128,12 @@ describe('JSON schemas', () => {
     await assert.rejects(Scene.deserialize(invalidScene), /mechanic/)
     scene.stepSimulation()
     scene.resetSimulation()
-    assert.equal(scene.serialize().completionSignal, 'opened')
-    assert.equal((await Scene.deserialize({ entities: {} })).completionSignal, undefined)
+    assert.deepEqual(restored.serialize().sets, document.sets)
     assert.equal(validate({ ...document, guidance: {} }), false)
+    assert.equal(validate({ ...document, completionSignal: 'opened' }), false)
+    assert.equal(validate({ ...document, initialSet: '' }), false)
 
-    for (const completionSignal of [null, 3, '', ' ']) {
-      assert.equal(validate({ ...document, completionSignal }), false)
-
-      await assert.rejects(Scene.deserialize({ ...document, completionSignal }), /completionSignal/)
-    }
-
-    for (const completionSignal of ['missing', 'toString']) {
-      await assert.rejects(Scene.deserialize({ ...document, completionSignal }), /completionSignal/)
-    }
+    await assert.rejects(Scene.deserialize({ ...document, initialSet: 'missing' }), /initialSet/)
   })
   it('validates signal-based mechanisms and rejects the previous contract', async () => {
     const validate = ajv.getSchema('scene.schema.json')
@@ -325,6 +319,7 @@ describe('JSON schemas', () => {
     const source = { entityPath: 'Detector', mechanic: 'sensor', output: 'active' }
     const variants = [
       { type: 'support', subtype: 'surface', halfSize: [1, 1], height: 0 },
+      { type: 'support', subtype: 'surface', halfSize: [1, 1], offset: [-1, 2], height: 0 },
       { type: 'interaction', subtype: 'drag', mode: 'surface', surfacePath: 'Floor' },
       {
         type: 'sensor',
@@ -349,7 +344,7 @@ describe('JSON schemas', () => {
         releaseDelay: 0
       },
       { type: 'actuator', subtype: 'transform', source, offset: [0, 1, 0] },
-      { type: 'actuator', subtype: 'transform', source, offset: [0, 1, 0], activationDuration: 0 },
+      { type: 'actuator', subtype: 'transform', source, offset: [0, 1, 0], yawOffset: -90, activationDuration: 0 },
       { type: 'actuator', subtype: 'transform', source, offset: [0, 1, 0], activationDuration: 2, easing: 'easeInOut' },
       { type: 'actuator', subtype: 'light', source, activeIntensity: 2, activationDuration: 0.25, easing: 'easeIn' },
       {
@@ -420,6 +415,7 @@ describe('JSON schemas', () => {
               { ...settings, activeMetallic: -1 }
             ]
           : []),
+        ...(settings.type === 'support' ? [{ ...settings, offset: [1, 2, 3] }] : []),
         { ...settings, subtype: 'unknown' },
         { ...settings, type: settings.type === 'sensor' ? 'support' : 'sensor' },
         { ...settings, [settings.subtype === 'light' ? 'offset' : 'activeIntensity']: 1 }

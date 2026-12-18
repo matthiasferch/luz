@@ -7,7 +7,11 @@ in vec4 v_worldPosition;
 in vec3 v_objectPosition;
 in float v_clipDistance;
 
-out vec4 outColor;
+layout(location = 0) out vec4 outColor;
+#ifdef SCREEN_REFLECTIONS
+layout(location = 1) out vec4 outSurface;
+layout(location = 2) out vec4 outResponse;
+#endif
 
 uniform float ambientBrightness;
 uniform sampler2D environmentDiffuseTexture;
@@ -151,6 +155,12 @@ void main() {
 
   base += materialSample.principledWeight * specularVisibility * environmentSpecular;
 
+#ifdef SCREEN_REFLECTIONS
+  vec3 reflectionNormal = worldNormal;
+  float reflectionRoughness = roughness;
+  vec3 response = materialSample.principledWeight * specularVisibility * specularResponse;
+#endif
+
   for (int closureIndex = 0; closureIndex < 4; ++closureIndex) {
     if (closureIndex >= materialSample.glossyCount) {
       break;
@@ -208,7 +218,23 @@ void main() {
     );
 
     base += glossy.weight * glossyVisibility * glossyEnvironmentLighting;
+
+#ifdef SCREEN_REFLECTIONS
+    vec3 glossyContribution = glossy.weight * glossyVisibility * glossyResponse;
+
+    // Trace the dominant specular lobe once, including glossy-only materials.
+    if (dot(glossyContribution, vec3(1.0)) > dot(response, vec3(1.0))) {
+      response = glossyContribution;
+      reflectionNormal = glossyNormal;
+      reflectionRoughness = glossyRoughness;
+    }
+#endif
   }
+
+#ifdef SCREEN_REFLECTIONS
+  outSurface = vec4(reflectionNormal * 0.5 + 0.5, reflectionRoughness);
+  outResponse = isPlanarReflectionEnabled ? vec4(0.0) : vec4(sqrt(max(response, vec3(0.0))), 1.0);
+#endif
 
   vec3 emissive = materialSample.emission;
 

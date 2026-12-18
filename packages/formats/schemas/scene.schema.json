@@ -98,12 +98,51 @@
         "$ref": "mechanism.schema.json#/definitions/signalReference"
       }
     },
-    "completionSignal": {
+    "initialSet": {
       "type": "string",
       "minLength": 1,
       "pattern": "\\S"
+    },
+    "sets": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["name", "entities"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "camera": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "entities": {
+            "$ref": "#/properties/entities"
+          },
+          "colliders": {
+            "$ref": "#/properties/colliders"
+          },
+          "signals": {
+            "$ref": "#/properties/signals"
+          }
+        },
+        "additionalProperties": false
+      }
     }
   },
   "required": ["entities"],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "dependencies": {
+    "initialSet": ["sets"],
+    "sets": ["initialSet"]
+  }
 }

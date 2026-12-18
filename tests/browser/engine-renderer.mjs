@@ -308,6 +308,106 @@ try {
   }
 
   delete scene.entities.pane
+
+  light.intensity = 0
+
+  const floor = new Entity()
+  const metal = createDefaultMaterialGraph()
+
+  metal.outputs.baseColor = { value: [0.7, 0.7, 0.7, 1] }
+  metal.outputs.roughness = { value: 0.15 }
+  metal.outputs.metallic = { value: 1 }
+  floor.components.model = await Model.deserialize({
+    type: 'model',
+    materials: { metal: { graph: metal } },
+    meshes: {
+      deck: {
+        material: 'metal',
+        topology: 'triangles',
+        vertices: [
+          -3, -0.55, -1, 0, 1, 0, 0, 0, 3, -0.55, -1, 0, 1, 0, 1, 0, 3, -0.55, -5, 0, 1, 0, 1, 1, -3, -0.55, -5, 0, 1,
+          0, 0, 1
+        ],
+        indices: [0, 1, 2, 0, 2, 3]
+      }
+    }
+  })
+  scene.entities.floor = floor
+
+  scene.update(0)
+
+  await resources.prepareScene(scene)
+  renderer.setAntialiasingMode('off')
+  renderer.setRenderingSetting('bloom', 'isEnabled', false)
+  renderer.setEnvironmentSetting('specularStrength', 0)
+  model.materialOverrides.set('rim', { emissionMultiplier: 20 })
+
+  const readReflection = () => {
+    renderer.render(scene, { camera, target, time: 0 })
+    gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, litPixels)
+    assertCondition(gl.getError() === gl.NO_ERROR, 'Screen reflections have no GPU errors')
+
+    return litPixels.slice()
+  }
+  const baseline = readReflection()
+  const countReflectedPixels = () =>
+    readReflection().filter((value, index) => index % 4 === 0 && value > baseline[index] + 25).length
+
+  for (const quality of ['low', 'medium', 'high']) {
+    renderer.setRenderingSetting('screenReflections', 'quality', quality)
+    renderer.setRenderingSetting('screenReflections', 'isEnabled', true)
+
+    const count = countReflectedPixels()
+
+    assertCondition(count > 12, `The metal floor reflects the red emitter at ${quality} quality (${count} pixels)`)
+  }
+
+  // A broad emitter can keep a saturated center even as its edges soften.
+  const reflectionSharpness = () => {
+    const pixels = readReflection()
+
+    let differences = 0
+    let energy = 0
+
+    for (let index = 4; index < pixels.length; index += 4) {
+      const signal = pixels[index] - baseline[index]
+      const previous = pixels[index - 4] - baseline[index - 4]
+
+      if (index % (64 * 4) !== 0) {
+        differences += (signal - previous) ** 2
+      }
+
+      energy += signal ** 2
+    }
+
+    return differences / energy
+  }
+
+  renderer.setRenderingSetting('screenReflections', 'blur', 0)
+
+  const sharp = reflectionSharpness()
+
+  renderer.setRenderingSetting('screenReflections', 'blur', 1)
+
+  const soft = reflectionSharpness()
+
+  assertCondition(soft < sharp, `Blur reduces reflected edge contrast (${sharp} to ${soft})`)
+  renderer.setRenderingSetting('screenReflections', 'blur', 0.55)
+  renderer.setRenderingSetting('screenReflections', 'fadeDistance', 0.1)
+  assertCondition(countReflectedPixels() === 0, 'Distant hits fade back to the environment')
+  renderer.setRenderingSetting('screenReflections', 'fadeDistance', 4)
+  renderer.setRenderingSetting('screenReflections', 'maximumRoughness', 0.05)
+  assertCondition(countReflectedPixels() === 0, 'Roughness cutoff rejects the floor')
+  renderer.setRenderingSetting('screenReflections', 'maximumRoughness', 0.6)
+  renderer.setRenderingSetting('screenReflections', 'maximumDistance', 0.1)
+  assertCondition(countReflectedPixels() === 0, 'Short rays cannot reach the emitter')
+  renderer.setRenderingSetting('screenReflections', 'maximumDistance', 8)
+  renderer.setRenderingSetting('screenReflections', 'isEnabled', false)
+  assertCondition(countReflectedPixels() === 0, 'Disabling reflections restores the baseline')
+  renderer.setEnvironmentSetting('specularStrength', 0.5)
+  model.materialOverrides.delete('rim')
+  delete scene.entities.floor
+  light.intensity = 3
   lightEntity.translation.x = 0
   light.lightType = 'directional'
 
@@ -319,6 +419,7 @@ try {
   settings.areCameraFrustumsVisible = true
 
   renderer.setEnvironmentSetting('ambientBrightness', 0.5)
+  renderer.setRenderingSetting('screenReflections', 'isEnabled', true)
   renderer.setRenderingSetting('ambientOcclusion', 'isEnabled', true)
   renderer.setRenderingSetting('bloom', 'isEnabled', true)
   renderer.setRenderingSetting('motionBlur', 'isEnabled', true)

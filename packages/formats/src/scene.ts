@@ -30,12 +30,21 @@ export interface EntityDefinition extends TransformDefinition {
   children?: Record<string, EntityDefinition | EntityReference>
 }
 
-export interface SceneDefinition {
-  completionSignal?: string
-  signals?: Record<string, SignalReference>
-  $schema?: string
+export interface SceneContentDefinition {
   entities: Record<string, EntityDefinition | EntityReference>
   colliders?: Record<string, ColliderDefinition>
+  signals?: Record<string, SignalReference>
+}
+
+export interface SceneSetDefinition extends SceneContentDefinition {
+  name: string
+  camera?: string
+}
+
+export interface SceneDefinition extends SceneContentDefinition {
+  $schema?: string
+  sets?: Record<string, SceneSetDefinition>
+  initialSet?: string
   environment?: EnvironmentDefinition
   gravity?: Tuple3
   isRigidBodyInteractionEnabled?: boolean

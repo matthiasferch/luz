@@ -9,6 +9,8 @@ export interface SignalReference {
 export interface SupportMechanic {
   type: 'support'
   subtype: 'surface'
+  // Local X/Z displacement from the pivot in world units.
+  offset?: Tuple2
   halfSize: Tuple2
   height: number
 }
@@ -72,6 +74,8 @@ interface ActuatorSettings {
 export interface TransformActuator extends ActuatorSettings {
   subtype: 'transform'
   offset: Tuple3
+  // Degrees around the vertical axis through the entity origin.
+  yawOffset?: number
 }
 
 export interface LightActuator extends ActuatorSettings {
@@ -99,7 +103,13 @@ export interface AudioActuator extends ActuatorSettings {
   playback: 'onActivate' | 'onDeactivate' | 'whileActive'
 }
 
-export type ActuatorMechanic = TransformActuator | LightActuator | MaterialActuator | AudioActuator
+export interface SetActuator extends ActuatorSettings {
+  subtype: 'set'
+  target: string
+  transition?: 'instant' | 'fade'
+}
+
+export type ActuatorMechanic = SetActuator | TransformActuator | LightActuator | MaterialActuator | AudioActuator
 
 export type MechanismSettings =
   SupportMechanic | InteractionMechanic | SensorMechanic | ConditionMechanic | ActuatorMechanic

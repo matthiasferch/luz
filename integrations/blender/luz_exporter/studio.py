@@ -57,8 +57,9 @@ def collect_snapshot(scene, directory, project):
                     reference = (document.get('environment') or {}).get(key)
                     if reference:
                         add(path.parent, reference, IMAGE_TYPES)
-                for entity in document.get('entities', {}).values():
-                    visit_entity(entity, path.parent)
+                for content in (document, *document.get('sets', {}).values()):
+                    for entity in content.get('entities', {}).values():
+                        visit_entity(entity, path.parent)
             elif name.lower().endswith('.entity.json'):
                 visit_entity(document, path.parent)
             elif name.lower().endswith('.model.json'):

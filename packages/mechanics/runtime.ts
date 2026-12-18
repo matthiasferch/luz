@@ -3,6 +3,7 @@ import type { SignalHistory } from './history'
 import type { MechanicInspection, MechanicsInspection, SensorEvaluation } from './inspection'
 import type {
   AudioActuator,
+  SetActuator,
   ActuatorMechanic,
   InteractionMechanic,
   LightActuator,
@@ -13,7 +14,7 @@ import { isLight } from '@luz/core'
 import type { Component, Entity, Light, MaterialOverrides } from '@luz/core'
 import type { MechanismSettings, SupportMechanic, SensorMechanic, SignalReference } from '@luz/formats'
 import { readDefinition } from '@luz/serialization'
-import { Vector3 } from '@luz/math'
+import { Quaternion, Vector3 } from '@luz/math'
 import { Cuboid, isBody, isCuboid, sweepVolume, CollisionDispatcher, calculateColliderBoundingBox } from '@luz/physics'
 import type { Body, Collider } from '@luz/physics'
 import { Mechanism, validateMechanismSettings, validateSignalReference } from './mechanism'
@@ -119,6 +120,8 @@ interface Binding {
   entity: Entity
   settings: MechanismSettings
   initialPosition: Vector3
+  initialRotation: Quaternion
+  appliedYaw?: number
   elapsed: number
   isActive: boolean
   isDesired: boolean
@@ -169,11 +172,27 @@ function createOverrides(settings: MaterialActuator): MaterialOverrides {
 }
 
 const tolerance = 0.002
+const upAxis = new Vector3([0, 1, 0])
+
+function getSurfaceFrame(entity: Entity, settings: SupportMechanic) {
+  const { y, w } = entity.rotation
+  const cosine = 1 - 2 * y * y
+  const sine = 2 * y * w
+  const offsetX = settings.offset?.[0] ?? 0
+  const offsetZ = settings.offset?.[1] ?? 0
+
+  return {
+    cosine,
+    sine,
+    centerX: entity.translation.x + cosine * offsetX + sine * offsetZ,
+    centerZ: entity.translation.z - sine * offsetX + cosine * offsetZ
+  }
+}
 
 function getOutputs(binding: Binding): SignalReference['output'][] {
   const settings = binding.settings
 
-  if (settings.type === 'support' || settings.subtype === 'audio') {
+  if (settings.type === 'support' || settings.subtype === 'audio' || settings.subtype === 'set') {
     return []
   }
 
@@ -181,6 +200,7 @@ function getOutputs(binding: Binding): SignalReference['output'][] {
 }
 
 export class MechanicsRuntime {
+  onSetRequest?: (settings: SetActuator) => void
   onAudioChange?: (settings: AudioActuator, isActive: boolean, reason: 'signal' | 'reset' | 'cancel') => void
 
   private readonly audioBindings: Binding[] = []
@@ -271,11 +291,14 @@ export class MechanicsRuntime {
       }
 
       if (settings.type === 'support') {
-        const [x, y, z] = inspection.position
+        const y = inspection.position[1]
+        const { cosine, sine, centerX, centerZ } = getSurfaceFrame(entity, settings)
+        const width = Math.abs(cosine) * settings.halfSize[0] + Math.abs(sine) * settings.halfSize[1]
+        const depth = Math.abs(sine) * settings.halfSize[0] + Math.abs(cosine) * settings.halfSize[1]
 
         inspection.bounds = {
-          minimum: [x - settings.halfSize[0], y + settings.height, z - settings.halfSize[1]],
-          maximum: [x + settings.halfSize[0], y + settings.height, z + settings.halfSize[1]]
+          minimum: [centerX - width, y + settings.height, centerZ - depth],
+          maximum: [centerX + width, y + settings.height, centerZ + depth]
         }
       } else if (settings.type === 'sensor') {
         const center = Vector3.add(entity.translation, new Vector3(settings.offset))
@@ -299,16 +322,12 @@ export class MechanicsRuntime {
 
         if (settings.type === 'actuator' && settings.subtype === 'transform') {
           const activePosition = Vector3.add(binding.initialPosition, new Vector3(settings.offset))
-          const distance = new Vector3(settings.offset).magnitude
 
           inspection.motion = {
             inactivePosition: toTuple(binding.initialPosition),
             activePosition: toTuple(activePosition),
             target: toTuple(isActive ? activePosition : binding.initialPosition),
-            progress:
-              distance > 0
-                ? Math.min(1, Vector3.subtract(entity.translation, binding.initialPosition).magnitude / distance)
-                : 1
+            progress: binding.weight
           }
         } else if (settings.subtype === 'material') {
           inspection.emissionMultiplier =
@@ -421,7 +440,8 @@ export class MechanicsRuntime {
   bind(
     entries: Iterable<[string, Entity]>,
     colliders: Collider[] = [],
-    outputs: Record<string, SignalReference> = {}
+    outputs: Record<string, SignalReference> = {},
+    previous?: MechanicsRuntime
   ): void {
     this.releaseControl()
 
@@ -455,6 +475,9 @@ export class MechanicsRuntime {
     this.signalOrder = []
     this.audioBindings.length = 0
 
+    // Only shared objects retain identity across sets. A reused path alone is insufficient.
+    const retained = new Map(previous?.bindings.map((binding) => [binding.settings, binding]))
+
     for (const [path, entity] of this.entities) {
       const types = new Set<string>()
 
@@ -468,16 +491,22 @@ export class MechanicsRuntime {
         validateMechanismSettings(settings)
 
         const isMaterial = settings.subtype === 'material'
-        const isAppearanceActuator = isMaterial || settings.subtype === 'light' || settings.subtype === 'audio'
+        const isAppearanceActuator =
+          isMaterial || settings.subtype === 'light' || settings.subtype === 'audio' || settings.subtype === 'set'
         const type = isMaterial ? `actuator/material/${settings.material}` : `${settings.type}/${settings.subtype}`
 
-        if (types.has(type) && settings.subtype !== 'audio' && !['sensor', 'condition'].includes(settings.type)) {
+        if (
+          types.has(type) &&
+          settings.subtype !== 'audio' &&
+          settings.subtype !== 'set' &&
+          !['sensor', 'condition'].includes(settings.type)
+        ) {
           throw new Error(`Duplicate ${type} on '${path}'`)
         }
 
         types.add(type)
 
-        if (!isAppearanceActuator) {
+        if (!isAppearanceActuator && retained.get(settings)?.entity !== entity) {
           const { x, y, z } = entity.rotation
           const isDrag = settings.subtype === 'drag'
           const axes = isDrag ? [x, z] : [x, y, z]
@@ -493,17 +522,22 @@ export class MechanicsRuntime {
           throw new Error(`Mechanism '${path}' cannot also play transform animations`)
         }
 
-        const binding: Binding = {
-          path,
-          name,
-          entity,
-          settings,
-          initialPosition: entity.translation.clone(),
-          weight: 0,
-          elapsed: 0,
-          isActive: false,
-          isDesired: false
-        }
+        const existing = retained.get(settings)
+        const binding: Binding =
+          existing?.entity === entity
+            ? { ...existing }
+            : {
+                path,
+                name,
+                entity,
+                settings,
+                initialPosition: entity.translation.clone(),
+                initialRotation: entity.rotation.clone(),
+                weight: 0,
+                elapsed: 0,
+                isActive: false,
+                isDesired: false
+              }
 
         this.bindings.push(binding)
 
@@ -560,7 +594,7 @@ export class MechanicsRuntime {
           }
 
           this.audioBindings.push(binding)
-        } else {
+        } else if (settings.subtype === 'light' && !binding.lightTargets) {
           binding.lightTargets = Object.values(entity.components)
             .filter(isLight)
             .map((light) => bindLight(light, settings))
@@ -614,9 +648,16 @@ export class MechanicsRuntime {
       validateSignalReference(reference)
       this.resolveSignal(reference)
     })
-    this.reset()
+
+    this.signalRecorder.isRecording = previous?.signalRecorder.isRecording ?? this.signalRecorder.isRecording
+
+    this.initialize(previous)
 
     for (const path of this.interactions.keys()) {
+      if (previous?.entities.get(path) === this.entities.get(path)) {
+        continue
+      }
+
       const entity = this.entities.get(path)!
       const surface = this.getBinding(this.getInteraction(path).surfacePath, 'support')
       const body = this.getBody(path)
@@ -636,6 +677,10 @@ export class MechanicsRuntime {
   }
 
   reset(): void {
+    this.initialize()
+  }
+
+  private initialize(previous?: MechanicsRuntime): void {
     this.releaseControl()
 
     this.tick = 0
@@ -646,6 +691,16 @@ export class MechanicsRuntime {
     this.dragOrigins.clear()
 
     for (const binding of this.bindings) {
+      if (previous?.entities.get(binding.path) === binding.entity) {
+        const support = previous.supports.get(binding.path)
+
+        if (support && this.entities.get(support) === previous.entities.get(support)) {
+          this.supports.set(binding.path, support)
+        }
+
+        continue
+      }
+
       binding.elapsed = 0
       binding.isActive = false
       binding.isDesired = false
@@ -656,7 +711,10 @@ export class MechanicsRuntime {
         continue
       }
 
+      binding.appliedYaw = 0
+
       binding.entity.translation.set(binding.initialPosition)
+      binding.entity.rotation.set(binding.initialRotation)
 
       if (binding.settings.type === 'interaction' && !this.getBody(binding.path).isDynamic) {
         this.supports.set(binding.path, binding.settings.surfacePath)
@@ -682,8 +740,15 @@ export class MechanicsRuntime {
     }
   }
 
+  private isTurning(path: string | undefined): boolean {
+    return this.bindings.some(
+      ({ path: target, settings, weight }) =>
+        target === path && settings.subtype === 'transform' && !!settings.yawOffset && weight > 0 && weight < 1
+    )
+  }
+
   beginDrag(path: string): boolean {
-    if (!this.interactions.has(path) || this.heldPath !== undefined) {
+    if (!this.interactions.has(path) || this.heldPath !== undefined || this.isTurning(this.supports.get(path))) {
       return false
     }
 
@@ -782,13 +847,20 @@ export class MechanicsRuntime {
   }
 
   private findSupport(center: Vector3, bottom: number, threshold: number): Binding | undefined {
-    return this.bindings.find(
-      ({ settings, entity }) =>
-        settings.type === 'support' &&
-        Math.abs(entity.translation.y + settings.height - bottom) < threshold &&
-        Math.abs(center.x - entity.translation.x) <= settings.halfSize[0] + 1e-6 &&
-        Math.abs(center.z - entity.translation.z) <= settings.halfSize[1] + 1e-6
-    )
+    return this.bindings.find(({ settings, entity }) => {
+      if (settings.type !== 'support' || Math.abs(entity.translation.y + settings.height - bottom) >= threshold) {
+        return false
+      }
+
+      const { cosine, sine, centerX, centerZ } = getSurfaceFrame(entity, settings)
+      const x = center.x - centerX
+      const z = center.z - centerZ
+
+      return (
+        Math.abs(cosine * x - sine * z) <= settings.halfSize[0] + 1e-6 &&
+        Math.abs(sine * x + cosine * z) <= settings.halfSize[1] + 1e-6
+      )
+    })
   }
 
   private findStackSupport(body: Body, threshold: number, requiredSurface?: Binding): Binding | undefined {
@@ -840,10 +912,18 @@ export class MechanicsRuntime {
       (requiredSurface
         ? requiredSurface.entity.translation.y + (requiredSurface.settings as SupportMechanic).height
         : bounds.minimum.y - (this.controlledBody === body ? this.stackOffset : 0))
-    const surfaces = (requiredSurface ? [requiredSurface] : this.bindings).filter(
-      (binding) =>
-        binding.settings.type === 'support' &&
-        Math.abs(binding.entity.translation.y + binding.settings.height - height) < tolerance
+    const surfaces = (requiredSurface ? [requiredSurface] : this.bindings).flatMap(
+      ({ settings, entity, path: surfacePath }) => {
+        if (
+          settings.type !== 'support' ||
+          Math.abs(entity.translation.y + settings.height - height) >= tolerance ||
+          this.isTurning(surfacePath)
+        ) {
+          return []
+        }
+
+        return [{ ...getSurfaceFrame(entity, settings), halfSize: settings.halfSize }]
+      }
     )
 
     // Cover each support trace with a continuous union of surface intervals.
@@ -857,20 +937,21 @@ export class MechanicsRuntime {
     ]) {
       const intervals: Array<[number, number]> = []
 
-      for (const surface of surfaces) {
-        const settings = surface.settings as SupportMechanic
-
+      for (const { cosine, sine, centerX, centerZ, halfSize } of surfaces) {
         let lower = 0
         let upper = 1
 
-        for (const [axis, sign, extent] of [
-          [0, x, bounds.maximum.x - volume.center.x],
-          [2, z, bounds.maximum.z - volume.center.z]
+        const originX = volume.center.x + x * (bounds.maximum.x - volume.center.x) - centerX
+        const originZ = volume.center.z + z * (bounds.maximum.z - volume.center.z) - centerZ
+        const deltaX = end.x - start.x
+        const deltaZ = end.z - start.z
+
+        for (const [origin, delta, extent] of [
+          [cosine * originX - sine * originZ, cosine * deltaX - sine * deltaZ, halfSize[0]],
+          [sine * originX + cosine * originZ, sine * deltaX + cosine * deltaZ, halfSize[1]]
         ]) {
-          const origin = volume.center[axis] + sign * extent
-          const delta = end[axis] - start[axis]
-          const minimum = surface.entity.translation[axis] - settings.halfSize[axis === 0 ? 0 : 1] - 1e-6
-          const maximum = surface.entity.translation[axis] + settings.halfSize[axis === 0 ? 0 : 1] + 1e-6
+          const minimum = -extent - 1e-6
+          const maximum = extent + 1e-6
 
           if (Math.abs(delta) < 1e-9) {
             if (origin < minimum || origin > maximum) {
@@ -1182,6 +1263,14 @@ export class MechanicsRuntime {
       if (settings.type === 'actuator') {
         if (settings.subtype === 'audio') {
           this.updateAudio(binding, 'signal')
+        } else if (settings.subtype === 'set') {
+          const isActive = this.getOutput(settings.source)
+
+          if (isActive && !binding.isActive) {
+            this.onSetRequest?.(settings)
+          }
+
+          binding.isActive = isActive
         } else {
           binding.weight = advanceActivation(binding, settings, this.getOutput(settings.source), deltaTime)
           binding.isActive = binding.weight === 1
@@ -1225,19 +1314,47 @@ export class MechanicsRuntime {
       }
 
       const displacement = Vector3.subtract(target, binding.entity.translation)
+      const yaw = (((settings.yawOffset ?? 0) * Math.PI) / 180) * weight
+      const deltaYaw = yaw - (binding.appliedYaw ?? 0)
 
-      if (displacement.magnitude < 1e-8) {
+      if (displacement.magnitude < 1e-8 && !deltaYaw) {
         continue
       }
 
-      binding.entity.translation.add(displacement)
+      const pivot = binding.entity.translation.clone()
+
+      if (deltaYaw) {
+        binding.appliedYaw = yaw
+
+        Quaternion.multiply(Quaternion.setFromAxisAngle(upAxis, yaw), binding.initialRotation, binding.entity.rotation)
+      }
+
+      binding.entity.translation.set(target)
       this.refreshBody(binding.entity)
 
       for (const [path, surfacePath] of this.supports) {
         if (surfacePath === binding.path && !this.getBody(path).isDynamic) {
           const entity = this.entities.get(path)!
 
-          entity.translation.add(displacement)
+          if (deltaYaw) {
+            const x = entity.translation.x - pivot.x
+            const z = entity.translation.z - pivot.z
+            const sine = Math.sin(deltaYaw)
+            const cosine = Math.cos(deltaYaw)
+
+            entity.translation.x = target.x + cosine * x + sine * z
+            entity.translation.z = target.z - sine * x + cosine * z
+            entity.translation.y += displacement.y
+
+            Quaternion.multiply(
+              Quaternion.setFromAxisAngle(upAxis, deltaYaw),
+              entity.rotation,
+              entity.rotation
+            ).normalize()
+          } else {
+            entity.translation.add(displacement)
+          }
+
           this.refreshBody(entity)
         }
       }

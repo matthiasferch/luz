@@ -118,9 +118,11 @@ instances, include the target inside the same exported hierarchy.
 
 The extension is licensed under [GPL-3.0-or-later](luz_exporter/LICENSE).
 
-### Scene completion
+### Scene sets
 
-In **Scene Properties → luz Signals**, optionally select a **Completion Signal**
-from the named outputs. Studio stops dragging when that signal is active and
-offers **Play again** to reset the simulation. Leave the field empty for open-ended
-scenes. The exporter validates the name and stores it as `completionSignal`.
+1. Put the objects for each set into its own Blender collection. Keep each parent and its children together. Objects outside these collections remain shared.
+2. Open **Scene Properties → luz Sets**. Click **Add Set** for each collection. Give it a stable key, display name, collection and optional camera. Select **Initial Set**.
+3. Use **Isolate Set** to edit and render one set with its shared scenery. This temporarily disables rendering on the other editable set collections, which also affects scenes that share them. **Show All** restores visibility and preserves collections already disabled for rendering. A scene export includes all registered sets even when one is isolated.
+4. On a trigger object, add **Object Properties → luz Mechanics → Actuator → Set**. Connect an entity, mechanic and output. Choose **Target Set** and **Instant** or **Fade**. For a fade, specify the total duration and easing.
+
+A set can use shared objects and its own objects. Shared mechanics can reference other shared objects. Named signals inherit the scope of their source. Sets can reuse signal names as long as they do not conflict with shared names. Keep transitions explicit. Leaving out a set actuator keeps the current set open for interaction.

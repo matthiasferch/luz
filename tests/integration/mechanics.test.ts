@@ -128,6 +128,93 @@ describe('Mechanics', () => {
 
     expect(() => scene.captureSimulationState()).to.throw('must rest completely')
   })
+  it('turns a deck and its off-center passenger together, including reversal and reset', async () => {
+    const scene = await createScene()
+    const { Lift: deck, Cell: cell } = scene.entities
+    const motion = (deck.components.mover as Mechanism).settings
+    const surface = (deck.components.surface as Mechanism).settings
+
+    if (motion.subtype !== 'transform' || surface.type !== 'support') {
+      throw new Error('Expected a driven deck')
+    }
+
+    motion.yawOffset = 90
+    motion.offset = [0, 0, 0]
+    surface.halfSize = [0.55, 1]
+
+    scene.captureSimulationState()
+
+    const move = (path: string, x: number, z: number) => {
+      expect(scene.mechanics.beginDrag(path)).to.equal(true)
+
+      const didMove = scene.mechanics.slide(path, x, z)
+
+      scene.mechanics.endDrag()
+
+      return didMove
+    }
+
+    expect(move('Cell', -2, -3.5)).to.equal(true)
+    expect(move('Cube', 0, 0)).to.equal(true)
+    advance(scene, 0.55)
+    expect(deck.rotation.y).to.be.within(0.28, 0.36)
+    expect(cell.rotation.y).to.be.closeTo(deck.rotation.y, 1e-5)
+    expect(scene.mechanics.beginDrag('Cell')).to.equal(false)
+    expect(move('Cube', 0, 1)).to.equal(true)
+    advance(scene, 1)
+    expect(cell.translation.z).to.be.closeTo(-3.5, 1e-5)
+    expect(cell.rotation.y).to.be.closeTo(0, 1e-5)
+    expect(move('Cube', 0, 0)).to.equal(true)
+    advance(scene, 1.3)
+    expect(cell.translation.x).to.be.closeTo(-1.5, 1e-5)
+    expect(cell.translation.z).to.be.closeTo(-4, 1e-5)
+    expect(cell.rotation.y).to.be.closeTo(Math.SQRT1_2, 1e-5)
+    expect(move('Cell', -1.35, -4)).to.equal(true)
+    expect(move('Cell', -2, -3.5)).to.equal(false)
+    scene.resetSimulation()
+    expect(deck.rotation.y).to.equal(0)
+    expect(cell.rotation.y).to.equal(0)
+    expect(cell.translation.z).to.equal(1)
+  })
+  it('rotates an offset support around its origin and excludes the hub from drag paths', async () => {
+    const scene = await createScene()
+    const { Lift: deck, Cell: cell } = scene.entities
+    const motion = (deck.components.mover as Mechanism).settings
+    const surface = (deck.components.surface as Mechanism).settings
+
+    if (motion.subtype !== 'transform' || surface.type !== 'support') {
+      throw new Error('Expected a driven surface')
+    }
+
+    deck.translation.z = -5
+    surface.offset = [0, 1.5]
+    surface.halfSize = [0.55, 0.5]
+    motion.offset = [0, 0, 0]
+    motion.yawOffset = 90
+
+    scene.captureSimulationState()
+
+    const getBounds = () =>
+      scene.mechanics.inspect().components.find(({ path, name }) => path === 'Lift' && name === 'surface')!.bounds!
+
+    expect(getBounds().minimum[2]).to.be.closeTo(-4, 1e-5)
+    expect(scene.mechanics.beginDrag('Cell')).to.equal(true)
+    expect(scene.mechanics.slide('Cell', -2, -5)).to.equal(false)
+    expect(scene.mechanics.slide('Cell', -2, -3.5)).to.equal(true)
+    scene.mechanics.endDrag()
+    expect(scene.mechanics.beginDrag('Cube')).to.equal(true)
+    expect(scene.mechanics.slide('Cube', 0, 0)).to.equal(true)
+    scene.mechanics.endDrag()
+    advance(scene, 1.5)
+    expect(cell.translation.x).to.be.closeTo(-0.5, 1e-5)
+    expect(cell.translation.z).to.be.closeTo(-5, 1e-5)
+    expect(getBounds().minimum[0]).to.be.closeTo(-1, 1e-5)
+    expect(getBounds().maximum[2]).to.be.closeTo(-4.45, 1e-5)
+    expect(scene.mechanics.beginDrag('Cell')).to.equal(true)
+    expect(scene.mechanics.slide('Cell', -0.45, -5)).to.equal(true)
+    expect(scene.mechanics.slide('Cell', -2, -5)).to.equal(false)
+    scene.mechanics.endDrag()
+  })
   it('checks the rotated footprint of upright drag bodies and rejects tilt', async () => {
     const scene = await createScene()
     const box = scene.entities.Cube

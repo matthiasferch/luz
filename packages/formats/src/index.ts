@@ -68,6 +68,8 @@ export type {
   TransformDefinition,
   EntityReference,
   EntityDefinition,
+  SceneContentDefinition,
+  SceneSetDefinition,
   SceneDefinition
 } from './scene'
 export { materialNodeLayouts } from './material-node'
@@ -82,6 +84,7 @@ export type {
   ActuatorMechanic,
   TransformActuator,
   AudioActuator,
+  SetActuator,
   LightActuator,
   MaterialActuator,
   MechanismSettings,

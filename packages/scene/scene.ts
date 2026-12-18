@@ -1,7 +1,8 @@
 import { Serializable, Serialize, readDefinition } from '@luz/serialization'
 import { MechanicsRuntime, Mechanism } from '@luz/mechanics'
 import { SynchronizationPolicy } from '@luz/formats'
-import type { SignalReference, EnvironmentDefinition } from '@luz/formats'
+import { SetTransition, validateSets } from './scene-sets'
+import type { SignalReference, EnvironmentDefinition, SceneSetDefinition } from '@luz/formats'
 import { Quaternion, Vector3 } from '@luz/math'
 import { Entity, isTransformAnimation, isCamera } from '@luz/core'
 import type { RigidPose, Camera } from '@luz/core'
@@ -30,7 +31,7 @@ export class Scene extends Serializable {
   }
 
   findEntity(path: string): Entity | undefined {
-    if (this.entities[path]) {
+    if (Object.prototype.hasOwnProperty.call(this.entities, path)) {
       return this.entities[path]
     }
 
@@ -91,6 +92,19 @@ export class Scene extends Serializable {
 
   selectCamera(): { entity: Entity; camera: Camera } {
     const findCameras = (entity: Entity) => Object.values(entity.components).filter(isCamera)
+    const path = this.activeSet && this.sets?.[this.activeSet].camera
+
+    if (path) {
+      const entity = this.findEntity(path)
+      const cameras = entity && findCameras(entity)
+
+      if (!entity || cameras?.length !== 1) {
+        throw new Error('Invalid set camera: ' + path)
+      }
+
+      return { entity, camera: cameras[0] }
+    }
+
     const root = this.entities.Camera
     const preferredCameras = root && findCameras(root)
 
@@ -133,10 +147,47 @@ export class Scene extends Serializable {
   readonly colliders: Record<string, Collider> = {}
 
   readonly physics = new PhysicsWorld()
-  readonly mechanics = new MechanicsRuntime()
+
+  private currentMechanics = new MechanicsRuntime()
+  get mechanics() {
+    return this.currentMechanics
+  }
 
   @Serialize()
-  completionSignal?: string
+  sets?: Record<string, SceneSetDefinition>
+
+  @Serialize()
+  initialSet?: string
+
+  private currentSet?: string
+  private localContent?: Scene
+  private sharedContent?: Scene
+  private transition?: SetTransition
+  private isLoadingSet = false
+  private loadSetEntities?: (nodes: SceneSetDefinition['entities']) => Promise<Record<string, Entity>>
+
+  private readonly setListeners = new Set<() => void>()
+
+  onPrepareSet?: (content: Scene, candidate: Scene) => Promise<void>
+  onReleaseSet?: (content: Scene) => void
+  onSetError?: (error: unknown) => void
+  get activeSet() {
+    return this.currentSet
+  }
+
+  get isChangingSet() {
+    return this.isLoadingSet || !!this.transition
+  }
+
+  get setFade() {
+    return this.transition?.opacity ?? 0
+  }
+
+  subscribeToSets(listener: () => void) {
+    this.setListeners.add(listener)
+
+    return () => this.setListeners.delete(listener)
+  }
 
   @Serialize()
   readonly signals: Record<string, SignalReference> = {}
@@ -201,7 +252,10 @@ export class Scene extends Serializable {
     this.gravity = new Vector3([0, -9.81, 0])
   }
 
-  static async deserialize(data: unknown): Promise<Scene> {
+  static async deserialize(
+    data: unknown,
+    loadSetEntities?: (nodes: SceneSetDefinition['entities']) => Promise<Record<string, Entity>>
+  ): Promise<Scene> {
     const definition = { ...readDefinition(data, 'Scene') }
 
     for (const key of ['entities', 'colliders']) {
@@ -236,18 +290,30 @@ export class Scene extends Serializable {
       throw new Error('Scene isRigidBodyInteractionEnabled must be a boolean')
     }
 
-    const completionSignal = definition.completionSignal
-
-    if (
-      completionSignal !== undefined &&
-      (typeof completionSignal !== 'string' ||
-        !completionSignal.trim() ||
-        !Object.prototype.hasOwnProperty.call(definition.signals ?? {}, completionSignal))
-    ) {
-      throw new Error('Scene completionSignal must name an exported signal')
-    }
+    validateSets(definition)
 
     const scene = (await super.deserialize(definition)) as Scene
+
+    scene.loadSetEntities = loadSetEntities
+
+    if (scene.initialSet) {
+      const shared = new Scene()
+
+      Object.assign(shared.entities, scene.entities)
+      Object.assign(shared.colliders, scene.colliders)
+      Object.assign(shared.signals, scene.signals)
+
+      scene.sharedContent = shared
+
+      scene.validateSimulationSettings()
+      // Shared mechanics must resolve without reaching into a particular set.
+      scene.updateTransforms()
+      scene.captureSimulationState()
+
+      await scene.activateSet(scene.initialSet)
+
+      return scene
+    }
 
     scene.validateSimulationSettings()
 
@@ -260,6 +326,160 @@ export class Scene extends Serializable {
     scene.captureSimulationState()
 
     return scene
+  }
+
+  serialize(): Record<string, unknown> {
+    const document = super.serialize()
+
+    if (this.sharedContent) {
+      const shared = this.sharedContent.serialize()
+
+      for (const field of ['entities', 'colliders', 'signals']) {
+        document[field] = shared[field]
+      }
+    }
+
+    return document
+  }
+
+  private static async createContent(set: SceneSetDefinition, loadEntities: Scene['loadSetEntities']) {
+    const entities = loadEntities ? await loadEntities(set.entities) : set.entities
+
+    return (await super.deserialize({ entities, colliders: set.colliders, signals: set.signals })) as Scene
+  }
+
+  async activateSet(key: string): Promise<void> {
+    if (this.isChangingSet) {
+      throw new Error('Set transition already in progress')
+    }
+
+    await this.switchSet(key)
+  }
+
+  async resetSet(): Promise<void> {
+    if (this.currentSet) {
+      await this.activateSet(this.currentSet)
+    } else {
+      this.resetSimulation()
+    }
+  }
+
+  async restart(): Promise<void> {
+    if (this.initialSet) {
+      await this.activateSet(this.initialSet)
+    }
+
+    this.resetSimulation()
+  }
+
+  private async switchSet(key: string): Promise<void> {
+    if (!this.sets || !Object.prototype.hasOwnProperty.call(this.sets, key) || !this.sharedContent) {
+      throw new Error('Unknown scene set: ' + key)
+    }
+
+    this.isLoadingSet = true
+
+    this.mechanics.endDrag(true)
+
+    try {
+      const set = this.sets[key]
+      const content = await Scene.createContent(set, this.loadSetEntities)
+      const candidate = new Scene()
+
+      candidate.sets = this.sets
+      candidate.currentSet = key
+
+      for (const field of ['entities', 'colliders', 'signals'] as const) {
+        Object.assign(candidate[field], this.sharedContent[field], content[field])
+      }
+
+      for (const [name, entity] of Object.entries(candidate.entities)) {
+        entity.validateHierarchy(name)
+      }
+
+      candidate.updateTransforms()
+      candidate.updateComponents(candidate.collectEntities())
+
+      if (set.camera) {
+        candidate.selectCamera()
+      }
+
+      candidate.captureState(this)
+
+      await this.onPrepareSet?.(content, candidate)
+
+      const outgoing = this.localContent
+
+      this.localContent = content
+      this.currentSet = key
+      this.elapsedTime = 0
+      this.droppedSimulationTime = 0
+
+      this.previousPhysicsPoses.clear()
+      this.poseEntities.clear()
+      this.physics.reset()
+
+      for (const field of ['entities', 'colliders', 'signals'] as const) {
+        for (const name of Object.keys(this[field])) {
+          delete this[field][name]
+        }
+
+        Object.assign(this[field], candidate[field])
+      }
+
+      this.currentMechanics = candidate.mechanics
+      this.simulationState = candidate.simulationState
+
+      this.bindSetRequests()
+
+      if (outgoing) {
+        this.onReleaseSet?.(outgoing)
+      }
+
+      for (const listener of this.setListeners) {
+        listener()
+      }
+    } finally {
+      this.isLoadingSet = false
+    }
+  }
+
+  private bindSetRequests() {
+    this.mechanics.onSetRequest = (settings) => {
+      if (!this.isChangingSet) {
+        this.transition = new SetTransition(settings)
+      }
+    }
+  }
+
+  private advanceTransition(deltaTime: number) {
+    const transition = this.transition
+
+    if (!transition || transition.isLoading || !transition.advance(deltaTime)) {
+      return
+    }
+
+    if (transition.isIncoming) {
+      this.transition = undefined
+
+      return
+    }
+
+    transition.isLoading = true
+
+    void this.switchSet(transition.settings.target)
+      .catch((error: unknown) => {
+        if (this.onSetError) {
+          this.onSetError(error)
+        } else {
+          console.error('Could not activate scene set', error)
+        }
+      })
+      .finally(() => {
+        if (!transition.reveal()) {
+          this.transition = undefined
+        }
+      })
   }
 
   private validateSimulationSettings(): void {
@@ -284,7 +504,26 @@ export class Scene extends Serializable {
   }
 
   captureSimulationState() {
-    this.mechanics.bind(this.iterateEntries(), Object.values(this.colliders), this.signals)
+    this.captureState()
+  }
+
+  private captureState(previous?: Scene) {
+    for (const entity of this.collectEntities()) {
+      for (const component of Object.values(entity.components)) {
+        if (
+          component instanceof Mechanism &&
+          component.settings.subtype === 'set' &&
+          (!this.sets || !Object.prototype.hasOwnProperty.call(this.sets, component.settings.target))
+        ) {
+          throw new Error('Unknown scene set: ' + component.settings.target)
+        }
+      }
+    }
+
+    this.mechanics.bind(this.iterateEntries(), Object.values(this.colliders), this.signals, previous?.mechanics)
+    this.bindSetRequests()
+
+    const snapshots = new Map(previous?.simulationState.map((snapshot) => [snapshot.entity, snapshot]))
 
     this.simulationState = this.collectEntities()
       .filter((entity) =>
@@ -292,20 +531,30 @@ export class Scene extends Serializable {
           (component) => isBody(component) || isTransformAnimation(component) || component instanceof Mechanism
         )
       )
-      .map((entity) => ({
-        entity,
-        translation: entity.translation.clone(),
-        rotation: entity.rotation.clone(),
-        scale: entity.scale.clone()
-      }))
+      .map(
+        (entity) =>
+          snapshots.get(entity) ?? {
+            entity,
+            translation: entity.translation.clone(),
+            rotation: entity.rotation.clone(),
+            scale: entity.scale.clone()
+          }
+      )
 
     for (const { entity } of this.simulationState) {
-      entity.validateHierarchy()
-      entity.animationMixer?.reset()
+      if (!snapshots.has(entity)) {
+        entity.validateHierarchy()
+        entity.animationMixer?.reset()
+      }
     }
   }
 
   resetSimulation() {
+    if (this.isLoadingSet) {
+      return
+    }
+
+    this.transition = undefined
     this.elapsedTime = 0
     this.droppedSimulationTime = 0
 
@@ -366,6 +615,12 @@ export class Scene extends Serializable {
   update(deltaTime: number, isPhysicsEnabled: boolean = true) {
     if (!Number.isFinite(deltaTime) || deltaTime < 0) {
       throw new Error('Scene delta time must be finite and nonnegative')
+    }
+
+    if (this.isChangingSet) {
+      this.advanceTransition(deltaTime)
+
+      return
     }
 
     if (this.gravity.xyz.some((value) => !Number.isFinite(value))) {
@@ -499,6 +754,12 @@ export class Scene extends Serializable {
       this.updateTransforms()
 
       this.elapsedTime -= this.fixedTimeStep
+
+      if (this.transition) {
+        this.mechanics.endDrag(true)
+        this.advanceTransition(0)
+        break
+      }
     }
 
     this.updateTransforms()

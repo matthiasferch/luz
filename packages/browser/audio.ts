@@ -46,13 +46,15 @@ function rampVolume(
 
 export class WebAudioBackend {
   private readonly context = new AudioContext()
+  private readonly mix = this.context.createGain()
   private readonly master = this.context.createDynamicsCompressor()
 
   constructor() {
     this.master.threshold.value = -8
     this.master.knee.value = 6
 
-    this.master.connect(this.context.destination)
+    this.master.connect(this.mix)
+    this.mix.connect(this.context.destination)
   }
 
   decode(data: ArrayBuffer): Promise<AudioBuffer> {
@@ -65,6 +67,12 @@ export class WebAudioBackend {
 
   resume(): Promise<void> {
     return this.context.resume()
+  }
+
+  setVolume(volume: number) {
+    if (this.mix.gain.value !== volume) {
+      this.mix.gain.setTargetAtTime(volume, this.context.currentTime, 0.005)
+    }
   }
 
   setListener(position: ArrayLike<number>, direction: ArrayLike<number>, rotation: ArrayLike<number>): void {

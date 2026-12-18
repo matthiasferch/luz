@@ -89,3 +89,23 @@ these pass options; pipeline schemas reject them. Omitting `clear` preserves att
 The independent browser fixture is run after `npm run build:engine` with
 `npm run test:gpu:smoke` from the repository
 root; it imports only the engine bundle and rejects external built-in asset requests.
+
+## Screen-space reflections
+
+Enable the effect with `renderer.setRenderingSetting('screenReflections', 'isEnabled', true)`.
+It defaults to off. The other settings are `quality` (default `medium`), `intensity`
+(default 0.5), `blur` (default 0.55), `fadeDistance` (default 4 world units),
+`maximumRoughness` (default 0.6) and `maximumDistance` (default 8 world units).
+Blur ranges from 0 to 1. Zero skips both edge-aware blur passes and their intermediate
+buffer. Reflections fade smoothly from contact to zero at the fade distance, measured
+along the reflected ray. Maximum distance still limits ray tracing.
+Low traces 16 steps at one third of each viewport dimension. Medium and High trace
+32 and 64 steps respectively at half width and height.
+
+The opaque ambient pass records the dominant specular lobe and material response.
+After direct lighting, rays trace against visible opaque depth. Hits replace the
+corresponding environment contribution before transmission and bloom. Misses and
+screen edges retain environment lighting. Transparent objects and objects behind
+visible geometry cannot appear in reflections. An active planar reflector takes
+precedence on its own surface. Spatial filtering uses depth, normals and roughness.
+Temporal antialiasing, when enabled, also stabilizes the result.
