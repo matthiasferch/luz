@@ -114,6 +114,10 @@ assert settings['condition']['settings']['inputs'] == [dict(entityPath='Detector
 movement = exporter.build_mechanisms(lift, paths, node)['motion']['settings']
 assert movement['offset'] == [1, 3, -2]
 assert movement['yawOffset'] == -90
+assert 'isYawIncremental' not in movement
+motion.is_yaw_incremental = True
+assert exporter.build_mechanisms(lift, paths, node)['motion']['settings']['isYawIncremental']
+motion.is_yaw_incremental = False
 assert not hasattr(motion, 'speed') and not hasattr(motion, 'motion_timing')
 assert 'speed' not in movement and 'activationDuration' not in movement and 'easing' not in movement
 motion.activation_duration = 2
@@ -221,6 +225,30 @@ def assert_invalid(call, message):
     else:
         raise AssertionError('Expected authoring validation to fail')
 
+
+source, ray = create_object('Emitter', 'emitter', 'ray', 'beam')
+assert exporter.signal_outputs(ray) == exporter.ACTIVE_OUTPUT
+ray.segments = bpy.data.collections.new('Beam Spans')
+assert_invalid(lambda: exporter.build_mechanisms(source, paths, node), 'beam meshes')
+bpy.ops.mesh.primitive_cube_add()
+span = bpy.context.object
+ray.segments.objects.link(span)
+ray.optical_offset = (1, 2, 3)
+ray_paths = {span: ('Span',)}
+beam = exporter.build_mechanisms(source, ray_paths, node)['beam']['settings']
+assert beam['direction'] == [0, 0, -1] and beam['offset'] == [1, 3, -2] and beam['segmentPaths'] == ['Span']
+receiver, aperture = create_object('Receiver', 'sensor', 'receiver', 'lit')
+assert exporter.build_mechanisms(receiver, paths, node)['lit']['settings']['normal'] == [0, 0, 1]
+aperture.optical_normal = (0, 0, 0)
+assert_invalid(lambda: exporter.build_mechanisms(receiver, paths, node), 'Zero optical direction')
+aperture.optical_normal = (0, -1, 0)
+mirror, optic = create_object('Mirror', 'optic', 'mirror', 'optic')
+turn = mirror.luz_mechanisms.add()
+turn.type, turn.subtype, turn.name = 'interaction', 'tap', 'turn'
+assert exporter.build_mechanisms(mirror, paths, node)['turn']['settings'] == dict(type='interaction', subtype='tap')
+assert exporter.signal_outputs(turn) and not exporter.signal_outputs(optic)
+optic.subtype = 'splitter'
+assert exporter.build_mechanisms(mirror, paths, node)['optic']['settings']['secondDirection'] == [1, 0, 0]
 
 assert_invalid(lambda: exporter.build_mechanisms(cell, paths, dict(node, components={})), 'Active rigid body')
 node['components']['body']['motionType'] = 'static'

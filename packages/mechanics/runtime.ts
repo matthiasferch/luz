@@ -1,3 +1,4 @@
+import { OpticalSystem } from './optics'
 import { SignalRecorder } from './history'
 import type { SignalHistory } from './history'
 import type { MechanicInspection, MechanicsInspection, SensorEvaluation } from './inspection'
@@ -19,6 +20,7 @@ import { Cuboid, isBody, isCuboid, sweepVolume, CollisionDispatcher, calculateCo
 import type { Body, Collider } from '@luz/physics'
 import { Mechanism, validateMechanismSettings, validateSignalReference } from './mechanism'
 
+type Drag = Extract<InteractionMechanic, { subtype: 'drag' }>
 interface Shipment {
   conveyor: Extract<SupportMechanic, { subtype: 'conveyor' }>
   origin: Vector3
@@ -129,6 +131,7 @@ interface Binding {
   initialPosition: Vector3
   initialRotation: Quaternion
   appliedYaw?: number
+  yawTravel?: number
   elapsed: number
   isActive: boolean
   isDesired: boolean
@@ -201,7 +204,12 @@ function getSurfaceFrame(entity: Entity, settings: SupportMechanic) {
 function getOutputs(binding: Binding): SignalReference['output'][] {
   const settings = binding.settings
 
-  if (settings.subtype === 'surface' || settings.subtype === 'audio' || settings.subtype === 'set') {
+  if (
+    settings.type === 'optic' ||
+    settings.subtype === 'surface' ||
+    settings.subtype === 'audio' ||
+    settings.subtype === 'set'
+  ) {
     return []
   }
 
@@ -217,6 +225,10 @@ export class MechanicsRuntime {
   private bindings: Binding[] = []
 
   private readonly signalBindings = new Map<string, Map<string, Binding>>()
+
+  private optics?: OpticalSystem
+
+  private readonly taps = new Map<string, Binding>()
   private readonly interactions = new Map<string, Binding>()
 
   private entities = new Map<string, Entity>()
@@ -244,12 +256,28 @@ export class MechanicsRuntime {
     return this.bindings.length > 0
   }
 
+  get tappablePaths(): string[] {
+    return [...this.taps.keys()]
+  }
+
+  tap(path: string): boolean {
+    const binding = this.taps.get(path)
+
+    if (!binding || this.heldPath !== undefined || this.isTurning(path)) {
+      return false
+    }
+
+    binding.isActive = !binding.isActive
+
+    return true
+  }
+
   get draggablePaths(): string[] {
     return [...this.interactions.keys()]
   }
 
-  getInteraction(path: string): InteractionMechanic {
-    return structuredClone(this.getBinding(path, 'interaction').settings as InteractionMechanic)
+  getInteraction(path: string): Drag {
+    return structuredClone(this.getBinding(path, 'interaction').settings as Drag)
   }
 
   readSignal(reference: SignalReference): boolean {
@@ -326,7 +354,7 @@ export class MechanicsRuntime {
           maximum: toTuple(Vector3.add(center, new Vector3(settings.shape.extents)))
         }
         inspection.sensor = binding.sensor ? structuredClone(binding.sensor) : undefined
-      } else if (settings.type === 'interaction') {
+      } else if (settings.subtype === 'drag') {
         inspection.supportPath = this.supports.get(path)
       } else if (settings.type === 'condition') {
         inspection.inputs = settings.inputs.map((reference) => ({
@@ -360,7 +388,11 @@ export class MechanicsRuntime {
       if (settings.type === 'sensor' || settings.type === 'condition') {
         const isLatched = settings.type === 'condition' && settings.isLatched && binding.isActive
         const delay =
-          settings.subtype === 'impact' ? 0 : binding.isDesired ? settings.activationDelay : settings.releaseDelay
+          settings.subtype === 'impact' || settings.subtype === 'receiver'
+            ? 0
+            : binding.isDesired
+              ? settings.activationDelay
+              : settings.releaseDelay
 
         inspection.signal = {
           isActive: binding.isActive,
@@ -481,6 +513,7 @@ export class MechanicsRuntime {
 
     this.signalBindings.clear()
     this.interactions.clear()
+    this.taps.clear()
 
     this.colliders = colliders
 
@@ -576,8 +609,10 @@ export class MechanicsRuntime {
           this.signalBindings.set(path, signals)
         }
 
-        if (settings.type === 'interaction') {
+        if (settings.subtype === 'drag') {
           this.interactions.set(path, binding)
+        } else if (settings.subtype === 'tap') {
+          this.taps.set(path, binding)
         }
       }
     }
@@ -585,8 +620,11 @@ export class MechanicsRuntime {
     for (const binding of this.bindings) {
       const { path, settings, entity } = binding
 
-      if (settings.type === 'interaction') {
+      if (settings.subtype === 'drag') {
         this.getBinding(settings.surfacePath, 'support')
+      }
+
+      if (settings.type === 'interaction') {
         this.getBody(path)
       }
 
@@ -599,8 +637,9 @@ export class MechanicsRuntime {
           }
 
           if (
+            (!settings.yawOffset || settings.offset.some((value) => value !== 0)) &&
             Object.values(entity.components).some(
-              (component) => component instanceof Mechanism && component.settings.type === 'interaction'
+              (component) => component instanceof Mechanism && component.settings.subtype === 'drag'
             )
           ) {
             throw new Error(`'${path}' cannot combine dragging and driven motion`)
@@ -686,6 +725,11 @@ export class MechanicsRuntime {
     }
 
     this.bindings.forEach(visit)
+
+    this.optics = this.bindings.some((b) => b.settings.type === 'emitter')
+      ? new OpticalSystem(this.entities, this.bindings, colliders)
+      : undefined
+
     Object.values(outputs).forEach((reference) => {
       validateSignalReference(reference)
       this.resolveSignal(reference)
@@ -751,7 +795,7 @@ export class MechanicsRuntime {
       }
 
       binding.elapsed = 0
-      binding.isActive = binding.settings.subtype === 'conveyor'
+      binding.isActive = binding.settings.subtype === 'conveyor' || binding.settings.subtype === 'ray'
       binding.impactCooldown = 0
       binding.isDesired = false
       binding.sensor = undefined
@@ -762,11 +806,12 @@ export class MechanicsRuntime {
       }
 
       binding.appliedYaw = 0
+      binding.yawTravel = 0
 
       binding.entity.translation.set(binding.initialPosition)
       binding.entity.rotation.set(binding.initialRotation)
 
-      if (binding.settings.type === 'interaction' && !this.getBody(binding.path).isDynamic) {
+      if (binding.settings.subtype === 'drag' && !this.getBody(binding.path).isDynamic) {
         this.supports.set(binding.path, binding.settings.surfacePath)
       }
 
@@ -777,6 +822,7 @@ export class MechanicsRuntime {
       this.updateAudio(binding, 'reset')
     }
 
+    this.optics?.trace()
     this.updateAppearance()
     this.clearSignalHistory()
   }
@@ -802,6 +848,7 @@ export class MechanicsRuntime {
       !this.interactions.has(path) ||
       this.shipments.has(path) ||
       this.heldPath !== undefined ||
+      this.isTurning(path) ||
       this.isTurning(this.supports.get(path))
     ) {
       return false
@@ -1145,7 +1192,7 @@ export class MechanicsRuntime {
     const body = this.getBody(path)
     const volume = body.volume as Cuboid
     const binding = this.getBinding(path, 'interaction')
-    const settings = binding.settings as InteractionMechanic
+    const settings = binding.settings as Drag
     const target = new Vector3([x, entity.translation.y, z])
     const snapStep = settings.snapStep ?? 0
 
@@ -1392,10 +1439,14 @@ export class MechanicsRuntime {
     this.tick++
     this.time += deltaTime
 
+    this.optics?.trace()
+
     for (const binding of this.bindings) {
       const settings = binding.settings
 
-      if (settings.subtype === 'impact') {
+      if (settings.subtype === 'receiver') {
+        this.updateSignal(binding, this.optics?.hits.has(settings) ?? false, 0, deltaTime)
+      } else if (settings.subtype === 'impact') {
         binding.impactCooldown = Math.max(0, (binding.impactCooldown ?? 0) - deltaTime)
 
         const body = binding.impactBody!
@@ -1433,7 +1484,15 @@ export class MechanicsRuntime {
 
           binding.isActive = isActive
         } else {
+          const previousWeight = binding.weight
+
           binding.weight = advanceActivation(binding, settings, this.getOutput(settings.source), deltaTime)
+
+          if (settings.subtype === 'transform' && settings.isYawIncremental) {
+            // Both edges of a toggle turn the same way. Preserve the eased distance on partial reversals.
+            binding.yawTravel = (binding.yawTravel ?? 0) + Math.abs(binding.weight - previousWeight)
+          }
+
           binding.isActive = binding.weight === 1
         }
 
@@ -1467,7 +1526,9 @@ export class MechanicsRuntime {
       }
 
       const settings = binding.settings
-      const target = binding.initialPosition.clone()
+      const target = (
+        this.interactions.has(binding.path) ? binding.entity.translation : binding.initialPosition
+      ).clone()
       const weight = binding.weight
 
       if (weight > 0) {
@@ -1475,7 +1536,8 @@ export class MechanicsRuntime {
       }
 
       const displacement = Vector3.subtract(target, binding.entity.translation)
-      const yaw = (((settings.yawOffset ?? 0) * Math.PI) / 180) * weight
+      const yawWeight = settings.isYawIncremental ? (binding.yawTravel ?? 0) : weight
+      const yaw = (((settings.yawOffset ?? 0) * Math.PI) / 180) * yawWeight
       const deltaYaw = yaw - (binding.appliedYaw ?? 0)
 
       if (displacement.magnitude < 1e-8 && !deltaYaw) {

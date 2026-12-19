@@ -80,6 +80,8 @@ export type { MaterialNode, MaterialNodeType, NodeLayout } from './material-node
 export type {
   SignalReference,
   SupportMechanic,
+  EmitterMechanic,
+  OpticMechanic,
   InteractionMechanic,
   SensorMechanic,
   ConditionMechanic,

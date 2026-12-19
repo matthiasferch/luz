@@ -34,7 +34,36 @@ interface ConveyorSupport extends SupportBounds {
 
 export type SupportMechanic = SurfaceSupport | ConveyorSupport
 
-export interface InteractionMechanic {
+export interface EmitterMechanic {
+  type: 'emitter'
+  subtype: 'ray'
+  offset: Tuple3
+  direction: Tuple3
+  range: number
+  // Ordered pool of unit-length meshes along local Y. Limits branches and bounces.
+  segmentPaths: string[]
+}
+
+interface Aperture {
+  offset: Tuple3
+  radius: number
+}
+
+export type OpticMechanic = Aperture &
+  (
+    | { type: 'optic'; subtype: 'mirror'; normal: Tuple3 }
+    | { type: 'optic'; subtype: 'splitter'; firstDirection: Tuple3; secondDirection: Tuple3 }
+  )
+
+interface ReceiverSensor extends Aperture {
+  type: 'sensor'
+  subtype: 'receiver'
+  normal: Tuple3
+}
+
+export type InteractionMechanic = DragInteraction | { type: 'interaction'; subtype: 'tap' }
+
+interface DragInteraction {
   type: 'interaction'
   subtype: 'drag'
   mode: 'surface'
@@ -57,7 +86,7 @@ export interface InteractionMechanic {
   snapStep?: number
 }
 
-export type SensorMechanic = PresenceSensor | ImpactSensor
+export type SensorMechanic = PresenceSensor | ImpactSensor | ReceiverSensor
 
 interface ImpactSensor {
   type: 'sensor'
@@ -104,6 +133,8 @@ export interface TransformActuator extends ActuatorSettings {
   offset: Tuple3
   // Degrees around the vertical axis through the entity origin.
   yawOffset?: number
+  // Advance in the same direction on both activation and deactivation.
+  isYawIncremental?: boolean
 }
 
 export interface LightActuator extends ActuatorSettings {
@@ -140,7 +171,13 @@ export interface SetActuator extends ActuatorSettings {
 export type ActuatorMechanic = SetActuator | TransformActuator | LightActuator | MaterialActuator | AudioActuator
 
 export type MechanismSettings =
-  SupportMechanic | InteractionMechanic | SensorMechanic | ConditionMechanic | ActuatorMechanic
+  | EmitterMechanic
+  | OpticMechanic
+  | SupportMechanic
+  | InteractionMechanic
+  | SensorMechanic
+  | ConditionMechanic
+  | ActuatorMechanic
 
 export interface MechanismDefinition {
   type: 'mechanism'

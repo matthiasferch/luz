@@ -4394,7 +4394,11 @@ def build_mechanisms(obj, paths, node):
                         index=route.index(returning[0]),
                         returnRoute=returning,
                     )
-        if (behavior_type, behavior_subtype) in (('interaction', 'drag'), ('actuator', 'transform')):
+        if (behavior_type, behavior_subtype) in (
+            ('interaction', 'drag'),
+            ('interaction', 'tap'),
+            ('actuator', 'transform'),
+        ):
             body = next(
                 (c for c in node['components'].values() if isinstance(c, dict) and c.get('type') == 'body'), None
             )
@@ -4402,7 +4406,37 @@ def build_mechanisms(obj, paths, node):
                 raise RuntimeError(f"Mechanism '{obj.name}' needs an Active rigid body with Box collision")
             if behavior_type == 'actuator' and body['motionType'] != 'kinematic':
                 raise RuntimeError(f"Transform actuator '{obj.name}' needs Animated enabled")
-        if behavior_type == 'interaction':
+        if behavior_subtype in ('ray', 'mirror', 'splitter', 'receiver'):
+
+            def direction(vector):
+                if not any(vector):
+                    raise RuntimeError(f"Zero optical direction on '{obj.name}'")
+                return list(transform_vector(transformation_matrix, vector))
+
+            behavior['offset'] = list(transform_vector(transformation_matrix, settings.optical_offset))
+            if behavior_subtype == 'ray':
+                parts = sorted(settings.segments.all_objects, key=lambda part: part.name) if settings.segments else []
+                if not parts or any(
+                    part.type != 'MESH' or part.parent or part.luz_mechanisms or part.rigid_body for part in parts
+                ):
+                    raise RuntimeError(
+                        f"Ray '{obj.name}' needs a collection of unparented beam meshes without mechanics or physics"
+                    )
+                behavior.update(
+                    direction=direction(settings.ray_direction),
+                    range=settings.ray_range,
+                    segmentPaths=[resolve_mechanism_path(part, paths) for part in parts],
+                )
+            else:
+                behavior['radius'] = settings.aperture_radius
+                if behavior_subtype == 'splitter':
+                    behavior.update(
+                        firstDirection=direction(settings.ray_direction),
+                        secondDirection=direction(settings.second_direction),
+                    )
+                else:
+                    behavior['normal'] = direction(settings.optical_normal)
+        elif behavior_subtype == 'drag':
             if not settings.surface or not any(item.type == 'support' for item in settings.surface.luz_mechanisms):
                 raise RuntimeError(f"Drag interaction '{obj.name}' needs a supporting surface")
             behavior.update(
@@ -4427,9 +4461,7 @@ def build_mechanisms(obj, paths, node):
                 resolve_mechanism_path(target, paths)
                 if not target.rigid_body or target.rigid_body.type != 'ACTIVE':
                     raise RuntimeError(f"Sensor '{obj.name}' requires an Active rigid body on '{target.name}'")
-                if settings.is_support_required and not any(
-                    item.type == 'interaction' for item in target.luz_mechanisms
-                ):
+                if settings.is_support_required and not any(item.subtype == 'drag' for item in target.luz_mechanisms):
                     raise RuntimeError(f"Sensor '{obj.name}' requires a drag interaction for support checking")
             extents = settings.sensor_extents
             scaled_offset = [settings.sensor_offset[i] * obj.scale[i] for i in range(3)]
@@ -4464,11 +4496,15 @@ def build_mechanisms(obj, paths, node):
         elif behavior_type == 'actuator':
             behavior['source'] = build_signal_reference(settings.source, paths)
             if behavior_subtype == 'transform':
-                if any(item.type == 'interaction' for item in settings_list):
-                    raise RuntimeError('Dragging and driven motion cannot share an object')
+                if any(item.subtype == 'drag' for item in settings_list) and (
+                    not settings.yaw_offset or any(settings.offset)
+                ):
+                    raise RuntimeError('Dragging only supports a transform actuator with pure yaw')
                 behavior['offset'] = list(transform_vector(transformation_matrix, settings.offset))
                 if settings.yaw_offset:
                     behavior['yawOffset'] = round(math.degrees(settings.yaw_offset), 5)
+                    if settings.is_yaw_incremental:
+                        behavior['isYawIncremental'] = True
             elif behavior_subtype == 'set':
                 if not settings.target_set or settings.target_set not in bpy.context.scene.luz_sets:
                     raise RuntimeError(f"Set actuator '{obj.name}/{name}' needs a registered target set")
@@ -4507,6 +4543,8 @@ MECHANISM_TYPES = [
     ('interaction', 'Interaction', 'Define how a player manipulates an object', 200),
     ('sensor', 'Sensor', 'Detect scene conditions and emit signals', 300),
     ('condition', 'Condition', 'Combine and process signals', 400),
+    ('emitter', 'Emitter', 'Trace a beam through the scene', 600),
+    ('optic', 'Optic', 'Redirect a beam', 700),
     ('actuator', 'Actuator', 'Drive scene changes from a signal', 500),
 ]
 MECHANISM_SUBTYPES = {
@@ -4514,9 +4552,18 @@ MECHANISM_SUBTYPES = {
         ('surface', 'Surface', 'Horizontal rectangular support derived from mesh bounds', 0),
         ('conveyor', 'Conveyor', 'Carry released kinematic boxes along an open poly curve', 9),
     ],
-    'interaction': [('drag', 'Drag', 'Slide a dynamic or kinematic box over connected support surfaces', 1)],
+    'emitter': [('ray', 'Ray', 'Trace from the origin through a pool of segment meshes', 12)],
+    'optic': [
+        ('mirror', 'Mirror', 'Reflect from either side of a circular aperture', 13),
+        ('splitter', 'Splitter', 'Send an incoming beam along two local directions', 14),
+    ],
+    'interaction': [
+        ('drag', 'Drag', 'Slide a dynamic or kinematic box over connected support surfaces', 1),
+        ('tap', 'Tap', 'Toggle the active signal on a tap or click', 11),
+    ],
     'sensor': [
         ('presence', 'Presence', 'Detect accepted objects in a box and emit an active signal', 2),
+        ('receiver', 'Receiver', 'Detect a beam hitting the front of a circular aperture', 15),
         ('impact', 'Impact', 'Pulse when this dynamic body hits another surface', 10),
     ],
     'condition': [('signal', 'Signal', 'Combine, delay, invert, or latch signals', 3)],
@@ -4552,7 +4599,7 @@ ACTIVE_OUTPUT = SIGNAL_OUTPUTS[:1]
 def signal_outputs(item):
     if item.type == 'actuator' and item.subtype in ('transform', 'light', 'material'):
         return SIGNAL_OUTPUTS
-    if item.type in ('interaction', 'sensor', 'condition') or item.subtype == 'conveyor':
+    if item.type in ('interaction', 'sensor', 'condition') or item.subtype in ('conveyor', 'ray'):
         return ACTIVE_OUTPUT
     return []
 
@@ -4938,6 +4985,17 @@ class LuzMechanicsSettings(PropertyGroup):
             ('whileActive', 'While Active', 'Loop as long as the signal is on'),
         ],
     )
+    optical_offset: FloatVectorProperty(name='Optical center', size=3, subtype='TRANSLATION', unit='LENGTH')
+    aperture_radius: FloatProperty(name='Radius', subtype='DISTANCE', min=0.001, default=0.4)
+    optical_normal: FloatVectorProperty(name='Normal', size=3, default=(0, -1, 0))
+    ray_direction: FloatVectorProperty(name='Direction', size=3, default=(0, 1, 0))
+    second_direction: FloatVectorProperty(name='Second direction', size=3, default=(1, 0, 0))
+    ray_range: FloatProperty(name='Range', subtype='DISTANCE', min=0.001, default=20)
+    segments: PointerProperty(
+        name='Beam segments',
+        type=bpy.types.Collection,
+        description='One unparented, unit-length mesh along local Z per span, in name order',
+    )
     surface: PointerProperty(name='Starting surface', type=bpy.types.Object)
     conveyor_speed: FloatProperty(name='Speed', default=1.5, min=0.001, unit='VELOCITY')
     route: PointerProperty(name='Delivery path', type=bpy.types.Object, poll=lambda self, obj: obj.type == 'CURVE')
@@ -5028,6 +5086,10 @@ class LuzMechanicsSettings(PropertyGroup):
     is_support_required: BoolProperty(
         name='Require support',
         description='Accepted objects must have Interaction / Drag and rest on a support surface',
+    )
+    is_yaw_incremental: BoolProperty(
+        name='Incremental yaw',
+        description='Turn by the yaw offset in the same direction each time the signal switches on or off',
     )
     yaw_offset: FloatProperty(
         name='Yaw offset',
@@ -5184,7 +5246,20 @@ class OBJECT_PT_luz_mechanics(Panel):
                     if settings.return_route:
                         box.label(text='Divert to delivery when active')
                         draw_signal_reference(box, settings.source)
-            elif behavior_type == 'interaction':
+            elif behavior_subtype in ('ray', 'mirror', 'splitter', 'receiver'):
+                box.prop(settings, 'optical_offset')
+                if behavior_subtype == 'ray':
+                    box.prop(settings, 'ray_range')
+                    box.prop(settings, 'segments')
+                else:
+                    box.prop(settings, 'aperture_radius')
+                if behavior_subtype in ('ray', 'splitter'):
+                    box.prop(settings, 'ray_direction')
+                    if behavior_subtype == 'splitter':
+                        box.prop(settings, 'second_direction')
+                else:
+                    box.prop(settings, 'optical_normal')
+            elif behavior_subtype == 'drag':
                 box.label(text='Movement: Surface')
                 box.prop(settings, 'surface')
                 box.prop(settings, 'lift_offset')
@@ -5228,6 +5303,8 @@ class OBJECT_PT_luz_mechanics(Panel):
                 if behavior_subtype == 'transform':
                     box.prop(settings, 'offset')
                     box.prop(settings, 'yaw_offset')
+                    if settings.yaw_offset:
+                        box.prop(settings, 'is_yaw_incremental')
                 elif behavior_subtype == 'audio':
                     box.prop_search(settings, 'sound', context.object, 'luz_sounds')
                     box.prop(settings, 'playback')
@@ -5260,7 +5337,11 @@ class OBJECT_PT_luz_mechanics(Panel):
                 box.prop(settings, 'release_delay')
             if signal_outputs(settings):
                 box.label(text='Outputs: ' + ', '.join(item[1] for item in signal_outputs(settings)))
-            if (behavior_type, behavior_subtype) in (('interaction', 'drag'), ('actuator', 'transform')):
+            if (behavior_type, behavior_subtype) in (
+                ('interaction', 'drag'),
+                ('interaction', 'tap'),
+                ('actuator', 'transform'),
+            ):
                 box.label(text='Rigid Body: Active / Animated / Box', icon='INFO')
 
 

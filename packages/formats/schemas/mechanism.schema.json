@@ -210,10 +210,20 @@
           "required": ["type", "subtype", "minimumSpeed", "cooldown"],
           "additionalProperties": false,
           "properties": {
-            "type": { "const": "sensor" },
-            "subtype": { "const": "impact" },
-            "minimumSpeed": { "type": "number", "exclusiveMinimum": 0 },
-            "cooldown": { "type": "number", "minimum": 0 }
+            "type": {
+              "const": "sensor"
+            },
+            "subtype": {
+              "const": "impact"
+            },
+            "minimumSpeed": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "cooldown": {
+              "type": "number",
+              "minimum": 0
+            }
           }
         },
         {
@@ -363,6 +373,9 @@
             },
             "yawOffset": {
               "type": "number"
+            },
+            "isYawIncremental": {
+              "type": "boolean"
             },
             "source": {
               "$ref": "#/definitions/signalReference"
@@ -524,6 +537,183 @@
             },
             "transition": {
               "enum": ["instant", "fade"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "subtype"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "interaction"
+            },
+            "subtype": {
+              "const": "tap"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "subtype", "offset", "direction", "range", "segmentPaths"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "emitter"
+            },
+            "subtype": {
+              "const": "ray"
+            },
+            "offset": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            },
+            "direction": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              },
+              "not": {
+                "const": [0, 0, 0]
+              }
+            },
+            "range": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "segmentPaths": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "subtype", "offset", "normal", "radius"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "optic"
+            },
+            "subtype": {
+              "const": "mirror"
+            },
+            "offset": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            },
+            "normal": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              },
+              "not": {
+                "const": [0, 0, 0]
+              }
+            },
+            "radius": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "subtype", "offset", "firstDirection", "secondDirection", "radius"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "optic"
+            },
+            "subtype": {
+              "const": "splitter"
+            },
+            "offset": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            },
+            "firstDirection": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              },
+              "not": {
+                "const": [0, 0, 0]
+              }
+            },
+            "secondDirection": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              },
+              "not": {
+                "const": [0, 0, 0]
+              }
+            },
+            "radius": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "subtype", "offset", "normal", "radius"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "sensor"
+            },
+            "subtype": {
+              "const": "receiver"
+            },
+            "offset": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            },
+            "normal": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              },
+              "not": {
+                "const": [0, 0, 0]
+              }
+            },
+            "radius": {
+              "type": "number",
+              "exclusiveMinimum": 0
             }
           }
         }

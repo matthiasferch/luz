@@ -80,6 +80,14 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
     }
   }
 
+  const requireDirection = (key: string): void => {
+    requireVector(key, 3)
+
+    if (!(data[key] as number[]).some((value) => value !== 0)) {
+      throw new Error('Invalid mechanism direction')
+    }
+  }
+
   switch (data.type) {
     case 'support':
       requireChoice('subtype', ['surface', 'conveyor'])
@@ -131,8 +139,43 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
 
       requireNumber('height', -Infinity)
       break
+    case 'emitter':
+      requireChoice('subtype', ['ray'])
+      requireDirection('direction')
+      requireVector('offset', 3)
+      requireNumber('range', 0, true)
+      fields.add('segmentPaths')
+
+      if (
+        !Array.isArray(data.segmentPaths) ||
+        !data.segmentPaths.length ||
+        data.segmentPaths.some((path) => typeof path !== 'string' || !path) ||
+        new Set(data.segmentPaths).size !== data.segmentPaths.length
+      ) {
+        throw new Error('Ray requires unique segment paths')
+      }
+
+      break
+    case 'optic':
+      requireChoice('subtype', ['mirror', 'splitter'])
+      requireVector('offset', 3)
+      requireNumber('radius', 0, true)
+
+      if (data.subtype === 'mirror') {
+        requireDirection('normal')
+      } else {
+        requireDirection('firstDirection')
+        requireDirection('secondDirection')
+      }
+
+      break
     case 'interaction':
-      requireChoice('subtype', ['drag'])
+      requireChoice('subtype', ['drag', 'tap'])
+
+      if (data.subtype === 'tap') {
+        break
+      }
+
       requireChoice('mode', ['surface'])
 
       for (const key of ['liftOffset', 'liftDuration', 'settleDuration', 'touchRadius', 'snapStep']) {
@@ -153,7 +196,14 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
 
       break
     case 'sensor': {
-      requireChoice('subtype', ['presence', 'impact'])
+      requireChoice('subtype', ['presence', 'impact', 'receiver'])
+
+      if (data.subtype === 'receiver') {
+        requireVector('offset', 3)
+        requireDirection('normal')
+        requireNumber('radius', 0, true)
+        break
+      }
 
       if (data.subtype === 'impact') {
         requireNumber('minimumSpeed', 0, true)
@@ -238,6 +288,10 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
 
         if ('yawOffset' in data) {
           requireNumber('yawOffset', -Infinity)
+        }
+
+        if ('isYawIncremental' in data) {
+          requireBoolean('isYawIncremental')
         }
       } else if (data.subtype === 'set') {
         fields.add('target')

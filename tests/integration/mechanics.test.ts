@@ -103,6 +103,214 @@ const advance = (scene: Scene, seconds: number) => {
 }
 
 describe('Mechanics', () => {
+  it('traces through finite optical apertures, respects blockers and resets a tapped mirror', async () => {
+    const offset: [number, number, number] = [0, 0, 0]
+    const mirror = createMovable(0, 0)
+    const scene = await Scene.deserialize({
+      signals: { lit: signal('Target', 'receive') },
+      entities: {
+        Floor: {
+          components: { surface: createMechanism({ type: 'support', subtype: 'surface', halfSize: [5, 5], height: 0 }) }
+        },
+        Source: {
+          translation: [-3, 0.3, 0],
+          components: {
+            ray: createMechanism({
+              type: 'emitter',
+              subtype: 'ray',
+              range: 7,
+              offset,
+              direction: [1, 0, 0],
+              segmentPaths: ['A', 'B']
+            })
+          }
+        },
+        Mirror: {
+          ...mirror,
+          components: {
+            ...mirror.components,
+            turn: createMechanism({ type: 'interaction', subtype: 'tap' }),
+            rotate: createMechanism({
+              type: 'actuator',
+              subtype: 'transform',
+              offset,
+              yawOffset: 90,
+              activationDuration: 0.2,
+              source: signal('Mirror', 'turn')
+            }),
+            face: createMechanism({ type: 'optic', subtype: 'mirror', offset, radius: 0.4, normal: [1, 0, -1] })
+          }
+        },
+        Blocker: createMovable(-1, 1),
+        Target: {
+          translation: [0, 0.3, 2],
+          components: {
+            receive: createMechanism({ type: 'sensor', subtype: 'receiver', normal: [0, 0, -1], radius: 0.25, offset })
+          }
+        },
+        A: {},
+        B: {}
+      }
+    })
+    const { mechanics, entities } = scene
+
+    advance(scene, 0.1)
+    expect(mechanics.getSignal('lit')).to.equal(true)
+    expect(mechanics.readSignal(signal('Source', 'ray'))).to.equal(true)
+    expect(entities.B.scale.y).to.be.closeTo(2, 1e-5)
+    expect(mechanics.beginDrag('Blocker')).to.equal(true)
+    expect(mechanics.slide('Blocker', -1, 0)).to.equal(true)
+    mechanics.endDrag()
+    advance(scene, 0.1)
+    expect(mechanics.getSignal('lit')).to.equal(false)
+    expect(mechanics.readSignal(signal('Source', 'ray'))).to.equal(true)
+    expect(entities.A.scale.y).to.be.closeTo(1.7, 1e-5)
+    scene.resetSimulation()
+    expect(mechanics.tappablePaths).to.deep.equal(['Mirror'])
+    expect(mechanics.tap('Target')).to.equal(false)
+    expect(mechanics.beginDrag('Mirror')).to.equal(true)
+    expect(mechanics.tap('Mirror')).to.equal(false)
+    expect(mechanics.slide('Mirror', 0.12, 0)).to.equal(true)
+    mechanics.endDrag()
+    expect(mechanics.tap('Mirror')).to.equal(true)
+    advance(scene, 0.1)
+    expect(mechanics.beginDrag('Mirror')).to.equal(false)
+    advance(scene, 0.2)
+    expect(entities.Mirror.translation.x).to.be.closeTo(0.12, 1e-5)
+    expect(mechanics.getSignal('lit')).to.equal(false)
+    scene.resetSimulation()
+    advance(scene, 0.1)
+    expect(mechanics.getSignal('lit')).to.equal(true)
+    expect(mechanics.readSignal(signal('Mirror', 'turn'))).to.equal(false)
+  })
+  it('advances incremental yaw on both tap edges and restores the initial angle on reset', async () => {
+    const scene = await Scene.deserialize({
+      entities: {
+        Rotor: {
+          components: {
+            body: createMovable(0, 0).components.body,
+            tap: createMechanism({ type: 'interaction', subtype: 'tap' }),
+            turn: createMechanism({
+              type: 'actuator',
+              subtype: 'transform',
+              source: signal('Rotor', 'tap'),
+              offset: [0, 0, 0],
+              yawOffset: -30,
+              isYawIncremental: true,
+              activationDuration: 0.2,
+              easing: 'easeInOut'
+            })
+          }
+        }
+      }
+    })
+    const { mechanics, entities } = scene
+    const checkAngle = (steps: number) => {
+      const angle = (-steps * Math.PI) / 12
+
+      expect(entities.Rotor.rotation.y).to.be.closeTo(Math.sin(angle), 1e-5)
+      expect(entities.Rotor.rotation.w).to.be.closeTo(Math.cos(angle), 1e-5)
+    }
+
+    for (let step = 0; step < 13; step++) {
+      expect(mechanics.tap('Rotor')).to.equal(true)
+      advance(scene, 0.1)
+      checkAngle(step + 0.5)
+      expect(mechanics.tap('Rotor')).to.equal(false)
+      advance(scene, 0.2)
+      checkAngle(step + 1)
+    }
+
+    scene.resetSimulation()
+    checkAngle(0)
+    expect(mechanics.tap('Rotor')).to.equal(true)
+    advance(scene, 0.3)
+    checkAngle(1)
+  })
+
+  for (const [name, normal, range] of [
+    ['back-facing', 1, 5],
+    ['out-of-range', -1, 1]
+  ] as const) {
+    it('rejects a ' + name + ' receiver', async () => {
+      const scene = await Scene.deserialize({
+        signals: { lit: signal('Target', 'sensor') },
+        entities: {
+          Source: {
+            components: {
+              emitter: createMechanism({
+                type: 'emitter',
+                subtype: 'ray',
+                offset: [0, 0, 0],
+                direction: [1, 0, 0],
+                range,
+                segmentPaths: ['Beam']
+              })
+            }
+          },
+          Target: {
+            translation: [2, 0, 0],
+            components: {
+              sensor: createMechanism({
+                type: 'sensor',
+                subtype: 'receiver',
+                offset: [0, 0, 0],
+                normal: [normal, 0, 0],
+                radius: 1
+              })
+            }
+          },
+          Beam: {}
+        }
+      })
+
+      advance(scene, 0.1)
+      expect(scene.mechanics.getSignal('lit')).to.equal(false)
+      expect(scene.entities.Beam.scale.y).to.equal(range)
+    })
+  }
+
+  it('bounds branching cycles by the segment pool and rejects shared spans', async () => {
+    const offset: [number, number, number] = [0, 0, 0]
+    const emitter = createMechanism({
+      type: 'emitter',
+      subtype: 'ray',
+      direction: [1, 0, 0],
+      offset,
+      range: 100,
+      segmentPaths: ['A', 'B', 'C', 'D']
+    })
+    const splitter = createMechanism({
+      type: 'optic',
+      subtype: 'splitter',
+      radius: 0.2,
+      offset,
+      firstDirection: [1, 0, 0],
+      secondDirection: [-1, 0, 0]
+    })
+    const entities = {
+      Source: { components: { emitter } },
+      First: { translation: [1, 0, 0], components: { splitter } },
+      Second: { translation: [2, 0, 0], components: { splitter } },
+      A: {},
+      B: {},
+      C: {},
+      D: {}
+    }
+    const scene = await Scene.deserialize({ entities })
+
+    advance(scene, 0.1)
+    expect(scene.entities.B.scale.y).to.equal(1)
+    expect(scene.entities.C.scale.y).to.equal(99)
+    expect(scene.entities.D.scale.y).to.equal(98)
+
+    try {
+      await Scene.deserialize({ entities: { ...entities, Other: { components: { emitter } } } })
+      expect.fail('Shared spans must fail')
+    } catch (error) {
+      expect(String(error)).to.contain('unique undriven root')
+    }
+  })
   it('carries released boxes between supports at constant speed and cancels transit on reset', async () => {
     const scene = await Scene.deserialize({
       entities: {
@@ -219,7 +427,7 @@ describe('Mechanics', () => {
     const scene = await createScene()
     const settings = (scene.entities.Cell.components.movable as Mechanism).settings
 
-    if (settings.type !== 'interaction') {
+    if (settings.subtype !== 'drag') {
       throw new Error('Expected drag settings')
     }
 
@@ -507,7 +715,7 @@ describe('Mechanics', () => {
     const scene = await createScene()
     const settings = (scene.entities.Cube.components.movable as Mechanism).settings
 
-    if (settings.type !== 'interaction') {
+    if (settings.subtype !== 'drag') {
       throw new Error('Expected drag settings')
     }
 

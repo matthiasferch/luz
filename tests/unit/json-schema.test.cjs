@@ -266,6 +266,49 @@ describe('JSON schemas', () => {
       assert.equal(valid(overrides), false)
     }
   })
+  it('keeps tap, ray, optic and receiver validation in sync', async () => {
+    const validate = ajv.getSchema('mechanism.schema.json')
+    const { Mechanism } = require('@luz/mechanics')
+
+    const offset = [0, 0, 0]
+    const direction = [1, 0, 0]
+    const ray = { type: 'emitter', subtype: 'ray', offset, direction, range: 5, segmentPaths: ['A'] }
+    const mirror = { type: 'optic', subtype: 'mirror', offset, normal: direction, radius: 0.5 }
+    const splitter = {
+      type: 'optic',
+      subtype: 'splitter',
+      offset,
+      firstDirection: direction,
+      secondDirection: [0, 0, 1],
+      radius: 0.5
+    }
+    const receiver = { ...mirror, type: 'sensor', subtype: 'receiver' }
+    const tap = { type: 'interaction', subtype: 'tap' }
+
+    for (const settings of [ray, mirror, splitter, receiver, tap]) {
+      const document = { type: 'mechanism', schemaVersion: 4, settings }
+
+      assert.ok(validate(document), ajv.errorsText(validate.errors))
+      assert.deepEqual((await Mechanism.deserialize(document)).serialize(), document)
+    }
+
+    for (const settings of [
+      { ...ray, direction: offset },
+      { ...ray, range: 0 },
+      { ...ray, segmentPaths: ['A', 'A'] },
+      { ...ray, segmentPaths: [] },
+      { ...mirror, normal: offset },
+      { ...splitter, firstDirection: offset },
+      { ...receiver, radius: 0 },
+      { ...tap, snapStep: 1 }
+    ]) {
+      const document = { type: 'mechanism', schemaVersion: 4, settings }
+
+      assert.equal(validate(document), false)
+
+      await assert.rejects(Mechanism.deserialize(document))
+    }
+  })
   it('validates optional drag controls in the schema and runtime', async () => {
     const validate = ajv.getSchema('mechanism.schema.json')
     const { Mechanism } = require('@luz/mechanics')
@@ -344,7 +387,15 @@ describe('JSON schemas', () => {
         releaseDelay: 0
       },
       { type: 'actuator', subtype: 'transform', source, offset: [0, 1, 0] },
-      { type: 'actuator', subtype: 'transform', source, offset: [0, 1, 0], yawOffset: -90, activationDuration: 0 },
+      {
+        type: 'actuator',
+        subtype: 'transform',
+        source,
+        offset: [0, 1, 0],
+        yawOffset: -90,
+        isYawIncremental: true,
+        activationDuration: 0
+      },
       { type: 'actuator', subtype: 'transform', source, offset: [0, 1, 0], activationDuration: 2, easing: 'easeInOut' },
       { type: 'actuator', subtype: 'light', source, activeIntensity: 2, activationDuration: 0.25, easing: 'easeIn' },
       {
