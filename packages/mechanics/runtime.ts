@@ -205,7 +205,7 @@ function getOutputs(binding: Binding): SignalReference['output'][] {
   const settings = binding.settings
 
   if (
-    settings.type === 'optic' ||
+    settings.subtype === 'mirror' ||
     settings.subtype === 'surface' ||
     settings.subtype === 'audio' ||
     settings.subtype === 'set'
@@ -1444,7 +1444,7 @@ export class MechanicsRuntime {
     for (const binding of this.bindings) {
       const settings = binding.settings
 
-      if (settings.subtype === 'receiver') {
+      if (settings.subtype === 'receiver' || settings.subtype === 'splitter') {
         this.updateSignal(binding, this.optics?.hits.has(settings) ?? false, 0, deltaTime)
       } else if (settings.subtype === 'impact') {
         binding.impactCooldown = Math.max(0, (binding.impactCooldown ?? 0) - deltaTime)

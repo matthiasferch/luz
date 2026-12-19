@@ -5,6 +5,7 @@ import { Ray, isBody, raycastCollider } from '@luz/physics'
 import type { Collider } from '@luz/physics'
 
 type Receiver = Extract<SensorMechanic, { subtype: 'receiver' }>
+type Splitter = Extract<OpticMechanic, { subtype: 'splitter' }>
 interface Target {
   entity: Entity
   settings: OpticMechanic | Receiver
@@ -52,7 +53,7 @@ function place(segment: Entity, ray: Ray, distance: number): void {
 
 // Trace breadth first. Each rendered span consumes one pool entry, bounding work even for mirror cycles.
 export class OpticalSystem {
-  readonly hits: Set<Receiver> = new Set<Receiver>()
+  readonly hits: Set<Receiver | Splitter> = new Set()
 
   private readonly emitters: Emitter[] = []
   private readonly targets: Target[] = []
@@ -179,6 +180,37 @@ export class OpticalSystem {
       hit = target
     }
 
+    // Test only the nearest hit so an intervening body also cuts power to the splitter.
+    let outlets: Vector3[] | undefined
+
+    if (hit?.settings.subtype === 'splitter') {
+      const { entity, settings } = hit
+
+      outlets = [rotate(entity, settings.firstDirection), rotate(entity, settings.secondDirection)]
+
+      if (settings.thirdDirection) {
+        outlets.push(rotate(entity, settings.thirdDirection))
+
+        const scores = outlets.map((direction) => -dot(ray.direction, direction.normalize()))
+        const best = Math.max(...scores)
+
+        if (best < Math.cos(((settings.acceptanceAngle ?? 6) * Math.PI) / 180)) {
+          // A closed face absorbs the incoming beam at the housing, before the optical center.
+          const center = rotate(entity, settings.offset).add(entity.translation)
+          const miss = center.subtract(ray.origin).subtract(Vector3.scale(ray.direction, distance))
+
+          distance -= Math.sqrt(Math.max(0, settings.radius ** 2 - dot(miss, miss)))
+          hit = undefined
+        } else {
+          outlets.splice(scores.indexOf(best), 1)
+        }
+      }
+
+      if (hit) {
+        this.hits.add(settings)
+      }
+    }
+
     place(segment, ray, Math.max(epsilon, distance))
 
     if (!hit) {
@@ -207,8 +239,7 @@ export class OpticalSystem {
 
       spawn(Vector3.subtract(ray.direction, normal.scale(2 * dot(ray.direction, normal))))
     } else {
-      spawn(rotate(entity, settings.firstDirection))
-      spawn(rotate(entity, settings.secondDirection))
+      outlets?.forEach(spawn)
     }
   }
 }

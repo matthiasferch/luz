@@ -637,6 +637,7 @@
         {
           "type": "object",
           "required": ["type", "subtype", "offset", "firstDirection", "secondDirection", "radius"],
+          "dependencies": { "acceptanceAngle": ["thirdDirection"] },
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -664,6 +665,14 @@
                 "const": [0, 0, 0]
               }
             },
+            "thirdDirection": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": { "type": "number" },
+              "not": { "const": [0, 0, 0] }
+            },
+            "acceptanceAngle": { "type": "number", "exclusiveMinimum": 0, "maximum": 90 },
             "secondDirection": {
               "type": "array",
               "minItems": 3,

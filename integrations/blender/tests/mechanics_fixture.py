@@ -248,6 +248,11 @@ turn.type, turn.subtype, turn.name = 'interaction', 'tap', 'turn'
 assert exporter.build_mechanisms(mirror, paths, node)['turn']['settings'] == dict(type='interaction', subtype='tap')
 assert exporter.signal_outputs(turn) and not exporter.signal_outputs(optic)
 optic.subtype = 'splitter'
+assert exporter.signal_outputs(optic) == exporter.ACTIVE_OUTPUT
+assert 'thirdDirection' not in exporter.build_mechanisms(mirror, paths, node)['optic']['settings']
+optic.is_three_way = True
+ports = exporter.build_mechanisms(mirror, paths, node)['optic']['settings']
+assert ports['thirdDirection'] == [0, 0, 1] and ports['acceptanceAngle'] == 6
 assert exporter.build_mechanisms(mirror, paths, node)['optic']['settings']['secondDirection'] == [1, 0, 0]
 
 assert_invalid(lambda: exporter.build_mechanisms(cell, paths, dict(node, components={})), 'Active rigid body')

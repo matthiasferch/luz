@@ -52,7 +52,15 @@ interface Aperture {
 export type OpticMechanic = Aperture &
   (
     | { type: 'optic'; subtype: 'mirror'; normal: Tuple3 }
-    | { type: 'optic'; subtype: 'splitter'; firstDirection: Tuple3; secondDirection: Tuple3 }
+    | {
+        type: 'optic'
+        subtype: 'splitter'
+        firstDirection: Tuple3
+        secondDirection: Tuple3
+        // A third outward direction makes every port bidirectional. The angle is a half-angle in degrees.
+        thirdDirection?: Tuple3
+        acceptanceAngle?: number
+      }
   )
 
 interface ReceiverSensor extends Aperture {

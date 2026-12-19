@@ -166,6 +166,18 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
       } else {
         requireDirection('firstDirection')
         requireDirection('secondDirection')
+
+        if ('thirdDirection' in data) {
+          requireDirection('thirdDirection')
+
+          if ('acceptanceAngle' in data) {
+            requireNumber('acceptanceAngle', 0, true)
+
+            if ((data.acceptanceAngle as number) > 90) {
+              throw new Error('Splitter acceptance angle cannot exceed 90 degrees')
+            }
+          }
+        }
       }
 
       break

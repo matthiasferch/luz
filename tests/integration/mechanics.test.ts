@@ -270,6 +270,61 @@ describe('Mechanics', () => {
     })
   }
 
+  it('routes aligned splitter ports and absorbs a rejected ray before the core', async () => {
+    const offset: [number, number, number] = [0, 0, 0]
+    const scene = await Scene.deserialize({
+      signals: { powered: signal('Prism', 'splitter') },
+      entities: {
+        Source: {
+          translation: [-2, 0, 0],
+          components: {
+            ray: createMechanism({
+              type: 'emitter',
+              subtype: 'ray',
+              direction: [1, 0, 0],
+              offset,
+              range: 12,
+              segmentPaths: ['A', 'B', 'C']
+            })
+          }
+        },
+        Prism: {
+          components: {
+            splitter: createMechanism({
+              type: 'optic',
+              subtype: 'splitter',
+              offset,
+              radius: 0.2,
+              firstDirection: [-2, 0, 0],
+              secondDirection: [0, 0, -1],
+              thirdDirection: [0, 0, 1],
+              acceptanceAngle: 6
+            })
+          }
+        },
+        A: {},
+        B: {},
+        C: {}
+      }
+    })
+    const { entities, mechanics } = scene
+
+    advance(scene, 0.05)
+    expect(mechanics.getSignal('powered')).to.equal(true)
+    expect(entities.B.translation.z).to.be.closeTo(-5, 1e-5)
+    expect(entities.C.translation.z).to.be.closeTo(5, 1e-5)
+    entities.Source.translation.set([0, 0, -2])
+    entities.Source.rotation.set([0, -Math.SQRT1_2, 0, Math.SQRT1_2])
+    advance(scene, 0.05)
+    expect(mechanics.getSignal('powered')).to.equal(true)
+    expect(entities.B.translation.x).to.be.closeTo(-5, 1e-5)
+    expect(entities.C.translation.z).to.be.closeTo(5, 1e-5)
+    entities.Source.translation.set([2, 0, 0])
+    entities.Source.rotation.set([0, 1, 0, 0])
+    advance(scene, 0.05)
+    expect(mechanics.getSignal('powered')).to.equal(false)
+    expect(entities.A.scale.y).to.be.closeTo(1.8, 1e-5)
+  })
   it('bounds branching cycles by the segment pool and rejects shared spans', async () => {
     const offset: [number, number, number] = [0, 0, 0]
     const emitter = createMechanism({

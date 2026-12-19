@@ -4434,6 +4434,9 @@ def build_mechanisms(obj, paths, node):
                         firstDirection=direction(settings.ray_direction),
                         secondDirection=direction(settings.second_direction),
                     )
+                    if settings.is_three_way:
+                        behavior['thirdDirection'] = direction(settings.third_direction)
+                        behavior['acceptanceAngle'] = round(math.degrees(settings.acceptance_angle), 5)
                 else:
                     behavior['normal'] = direction(settings.optical_normal)
         elif behavior_subtype == 'drag':
@@ -4599,7 +4602,7 @@ ACTIVE_OUTPUT = SIGNAL_OUTPUTS[:1]
 def signal_outputs(item):
     if item.type == 'actuator' and item.subtype in ('transform', 'light', 'material'):
         return SIGNAL_OUTPUTS
-    if item.type in ('interaction', 'sensor', 'condition') or item.subtype in ('conveyor', 'ray'):
+    if item.type in ('interaction', 'sensor', 'condition') or item.subtype in ('conveyor', 'ray', 'splitter'):
         return ACTIVE_OUTPUT
     return []
 
@@ -4990,6 +4993,19 @@ class LuzMechanicsSettings(PropertyGroup):
     optical_normal: FloatVectorProperty(name='Normal', size=3, default=(0, -1, 0))
     ray_direction: FloatVectorProperty(name='Direction', size=3, default=(0, 1, 0))
     second_direction: FloatVectorProperty(name='Second direction', size=3, default=(1, 0, 0))
+    is_three_way: BoolProperty(
+        name='Three-way splitter',
+        description='Accept a beam through any aligned channel and send it down the other two',
+    )
+    third_direction: FloatVectorProperty(name='Third direction', size=3, default=(0, -1, 0))
+    acceptance_angle: FloatProperty(
+        name='Acceptance angle',
+        subtype='ANGLE',
+        min=math.radians(0.01),
+        max=math.pi / 2,
+        default=math.radians(6),
+        description='Maximum angle between a channel and the direction toward the incoming beam',
+    )
     ray_range: FloatProperty(name='Range', subtype='DISTANCE', min=0.001, default=20)
     segments: PointerProperty(
         name='Beam segments',
@@ -5257,6 +5273,10 @@ class OBJECT_PT_luz_mechanics(Panel):
                     box.prop(settings, 'ray_direction')
                     if behavior_subtype == 'splitter':
                         box.prop(settings, 'second_direction')
+                        box.prop(settings, 'is_three_way')
+                        if settings.is_three_way:
+                            box.prop(settings, 'third_direction')
+                            box.prop(settings, 'acceptance_angle')
                 else:
                     box.prop(settings, 'optical_normal')
             elif behavior_subtype == 'drag':

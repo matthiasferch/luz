@@ -285,7 +285,9 @@ describe('JSON schemas', () => {
     const receiver = { ...mirror, type: 'sensor', subtype: 'receiver' }
     const tap = { type: 'interaction', subtype: 'tap' }
 
-    for (const settings of [ray, mirror, splitter, receiver, tap]) {
+    const junction = { ...splitter, thirdDirection: [0, 0, -1], acceptanceAngle: 6 }
+
+    for (const settings of [ray, mirror, splitter, junction, receiver, tap]) {
       const document = { type: 'mechanism', schemaVersion: 4, settings }
 
       assert.ok(validate(document), ajv.errorsText(validate.errors))
@@ -299,6 +301,10 @@ describe('JSON schemas', () => {
       { ...ray, segmentPaths: [] },
       { ...mirror, normal: offset },
       { ...splitter, firstDirection: offset },
+      { ...splitter, acceptanceAngle: 6 },
+      { ...junction, thirdDirection: offset },
+      { ...junction, acceptanceAngle: 0 },
+      { ...junction, acceptanceAngle: 91 },
       { ...receiver, radius: 0 },
       { ...tap, snapStep: 1 }
     ]) {
