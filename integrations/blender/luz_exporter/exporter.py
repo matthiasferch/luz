@@ -2784,6 +2784,15 @@ def determine_rigid_shape(obj):
     return 'box'
 
 
+def collision_filter(obj):
+    body = getattr(obj, 'rigid_body', None)
+    if not body:
+        return {}
+    groups = sum(1 << index for index, enabled in enumerate(body.collision_collections) if enabled)
+    # The default group needs no extra fields. Custom groups require a shared bit in both directions.
+    return {} if groups == 1 else {'collisionGroup': groups, 'collisionMask': groups}
+
+
 def build_body_from_object(obj, depsgraph, apply_modifiers, transform):
     if not is_rigid_body_object(obj):
         return None
@@ -2820,7 +2829,6 @@ def build_body_from_object(obj, depsgraph, apply_modifiers, transform):
         volume = {'type': 'sphere', 'radius': radius}
     elif shape == 'cylinder':
         # Cylinder meshes in Blender point along +Z; after axis conversion the height lands on engine Y.
-        # Volume expects height along local Z, so use X/Z for radius and Y for height.
         radius = max(extents[0], extents[2])
         height = extents[1] * 2
         volume = {'type': 'cylinder', 'radius': radius, 'height': round5(height)}
@@ -2849,6 +2857,7 @@ def build_body_from_object(obj, depsgraph, apply_modifiers, transform):
         'isContinuousCollisionEnabled': bool(obj.get('luz_continuous_collision', False)),
     }
     if rb:
+        volume.update(collision_filter(obj))
         body_component['friction'] = round5(float(rb.friction))
         body_component['restitution'] = round5(float(rb.restitution))
         if rb.kinematic:
@@ -3453,9 +3462,10 @@ class EntityHierarchyExporter:
                 reflector = reflector_component_from_object(obj, self.depsgraph, self.apply_modifiers)
                 if reflector:
                     self.add_generated_component(components, 'Reflector', reflector)
+                filters = collision_filter(obj) if polygons else {}
                 for index, vertices in enumerate(polygons):
                     collider_name = f'{key}_collider_{index}'
-                    self.colliders[collider_name] = {'type': 'polygon', 'vertices': vertices}
+                    self.colliders[collider_name] = {'type': 'polygon', 'vertices': vertices, **filters}
                     if obj in scopes:
                         self.collider_sets[collider_name] = scopes[obj]
             elif visible and obj.type == 'CAMERA':
@@ -4402,8 +4412,10 @@ def build_mechanisms(obj, paths, node):
             body = next(
                 (c for c in node['components'].values() if isinstance(c, dict) and c.get('type') == 'body'), None
             )
-            if not body or body['motionType'] not in ('dynamic', 'kinematic') or body['volume']['type'] != 'cuboid':
-                raise RuntimeError(f"Mechanism '{obj.name}' needs an Active rigid body with Box collision")
+            shapes = ('cuboid',) if behavior_subtype == 'drag' else ('cuboid', 'cylinder')
+            if not body or body['motionType'] not in ('dynamic', 'kinematic') or body['volume']['type'] not in shapes:
+                shape = 'Box' if behavior_subtype == 'drag' else 'Box or Cylinder'
+                raise RuntimeError(f"Mechanism '{obj.name}' needs an Active rigid body with {shape} collision")
             if behavior_type == 'actuator' and body['motionType'] != 'kinematic':
                 raise RuntimeError(f"Transform actuator '{obj.name}' needs Animated enabled")
         if behavior_subtype in ('ray', 'mirror', 'splitter', 'receiver'):
@@ -5362,7 +5374,9 @@ class OBJECT_PT_luz_mechanics(Panel):
                 ('interaction', 'tap'),
                 ('actuator', 'transform'),
             ):
-                box.label(text='Rigid Body: Active / Animated / Box', icon='INFO')
+                shape = 'Box' if behavior_subtype == 'drag' else 'Box or Cylinder'
+                motion = 'Active / Animated' if behavior_subtype == 'transform' else 'Active'
+                box.label(text=f'Rigid Body: {motion} / {shape}', icon='INFO')
 
 
 class SCENE_PT_luz_signals(Panel):

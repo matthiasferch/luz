@@ -837,6 +837,108 @@ describe('Mechanics', () => {
     advance(scene, 0.11)
     expect(scene.mechanics.getSignal('powered')).to.equal(false)
   })
+  it('honors both collision masks before sweeping or pushing during a drag', async () => {
+    const scene = await createScene()
+    const { entities, mechanics } = scene
+    const cube = Object.values(entities.Cube.components).find(isBody)!
+    const wall = Object.values(entities.Wall.components).find(isBody)!
+    const cell = Object.values(entities.Cell.components).find(isBody)!
+
+    wall.volume.collisionGroup = 2
+    cell.volume.collisionMask = 2
+    cell.motionType = 'dynamic'
+    cube.volume.collisionMask = 1
+
+    scene.captureSimulationState()
+    expect(mechanics.beginDrag('Cube')).to.equal(true)
+    expect(mechanics.slide('Cube', 3, 1)).to.equal(true)
+    expect(entities.Cube.translation.x).to.equal(3)
+    expect(mechanics.slide('Cube', -3, 1)).to.equal(true)
+    expect(entities.Cube.translation.x).to.equal(-3)
+    expect(mechanics.slide('Cube', 0, 1)).to.equal(true)
+
+    cube.volume.collisionMask = 3
+
+    expect(mechanics.slide('Cube', 3, 1)).to.equal(false)
+  })
+  it('slides along a wall across repeated pointer moves and stops at the next obstacle', async () => {
+    const scene = await createScene()
+
+    scene.entities.Return = await Entity.deserialize({
+      translation: [1.6, 0.5, -1],
+      components: {
+        body: { type: 'body', motionType: 'static', volume: { type: 'cuboid', extents: [0.45, 0.5, 0.05] } }
+      }
+    })
+
+    scene.captureSimulationState()
+
+    const { mechanics, entities } = scene
+
+    expect(mechanics.beginDrag('Cube')).to.equal(true)
+
+    for (let step = 1; step <= 20; step++) {
+      expect(mechanics.slide('Cube', 3, 1 - step / 20)).to.equal(true)
+      expect(entities.Cube.translation.x).to.be.closeTo(1.65, 0.002)
+      expect(entities.Cube.translation.z).to.be.closeTo(1 - step / 20, 0.001)
+    }
+
+    mechanics.slide('Cube', 3, -2)
+    expect(entities.Cube.translation.z).to.be.at.least(-0.652)
+    expect(entities.Cube.translation.x).to.be.at.most(1.652)
+    expect(mechanics.slide('Cube', 0, 0)).to.equal(true)
+  })
+  it('lets an overlapping drag escape without crossing the blocker or another wall', async () => {
+    const scene = await createScene()
+
+    scene.entities.Cell.translation.x = -0.55
+
+    scene.captureSimulationState()
+
+    const { mechanics, entities } = scene
+
+    expect(mechanics.beginDrag('Cube')).to.equal(true)
+    expect(mechanics.slide('Cube', -1.5, 1)).to.equal(false)
+    expect(mechanics.slide('Cube', 3, 1)).to.equal(false)
+    expect(entities.Cube.translation.x).to.equal(0)
+    expect(mechanics.slide('Cube', 0.02, 1)).to.equal(true)
+    expect(mechanics.slide('Cube', 0.8, 1)).to.equal(true)
+    expect(mechanics.slide('Cube', -1.5, 1)).to.equal(false)
+  })
+  it('keeps a cylindrical tap target round while turning and restricts dragging to boxes', async () => {
+    const scene = await createScene()
+    const body = { type: 'body', motionType: 'kinematic', volume: { type: 'cylinder', radius: 0.55, height: 0.6 } }
+
+    scene.entities.Rotor = await Entity.deserialize({
+      translation: [-0.9, 0.3, 1],
+      components: {
+        body,
+        turn: createMechanism({ type: 'interaction', subtype: 'tap' }),
+        rotate: createMechanism({
+          type: 'actuator',
+          subtype: 'transform',
+          source: signal('Rotor', 'turn'),
+          offset: [0, 0, 0],
+          yawOffset: 45,
+          activationDuration: 0.1
+        })
+      }
+    })
+
+    scene.captureSimulationState()
+    expect(scene.mechanics.tap('Rotor')).to.equal(true)
+    advance(scene, 0.2)
+    expect(scene.mechanics.beginDrag('Cube')).to.equal(true)
+    expect(scene.mechanics.slide('Cube', 0, -1)).to.equal(true)
+    scene.mechanics.endDrag()
+    scene.resetSimulation()
+
+    const movable = createMovable(0, 1)
+
+    scene.entities.Cube = await Entity.deserialize({ ...movable, components: { ...movable.components, body } })
+
+    expect(() => scene.captureSimulationState()).to.throw('dynamic or kinematic cuboid body')
+  })
   it('blocks fast drags through thin walls, across gaps, and onto elevated platforms', async () => {
     const scene = await createScene()
 

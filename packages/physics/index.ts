@@ -1,5 +1,5 @@
 export { Volume } from './volume'
-export { Collider } from './collider'
+export { Collider, canCollide } from './collider'
 export { normalizeCollisions } from './collision'
 export type { Collision, CollisionManifold, ContactType } from './collision'
 export { Ray, isRay } from './colliders/ray'

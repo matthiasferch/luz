@@ -58,7 +58,10 @@ the startup animation, default looping and the active action's playback override
 **Light Data Properties > luz Lighting** controls the light power multiplier and
 shadow softness. Existing `luz_*` custom properties populate these controls directly.
 Gravity, mass, friction, restitution and animated rigid bodies come from Blender's
-native scene and rigid-body settings.
+native scene and rigid-body settings. Rigid bodies must share a Blender collision
+collection to block one another during simulation or a drag. For example, put
+a rail stop in collection 2 and its carriage in collections 1 and 2 so other
+objects in collection 1 can cross the stop.
 
 ## Environments and assets
 

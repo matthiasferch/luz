@@ -329,6 +329,7 @@
   "calculateColliderBoundingBox: value",
   "calculateFrustumNormalizedDeviceCoordinateRectangle: value",
   "calculateVolumetricTargetSize: value",
+  "canCollide: value",
   "collectUniformProperties: value",
   "collideCuboidWithCuboid: value",
   "collideCylinderWithCuboid: value",

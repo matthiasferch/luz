@@ -255,6 +255,12 @@ ports = exporter.build_mechanisms(mirror, paths, node)['optic']['settings']
 assert ports['thirdDirection'] == [0, 0, 1] and ports['acceptanceAngle'] == 6
 assert exporter.build_mechanisms(mirror, paths, node)['optic']['settings']['secondDirection'] == [1, 0, 0]
 
+node['components']['body']['volume']['type'] = 'cylinder'
+assert exporter.build_mechanisms(mirror, paths, node)['turn']['settings']['subtype'] == 'tap'
+assert exporter.build_mechanisms(lift, paths, node)['motion']['settings']['subtype'] == 'transform'
+assert_invalid(lambda: exporter.build_mechanisms(cell, paths, node), 'Box collision')
+node['components']['body']['volume']['type'] = 'cuboid'
+
 assert_invalid(lambda: exporter.build_mechanisms(cell, paths, dict(node, components={})), 'Active rigid body')
 node['components']['body']['motionType'] = 'static'
 assert_invalid(lambda: exporter.build_mechanisms(cell, paths, node), 'Active rigid body')

@@ -16,8 +16,17 @@ import type { Component, Entity, Light, MaterialOverrides } from '@luz/core'
 import type { MechanismSettings, SupportMechanic, SensorMechanic, SignalReference } from '@luz/formats'
 import { readDefinition } from '@luz/serialization'
 import { Quaternion, Vector3 } from '@luz/math'
-import { Cuboid, isBody, isCuboid, sweepVolume, CollisionDispatcher, calculateColliderBoundingBox } from '@luz/physics'
-import type { Body, Collider } from '@luz/physics'
+import {
+  Cuboid,
+  isBody,
+  isCuboid,
+  isCylinder,
+  sweepVolume,
+  CollisionDispatcher,
+  calculateColliderBoundingBox,
+  canCollide
+} from '@luz/physics'
+import type { Body, Collider, SweepHit } from '@luz/physics'
 import { Mechanism, validateMechanismSettings, validateSignalReference } from './mechanism'
 
 type Drag = Extract<InteractionMechanic, { subtype: 'drag' }>
@@ -478,11 +487,17 @@ export class MechanicsRuntime {
     return binding
   }
 
-  private getBody(path: string): Body {
+  private getBody(path: string, canUseCylinder = false): Body {
     const body = Object.values(this.entities.get(path)?.components ?? {}).find(isBody)
 
-    if (!body || !isCuboid(body.volume) || body.motionType === 'static') {
-      throw new Error(`Mechanism '${path}' requires a dynamic or kinematic cuboid body`)
+    if (
+      !body ||
+      body.motionType === 'static' ||
+      !(isCuboid(body.volume) || (canUseCylinder && isCylinder(body.volume)))
+    ) {
+      const shape = canUseCylinder ? 'cuboid or cylinder' : 'cuboid'
+
+      throw new Error(`Mechanism '${path}' requires a dynamic or kinematic ${shape} body`)
     }
 
     return body
@@ -625,15 +640,15 @@ export class MechanicsRuntime {
       }
 
       if (settings.type === 'interaction') {
-        this.getBody(path)
+        this.getBody(path, settings.subtype === 'tap')
       }
 
       if (settings.type === 'actuator') {
         this.resolveSignal(settings.source)
 
         if (settings.type === 'actuator' && settings.subtype === 'transform') {
-          if (this.getBody(path).motionType !== 'kinematic') {
-            throw new Error(`Transform actuator '${path}' requires a kinematic cuboid body`)
+          if (this.getBody(path, true).motionType !== 'kinematic') {
+            throw new Error(`Transform actuator '${path}' requires a kinematic cuboid or cylinder body`)
           }
 
           if (
@@ -1065,7 +1080,7 @@ export class MechanicsRuntime {
     for (const path of this.interactions.keys()) {
       const base = this.getBody(path)
 
-      if (base === body || !base.isDynamic) {
+      if (base === body || !base.isDynamic || !canCollide(body.volume, base.volume)) {
         continue
       }
 
@@ -1096,6 +1111,7 @@ export class MechanicsRuntime {
     requiredSurface?: Binding,
     supportHeight?: number
   ): boolean {
+    const entity = this.entities.get(path)!
     const body = this.getBody(path)
     const volume = body.volume as Cuboid
     const bounds = calculateColliderBoundingBox(volume)
@@ -1133,8 +1149,10 @@ export class MechanicsRuntime {
         let lower = 0
         let upper = 1
 
-        const originX = volume.center.x + x * (bounds.maximum.x - volume.center.x) - centerX
-        const originZ = volume.center.z + z * (bounds.maximum.z - volume.center.z) - centerZ
+        const originX =
+          volume.center.x + (start.x - entity.translation.x) + x * (bounds.maximum.x - volume.center.x) - centerX
+        const originZ =
+          volume.center.z + (start.z - entity.translation.z) + z * (bounds.maximum.z - volume.center.z) - centerZ
         const deltaX = end.x - start.x
         const deltaZ = end.z - start.z
 
@@ -1183,6 +1201,77 @@ export class MechanicsRuntime {
     return true
   }
 
+  private findDragHit(probe: Cuboid, displacement: Vector3, blockers: Collider[]): SweepHit | undefined {
+    let nearestHit: SweepHit | undefined
+
+    for (const collider of blockers) {
+      const hit = sweepVolume(probe, displacement, collider)
+
+      if (!hit || hit.fraction >= (nearestHit?.fraction ?? 1)) {
+        continue
+      }
+
+      // At contact a distance sweep can have a noisy normal, or none when starting inside.
+      // Sample just beyond the sweep tolerance to recover the actual surface normal.
+      const padding = new Vector3([0.00005, 0.00005, 0.00005])
+      const contactProbe = new Cuboid({ extents: Vector3.add(probe.extents, padding) })
+
+      contactProbe.axes.forEach((axis, index) => axis.set(probe.axes[index]))
+      contactProbe.center.set(Vector3.add(probe.center, Vector3.scale(displacement, hit.fraction)))
+
+      const contacts = this.dispatcher.detectCollisions(contactProbe, collider)
+
+      if (contacts?.length) {
+        if (
+          hit.fraction === 0 &&
+          contacts.every((contact) => Vector3.calculateDotProduct(displacement, contact.normal) <= 0)
+        ) {
+          continue
+        }
+
+        hit.normal.set(contacts[0].normal)
+        hit.normal.scale(-1)
+      }
+
+      nearestHit = hit
+    }
+
+    return nearestHit
+  }
+
+  private calculatePushFraction(probe: Cuboid, displacement: Vector3, dynamicBodies: Body[]): number {
+    let fraction = 1
+
+    for (const candidate of dynamicBodies) {
+      const contacts = this.dispatcher.detectCollisions(probe, candidate.volume) ?? []
+
+      // A small bounded overlap lets the solver maintain pushing contact across fixed steps.
+      const contactAllowance = 0.02
+
+      if (contacts.length) {
+        for (const contact of contacts) {
+          const closingDistance = Vector3.calculateDotProduct(displacement, contact.normal)
+
+          if (closingDistance > 0) {
+            fraction = Math.min(fraction, Math.max(0, contactAllowance - contact.penetrationDepth) / closingDistance)
+          }
+        }
+      } else {
+        const hit = sweepVolume(probe, displacement, candidate.volume)
+
+        if (hit) {
+          const closingDistance = -Vector3.calculateDotProduct(displacement, hit.normal)
+
+          if (closingDistance > 0) {
+            fraction = Math.min(fraction, hit.fraction + contactAllowance / closingDistance)
+          }
+        }
+      }
+    }
+
+    return fraction
+  }
+
   slide(path: string, x: number, z: number): boolean {
     if (this.heldPath !== path || !Number.isFinite(x) || !Number.isFinite(z)) {
       return false
@@ -1220,7 +1309,7 @@ export class MechanicsRuntime {
       return true
     }
 
-    if (!this.canSupport(path, entity.translation, target)) {
+    if (!this.canSupport(path, target, target)) {
       this.blockedReasons.set(path, 'unsupported')
 
       return false
@@ -1231,11 +1320,11 @@ export class MechanicsRuntime {
 
     const dynamicBodies: Body[] = []
     const blockers = [
-      ...this.colliders,
+      ...this.colliders.filter((collider) => canCollide(volume, collider)),
       ...Array.from(this.entities.values()).flatMap((other) => {
         return Object.values(other.components)
           .filter(isBody)
-          .filter((candidate) => candidate !== body)
+          .filter((candidate) => candidate !== body && canCollide(volume, candidate.volume))
           .map((candidate) => {
             candidate.applyTransform(other)
 
@@ -1250,49 +1339,80 @@ export class MechanicsRuntime {
       })
     ]
 
-    for (const collider of blockers) {
-      const hit = sweepVolume(probe, displacement, collider)
+    const position = entity.translation.clone()
 
-      if (hit && hit.fraction < 1) {
-        this.blockedReasons.set(path, 'collision')
+    let isPushing = false
+
+    const canSlide = !snapStep && (settings.movementAxes ?? 'xz') === 'xz'
+
+    // Sweep each leg separately so sliding cannot cut through a second wall or a gap.
+    for (let leg = 0; leg < 3; leg++) {
+      const hit = this.findDragHit(probe, displacement, blockers)
+
+      let tangent: Vector3 | undefined
+
+      if (hit) {
+        if (!canSlide) {
+          break
+        }
+
+        const normal = hit.normal.clone()
+
+        normal.y = 0
+
+        if (normal.magnitude < 1e-6) {
+          break
+        }
+
+        normal.normalize()
+
+        const approach = -Vector3.calculateDotProduct(displacement, normal)
+
+        if (approach <= 0) {
+          break
+        }
+
+        tangent = Vector3.add(displacement, normal.scale(approach)).scale(1 - hit.fraction)
+
+        if (tangent.magnitude < 1e-5) {
+          break
+        }
+
+        // Leave enough clearance for the next sweep to distinguish sliding from initial overlap.
+        displacement.scale(Math.max(0, hit.fraction - 0.0001 / approach))
+      }
+
+      const fraction = this.calculatePushFraction(probe, displacement, dynamicBodies)
+
+      isPushing = fraction < 1
+
+      displacement.scale(fraction)
+
+      const destination = Vector3.add(position, displacement)
+
+      if (!this.canSupport(path, position, destination)) {
+        this.blockedReasons.set(path, 'unsupported')
 
         return false
       }
-    }
 
-    let fraction = 1
+      position.set(destination)
+      probe.center.add(displacement)
 
-    for (const candidate of dynamicBodies) {
-      const contacts = this.dispatcher.detectCollisions(probe, candidate.volume) ?? []
-
-      // A small bounded overlap lets the solver maintain pushing contact across fixed steps.
-      const contactAllowance = 0.02
-
-      if (contacts.length) {
-        for (const contact of contacts) {
-          const closingDistance = Vector3.calculateDotProduct(displacement, contact.normal)
-
-          if (closingDistance > 0) {
-            fraction = Math.min(fraction, Math.max(0, contactAllowance - contact.penetrationDepth) / closingDistance)
-          }
-        }
-      } else {
-        const hit = sweepVolume(probe, displacement, candidate.volume)
-
-        if (hit) {
-          const closingDistance = -Vector3.calculateDotProduct(displacement, hit.normal)
-
-          if (closingDistance > 0) {
-            fraction = Math.min(fraction, hit.fraction + contactAllowance / closingDistance)
-          }
-        }
+      if (!tangent || isPushing) {
+        break
       }
+
+      displacement.set(tangent)
     }
 
-    if (fraction < 1) {
-      target.set(entity.translation)
-      target.add(displacement.scale(fraction))
+    if (!isPushing && Vector3.subtract(position, entity.translation).magnitude < 1e-8) {
+      this.blockedReasons.set(path, 'collision')
+
+      return false
     }
+
+    target.set(position)
 
     const center = Vector3.add(volume.center, Vector3.subtract(target, entity.translation))
     const surface = this.findSupport(

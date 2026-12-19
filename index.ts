@@ -156,6 +156,7 @@ export {
   Sphere,
   Volume,
   calculateColliderBoundingBox,
+  canCollide,
   collideCuboidWithCuboid,
   collideCylinderWithCuboid,
   collideCylinderWithCylinder,

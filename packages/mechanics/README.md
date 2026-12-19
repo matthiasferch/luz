@@ -139,7 +139,7 @@ fit inside the box. A sensor needs no physical collider of its own.
    Enable **Latch until reset** for persistent conditions.
 5. Add **Actuator → Transform**, **Light** or **Material**, choose its source signal,
    and set motion, light or material properties. Lift decks can combine a
-   support and transform actuator. Transform actuators require kinematic boxes.
+   support and transform actuator. Transform actuators require kinematic boxes or cylinders.
 6. Under **Scene Properties → luz Signals**, expose any named signals the
    application needs. Export the whole scene and play it in the studio.
 
@@ -154,7 +154,7 @@ scene paths (`~0` for `~`, `~1` for `/`). Behaviors run in luz, not Blender play
 1. Add **Emitter → Ray** to an unparented object with applied rotation. Set its optical center, direction and total range in world units. Supply a **Beam segments** collection with one unparented mesh per span. Each mesh should be centered at its origin, one unit long on Blender Z (luz Y), with an emissive material and shadow casting disabled. Give each emitter its own meshes without physics, animations or mechanics. A ray emits **Active** while its set is running, even when an obstacle interrupts the beam. Connect it to a **While active** audio actuator for a continuous emitter sound.
 2. Add **Optic → Mirror** and set the local normal and radius. The reflection uses the incident direction and the rotated normal. **Optic → Splitter** captures beams passing within its radius and emits along two local directions from the intersection. Enable **Three-way splitter** to use three outward directions as interchangeable channels. A beam must enter within the **Acceptance angle** (6° by default) of a channel. The other two channels emit the outgoing rays. The splitter's **Active** signal follows accepted hits, so a material actuator can illuminate the core. Rotating either object rotates its optical settings. Apply scale before authoring offsets and radii.
 3. Add **Sensor → Receiver** and point its normal toward incoming light. Connect its **Active** output to conditions or actuators. The closest aperture or physics obstruction wins. Optical owners use their apertures instead of their picking bodies. Other bodies and scene colliders block beams. A visual mesh alone does not block them.
-4. For a switch, add **Interaction → Tap** to an active box body. Connect its output to a transform actuator on a kinematic body to rotate it. An object can combine drag and a pure yaw actuator with zero translation. Dragging preserves the angle, and turning preserves the position.
+4. For a switch, add **Interaction → Tap** to an active box or cylinder body. Connect its output to a transform actuator on a kinematic body to rotate it. An object can combine drag and a pure yaw actuator with zero translation. Dragging preserves the angle, and turning preserves the position.
 
 Beam meshes are sorted by name at export and traced breadth first. Each branch inherits the remaining range. Each span consumes one mesh, so a splitter followed by two mirrors needs five meshes. Empty spans are hidden and tracing stops when the pool runs out, even if two mirrors face each other.
 
@@ -221,7 +221,7 @@ when it drops under gravity. During a drag,
 stays `dynamic`. Release or cancellation restores simulation at the current
 pose with no throw velocity. Reset restores the starting pose.
 
-Static and kinematic obstacles block dragging. Dynamic bodies receive contact
+Static and kinematic obstacles block dragging when the collision groups and masks of both objects permit contact. Dynamic bodies receive contact
 impulses from the draggable: sweeps limit movement to a small bounded contact overlap, and the next
 physics step uses the actual drag displacement to supply kinematic velocity.
 Subsequent steps clear that velocity when the draggable stops.
@@ -236,7 +236,10 @@ Material, light and audio actuators can run on rotated, animated or parented obj
 Other mechanics require unparented entities without active transform animations.
 Drag bodies may rotate about the vertical axis. Other physical mechanics start
 axis-aligned. Support surfaces are horizontal rectangles. Surface dragging preserves
-orientation and checks support continuity and swept collisions. Dynamic boxes
+orientation and checks support continuity and swept collisions. Free XZ drags
+slide along obstacles on oblique contact. Axis-constrained and snapped drags
+stay on their authored paths. If a moving obstacle overlaps a held box, pulling
+away from the contact lets the box escape. Dynamic boxes
 return to physics on release. Transform actuators translate and turn along authored
 trajectories without collision response, so authors must provide clearance.
 Pitch, roll and scaling actuators are unsupported. Presence sensors require a box. Visual
@@ -246,7 +249,7 @@ with mechanics are rejected.
 Version 4 renames Logic to Condition; version 3 introduced categories and subtypes.
 Version 3 Blender files retain their category through the stable enum ID; open
 with the current extension and re-export. For version 2 sources, select the new
-Type and Subtype first. Older JSON exports are rejected. Power the Exit includes
+Type and Subtype first. Older JSON exports are rejected. Cell Circuit includes
 a regenerated source and export. Call `scene.captureSimulationState()` after
 changing authored components or signals.
 
