@@ -361,6 +361,36 @@ describe('JSON schemas', () => {
       await assert.rejects(Mechanism.deserialize(invalid))
     }
   })
+  it('validates plain text message actuators without transition settings', async () => {
+    const validate = ajv.getSchema('mechanism.schema.json')
+    const { Mechanism } = require('@luz/mechanics')
+
+    const source = { entityPath: 'Exit', mechanic: 'signal', output: 'active' }
+    const settings = { type: 'actuator', subtype: 'message', source, text: 'Complete' }
+
+    for (const overrides of [{}, { title: 'Result' }, { source: 'sceneStart' }]) {
+      const document = { type: 'mechanism', schemaVersion: 4, settings: { ...settings, ...overrides } }
+
+      assert.ok(validate(document), ajv.errorsText(validate.errors))
+      assert.deepEqual((await Mechanism.deserialize(document)).serialize(), document)
+    }
+
+    for (const overrides of [
+      { text: ' ' },
+      { text: 42 },
+      { source: 'unknown' },
+      { source: null },
+      { title: ' ' },
+      { activationDuration: 1 },
+      { easing: 'linear' }
+    ]) {
+      const document = { type: 'mechanism', schemaVersion: 4, settings: { ...settings, ...overrides } }
+
+      assert.equal(validate(document), false)
+
+      await assert.rejects(Mechanism.deserialize(document))
+    }
+  })
   it('validates category/subtype pairs and round-trips every mechanic variant', async () => {
     const validate = ajv.getSchema('mechanism.schema.json')
     const { Mechanism } = require('@luz/mechanics')

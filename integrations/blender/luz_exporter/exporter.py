@@ -4353,7 +4353,7 @@ def build_mechanisms(obj, paths, node):
     if not settings_list:
         return {}
     for item in settings_list:
-        if item.subtype in ('material', 'light', 'audio', 'set', 'impact'):
+        if item.subtype in ('material', 'light', 'audio', 'message', 'set', 'impact'):
             continue
         x, y, z = node['rotation'][:3]
         axes = (x, z) if item.subtype == 'drag' else (x, y, z)
@@ -4374,7 +4374,7 @@ def build_mechanisms(obj, paths, node):
         if (
             type_key in types
             and behavior_type not in ('sensor', 'condition')
-            and behavior_subtype not in ('audio', 'set')
+            and behavior_subtype not in ('audio', 'message', 'set')
         ):
             raise RuntimeError(f"Duplicate {behavior_type}/{behavior_subtype} on '{obj.name}'")
         types.add(type_key)
@@ -4509,7 +4509,10 @@ def build_mechanisms(obj, paths, node):
                 releaseDelay=settings.release_delay,
             )
         elif behavior_type == 'actuator':
-            behavior['source'] = build_signal_reference(settings.source, paths)
+            if behavior_subtype == 'message' and settings.message_trigger == 'sceneStart':
+                behavior['source'] = 'sceneStart'
+            else:
+                behavior['source'] = build_signal_reference(settings.source, paths)
             if behavior_subtype == 'transform':
                 if any(item.subtype == 'drag' for item in settings_list) and (
                     not settings.yaw_offset or any(settings.offset)
@@ -4520,6 +4523,12 @@ def build_mechanisms(obj, paths, node):
                     behavior['yawOffset'] = round(math.degrees(settings.yaw_offset), 5)
                     if settings.is_yaw_incremental:
                         behavior['isYawIncremental'] = True
+            elif behavior_subtype == 'message':
+                if not settings.message_text.strip():
+                    raise RuntimeError(f"Message actuator '{obj.name}/{name}' needs text")
+                behavior['text'] = settings.message_text.strip()
+                if settings.message_title.strip():
+                    behavior['title'] = settings.message_title.strip()
             elif behavior_subtype == 'set':
                 if not settings.target_set or settings.target_set not in bpy.context.scene.luz_sets:
                     raise RuntimeError(f"Set actuator '{obj.name}/{name}' needs a registered target set")
@@ -4546,7 +4555,11 @@ def build_mechanisms(obj, paths, node):
                     falloff = behavior.get('activeConeFalloff', light['coneFalloff'])
                     if falloff > angle:
                         raise RuntimeError(f"Light actuator '{obj.name}': cone falloff exceeds cone angle")
-            if settings.activation_duration > 0 and (behavior_subtype != 'set' or settings.set_transition == 'fade'):
+            if (
+                behavior_subtype != 'message'
+                and settings.activation_duration > 0
+                and (behavior_subtype != 'set' or settings.set_transition == 'fade')
+            ):
                 behavior['activationDuration'] = settings.activation_duration
                 behavior['easing'] = settings.easing
         result[name] = dict(type='mechanism', schemaVersion=4, settings=behavior)
@@ -4587,6 +4600,7 @@ MECHANISM_SUBTYPES = {
         ('light', 'Light', 'Set light intensity from a signal', 5),
         ('material', 'Material', 'Set mesh material properties from a signal', 6),
         ('audio', 'Audio', 'Play a sound on a signal edge or while active', 7),
+        ('message', 'Message', 'Show a plain text message at scene start or on a signal', 16),
         ('set', 'Set', 'Activate a scene set on a rising signal', 8),
     ],
 }
@@ -4983,6 +4997,16 @@ class LuzSceneSet(PropertyGroup):
 
 
 class LuzMechanicsSettings(PropertyGroup):
+    message_trigger: EnumProperty(
+        name='Trigger',
+        items=[
+            ('signal', 'Signal', 'Show when the connected signal becomes active'),
+            ('sceneStart', 'Scene Start', 'Show once on the first simulation step of a newly loaded scene'),
+        ],
+        default='signal',
+    )
+    message_title: StringProperty(name='Title', description='Optional dialog title')
+    message_text: StringProperty(name='Text', description='Plain text to display in the dialog')
     target_set: StringProperty(name='Target Set')
     set_transition: EnumProperty(
         name='Transition', items=[('instant', 'Instant', 'Switch immediately'), ('fade', 'Fade', 'Fade through black')]
@@ -5331,7 +5355,10 @@ class OBJECT_PT_luz_mechanics(Panel):
                     operator.index = input_index
                 box.operator('scene.luz_edit_signal', text='Add Input', icon='ADD').mechanism_index = index
             elif behavior_type == 'actuator':
-                draw_signal_reference(box, settings.source)
+                if behavior_subtype == 'message':
+                    box.prop(settings, 'message_trigger')
+                if behavior_subtype != 'message' or settings.message_trigger == 'signal':
+                    draw_signal_reference(box, settings.source)
                 if behavior_subtype == 'transform':
                     box.prop(settings, 'offset')
                     box.prop(settings, 'yaw_offset')
@@ -5340,6 +5367,10 @@ class OBJECT_PT_luz_mechanics(Panel):
                 elif behavior_subtype == 'audio':
                     box.prop_search(settings, 'sound', context.object, 'luz_sounds')
                     box.prop(settings, 'playback')
+                elif behavior_subtype == 'message':
+                    box.prop(settings, 'message_title')
+                    box.prop(settings, 'message_text')
+                    continue
                 elif behavior_subtype == 'set':
                     box.prop_search(settings, 'target_set', context.scene, 'luz_sets')
                     box.prop(settings, 'set_transition')

@@ -4,6 +4,7 @@ import type { SignalHistory } from './history'
 import type { MechanicInspection, MechanicsInspection, SensorEvaluation } from './inspection'
 import type {
   AudioActuator,
+  MessageActuator,
   SetActuator,
   ActuatorMechanic,
   InteractionMechanic,
@@ -153,7 +154,12 @@ interface Binding {
   materialOverrides?: MaterialOverrides
 }
 
-function advanceActivation(binding: Binding, settings: ActuatorMechanic, isActive: boolean, deltaTime: number): number {
+function advanceActivation(
+  binding: Binding,
+  settings: Exclude<ActuatorMechanic, MessageActuator>,
+  isActive: boolean,
+  deltaTime: number
+): number {
   const duration = settings.activationDuration ?? 0
 
   if (!duration) {
@@ -216,6 +222,7 @@ function getOutputs(binding: Binding): SignalReference['output'][] {
   if (
     settings.subtype === 'mirror' ||
     settings.subtype === 'surface' ||
+    settings.subtype === 'message' ||
     settings.subtype === 'audio' ||
     settings.subtype === 'set'
   ) {
@@ -226,8 +233,11 @@ function getOutputs(binding: Binding): SignalReference['output'][] {
 }
 
 export class MechanicsRuntime {
+  onMessage?: (settings: MessageActuator) => void
   onSetRequest?: (settings: SetActuator) => void
   onAudioChange?: (settings: AudioActuator, isActive: boolean, reason: 'signal' | 'reset' | 'cancel') => void
+
+  private hasStarted = false
 
   private readonly audioBindings: Binding[] = []
 
@@ -370,7 +380,7 @@ export class MechanicsRuntime {
           reference: { ...reference },
           isActive: this.getOutput(reference)
         }))
-      } else if (settings.type === 'actuator') {
+      } else if (settings.type === 'actuator' && settings.source !== 'sceneStart') {
         const isActive = this.getOutput(settings.source)
 
         inspection.inputs = [{ reference: { ...settings.source }, isActive }]
@@ -562,6 +572,7 @@ export class MechanicsRuntime {
           settings.subtype === 'impact' ||
           isMaterial ||
           settings.subtype === 'light' ||
+          settings.subtype === 'message' ||
           settings.subtype === 'audio' ||
           settings.subtype === 'set'
         const type =
@@ -573,6 +584,7 @@ export class MechanicsRuntime {
 
         if (
           types.has(type) &&
+          settings.subtype !== 'message' &&
           settings.subtype !== 'audio' &&
           settings.subtype !== 'set' &&
           !['sensor', 'condition'].includes(settings.type)
@@ -643,7 +655,7 @@ export class MechanicsRuntime {
         this.getBody(path, settings.subtype === 'tap')
       }
 
-      if (settings.type === 'actuator') {
+      if (settings.type === 'actuator' && settings.source !== 'sceneStart') {
         this.resolveSignal(settings.source)
 
         if (settings.type === 'actuator' && settings.subtype === 'transform') {
@@ -731,7 +743,10 @@ export class MechanicsRuntime {
         binding.settings.inputs.forEach((input) => visit(this.resolveSignal(input)))
         this.signalOrder.push(binding)
       } else if (binding.settings.type === 'actuator') {
-        visit(this.resolveSignal(binding.settings.source))
+        if (binding.settings.source !== 'sceneStart') {
+          visit(this.resolveSignal(binding.settings.source))
+        }
+
         this.signalOrder.push(binding)
       }
 
@@ -750,6 +765,8 @@ export class MechanicsRuntime {
       this.resolveSignal(reference)
     })
 
+    // Stage resets and set changes keep the same scene lifetime.
+    this.hasStarted = previous?.hasStarted ?? this.hasStarted
     this.signalRecorder.isRecording = previous?.signalRecorder.isRecording ?? this.signalRecorder.isRecording
 
     this.initialize(previous)
@@ -1556,6 +1573,9 @@ export class MechanicsRuntime {
       throw new Error('Mechanics delta time must be finite and nonnegative')
     }
 
+    const isSceneStart = !this.hasStarted
+
+    this.hasStarted = true
     this.tick++
     this.time += deltaTime
 
@@ -1595,14 +1615,18 @@ export class MechanicsRuntime {
       if (settings.type === 'actuator') {
         if (settings.subtype === 'audio') {
           this.updateAudio(binding, 'signal')
-        } else if (settings.subtype === 'set') {
-          const isActive = this.getOutput(settings.source)
+        } else if (settings.subtype === 'set' || settings.subtype === 'message') {
+          const wasActive = binding.isActive
 
-          if (isActive && !binding.isActive) {
-            this.onSetRequest?.(settings)
+          binding.isActive = settings.source === 'sceneStart' ? isSceneStart : this.getOutput(settings.source)
+
+          if (binding.isActive && !wasActive) {
+            if (settings.subtype === 'message') {
+              this.onMessage?.(settings)
+            } else {
+              this.onSetRequest?.(settings)
+            }
           }
-
-          binding.isActive = isActive
         } else {
           const previousWeight = binding.weight
 

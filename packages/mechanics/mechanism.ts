@@ -283,9 +283,27 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
       requireNumber('releaseDelay')
       break
     case 'actuator':
-      requireChoice('subtype', ['transform', 'light', 'material', 'audio', 'set'])
+      requireChoice('subtype', ['transform', 'light', 'material', 'audio', 'message', 'set'])
       fields.add('source')
-      validateSignalReference(data.source)
+
+      if (data.subtype !== 'message' || data.source !== 'sceneStart') {
+        validateSignalReference(data.source)
+      }
+
+      if (data.subtype === 'message') {
+        fields.add('text')
+        fields.add('title')
+
+        if (typeof data.text !== 'string' || !data.text.trim()) {
+          throw new Error('Message actuator requires text')
+        }
+
+        if ('title' in data && (typeof data.title !== 'string' || !data.title.trim())) {
+          throw new Error('Message actuator requires a nonempty title when provided')
+        }
+
+        break
+      }
 
       if ('activationDuration' in data) {
         requireNumber('activationDuration')

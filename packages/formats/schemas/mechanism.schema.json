@@ -512,6 +512,20 @@
         },
         {
           "type": "object",
+          "required": ["type", "subtype", "source", "text"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "actuator" },
+            "subtype": { "const": "message" },
+            "source": {
+              "oneOf": [{ "const": "sceneStart" }, { "$ref": "#/definitions/signalReference" }]
+            },
+            "title": { "type": "string", "pattern": "\\S" },
+            "text": { "type": "string", "pattern": "\\S" }
+          }
+        },
+        {
+          "type": "object",
           "required": ["type", "subtype", "source", "target"],
           "additionalProperties": false,
           "properties": {

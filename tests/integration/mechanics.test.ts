@@ -103,6 +103,59 @@ const advance = (scene: Scene, seconds: number) => {
 }
 
 describe('Mechanics', () => {
+  it('presents a scene start message on the first simulation step without a signal or a repeated reset prompt', async () => {
+    const intro = createMechanism({ type: 'actuator', subtype: 'message', source: 'sceneStart', text: 'Welcome' })
+    const scene = await Scene.deserialize({ entities: { Intro: { components: { intro } } } })
+    const messages: string[] = []
+
+    scene.onMessage = ({ text }) => {
+      messages.push(text)
+    }
+
+    expect(scene.mechanics.inspect().components[0].inputs).to.deep.equal([])
+    scene.update(0)
+    expect(messages).to.have.length(0)
+    advance(scene, 0.2)
+    expect(messages).to.deep.equal(['Welcome'])
+    scene.resetSimulation()
+    advance(scene, 0.2)
+    expect(messages).to.deep.equal(['Welcome'])
+  })
+  it('sends messages once per rising edge and rearms on reset', async () => {
+    const source = signal('Button', 'tap')
+    const scene = await Scene.deserialize({
+      entities: {
+        Button: {
+          components: {
+            body: createMovable(0, 0).components.body,
+            tap: createMechanism({ type: 'interaction', subtype: 'tap' }),
+            alert: createMechanism({ type: 'actuator', subtype: 'message', source, title: 'Ready', text: 'Go' })
+          }
+        }
+      }
+    })
+    const messages: string[] = []
+
+    scene.onMessage = ({ title, text }) => {
+      messages.push(title + ' ' + text)
+    }
+
+    advance(scene, 0.1)
+    expect(messages).to.have.length(0)
+
+    for (const count of [1, 1, 2]) {
+      expect(scene.mechanics.tap('Button')).to.equal(true)
+      advance(scene, 0.5)
+      expect(messages).to.have.length(count)
+    }
+
+    scene.resetSimulation()
+    advance(scene, 0.1)
+    expect(messages).to.have.length(2)
+    expect(scene.mechanics.tap('Button')).to.equal(true)
+    advance(scene, 0.1)
+    expect(messages).to.deep.equal(['Ready Go', 'Ready Go', 'Ready Go'])
+  })
   it('traces through finite optical apertures, respects blockers and resets a tapped mirror', async () => {
     const offset: [number, number, number] = [0, 0, 0]
     const mirror = createMovable(0, 0)

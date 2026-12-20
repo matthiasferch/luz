@@ -28,7 +28,10 @@ transient and do not serialize.
 | `LightActuator` / `actuator` + `light`         | Controls intensity, color, range and spotlight cones from a signal.                                                         |
 | `MaterialActuator` / `actuator` + `material`   | Overrides color, emission, roughness and metallic on a named material.                                                      |
 | `AudioActuator` / `actuator` + `audio`         | Plays a named sound when a signal changes or loops it while the signal is active.                                           |
+| `MessageActuator` / `actuator` + `message`     | Sends plain text and an optional title at scene start or when a signal becomes active.                                      |
 | `SetActuator` / `actuator` + `set`             | Switches to a target scene set on a rising signal.                                                                          |
+
+Assign `scene.onMessage = ({ title, text }) => showDialog(title, text)` to present messages in your application. The handler survives set changes. Set `source` to `'sceneStart'` to send a message on the first simulation step of a newly loaded scene. Stage resets and set changes do not repeat it. A signal reference fires once per rising edge. Messages have no output or transition. Dismissing a dialog leaves the signal alone. Use a latched condition for a one-time announcement until reset.
 
 Transform, light and material actuators accept an **Activation duration** (`activationDuration`, seconds) and **Easing** (`easing`). Choose **Linear** (`linear`, default), **Ease In** (`easeIn`, quadratic), **Ease Out** (`easeOut`, quadratic), or **Ease In Out** (`easeInOut`, smoothstep). Release runs the same curve backward. A signal that changes mid-transition reverses from the current point. Pausing freezes progress and reset restores the authored values.
 

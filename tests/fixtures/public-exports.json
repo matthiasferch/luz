@@ -150,6 +150,7 @@
   "MeshCompiler: value",
   "MeshDefinition: type",
   "MeshOptions: type",
+  "MessageActuator: type",
   "MixOptions: type",
   "Model: value",
   "ModelCompiler: value",

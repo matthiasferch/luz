@@ -170,13 +170,22 @@ export interface AudioActuator extends ActuatorSettings {
   playback: 'onActivate' | 'onDeactivate' | 'whileActive'
 }
 
+export interface MessageActuator {
+  type: 'actuator'
+  subtype: 'message'
+  source: SignalReference | 'sceneStart'
+  title?: string
+  text: string
+}
+
 export interface SetActuator extends ActuatorSettings {
   subtype: 'set'
   target: string
   transition?: 'instant' | 'fade'
 }
 
-export type ActuatorMechanic = SetActuator | TransformActuator | LightActuator | MaterialActuator | AudioActuator
+export type ActuatorMechanic =
+  SetActuator | TransformActuator | LightActuator | MaterialActuator | AudioActuator | MessageActuator
 
 export type MechanismSettings =
   | EmitterMechanic

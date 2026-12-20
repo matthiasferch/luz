@@ -2,7 +2,7 @@ import { Serializable, Serialize, readDefinition } from '@luz/serialization'
 import { MechanicsRuntime, Mechanism } from '@luz/mechanics'
 import { SynchronizationPolicy } from '@luz/formats'
 import { SetTransition, validateSets } from './scene-sets'
-import type { SignalReference, EnvironmentDefinition, SceneSetDefinition } from '@luz/formats'
+import type { MessageActuator, SignalReference, EnvironmentDefinition, SceneSetDefinition } from '@luz/formats'
 import { Quaternion, Vector3 } from '@luz/math'
 import { Entity, isTransformAnimation, isCamera } from '@luz/core'
 import type { RigidPose, Camera } from '@luz/core'
@@ -168,6 +168,7 @@ export class Scene extends Serializable {
 
   private readonly setListeners = new Set<() => void>()
 
+  onMessage?: (settings: MessageActuator) => void
   onPrepareSet?: (content: Scene, candidate: Scene) => Promise<void>
   onReleaseSet?: (content: Scene) => void
   onSetError?: (error: unknown) => void
@@ -430,7 +431,7 @@ export class Scene extends Serializable {
       this.currentMechanics = candidate.mechanics
       this.simulationState = candidate.simulationState
 
-      this.bindSetRequests()
+      this.bindActuatorRequests()
 
       if (outgoing) {
         this.onReleaseSet?.(outgoing)
@@ -444,7 +445,8 @@ export class Scene extends Serializable {
     }
   }
 
-  private bindSetRequests() {
+  private bindActuatorRequests() {
+    this.mechanics.onMessage = (settings) => this.onMessage?.(settings)
     this.mechanics.onSetRequest = (settings) => {
       if (!this.isChangingSet) {
         this.transition = new SetTransition(settings)
@@ -521,7 +523,7 @@ export class Scene extends Serializable {
     }
 
     this.mechanics.bind(this.iterateEntries(), Object.values(this.colliders), this.signals, previous?.mechanics)
-    this.bindSetRequests()
+    this.bindActuatorRequests()
 
     const snapshots = new Map(previous?.simulationState.map((snapshot) => [snapshot.entity, snapshot]))
 

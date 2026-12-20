@@ -88,6 +88,7 @@ export type {
   ActuatorMechanic,
   TransformActuator,
   AudioActuator,
+  MessageActuator,
   SetActuator,
   LightActuator,
   MaterialActuator,

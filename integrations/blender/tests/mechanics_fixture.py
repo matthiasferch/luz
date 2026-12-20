@@ -329,6 +329,28 @@ assert not hasattr(bpy.types.Scene, 'luz_guidance')
 assert not hasattr(bpy.types.Scene, 'luz_completion_signal')
 assert not bpy.context.scene.luz_sets
 assert 'completion' in exporter.build_scene_signals(bpy.context.scene, paths)
+message = lift.luz_mechanisms.add()
+message.name = 'notice'
+message.type = 'actuator'
+message.subtype = 'message'
+connect(message.source, lift, 'motion')
+message.activation_duration = 1
+assert message.message_trigger == 'signal'
+assert not exporter.signal_outputs(message)
+assert_invalid(lambda: exporter.build_mechanisms(lift, paths, node), 'needs text')
+message.message_text = 'Exit reached'
+message.message_trigger = 'sceneStart'
+assert exporter.build_mechanisms(lift, paths, node)['notice']['settings']['source'] == 'sceneStart'
+message.message_trigger = 'signal'
+assert 'title' not in exporter.build_mechanisms(lift, paths, node)['notice']['settings']
+message.message_title = 'Complete'
+assert exporter.build_mechanisms(lift, paths, node)['notice']['settings'] == dict(
+    type='actuator',
+    subtype='message',
+    source=dict(entityPath='Lift', mechanic='motion', output='active'),
+    title='Complete',
+    text='Exit reached',
+)
 with tempfile.TemporaryDirectory() as directory:
     clip = Path(directory) / 'motor.wav'
     with wave.open(str(clip), 'wb') as output:
@@ -393,6 +415,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert restored_glow.activation_duration == 0.25 and restored_glow.easing == 'easeOut'
     restored_motion = bpy.data.objects['Lift'].luz_mechanisms['motion']
     restored_lift = bpy.data.objects['Lift']
+    assert restored_lift.luz_mechanisms['notice'].message_text == 'Exit reached'
+    assert restored_lift.luz_mechanisms['notice'].message_title == 'Complete'
     assert restored_lift.luz_sounds['motor'].clip.packed_file
     assert restored_lift.luz_mechanisms['spin'].source.output == 'transition'
     assert restored_motion.activation_duration == 2
