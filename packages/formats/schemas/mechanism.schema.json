@@ -522,6 +522,12 @@
         {
           "type": "object",
           "required": ["type", "subtype", "source", "material"],
+          "dependencies": {
+            "emissionSweep": {
+              "required": ["activationDuration"],
+              "properties": { "activationDuration": { "type": "number", "exclusiveMinimum": 0 } }
+            }
+          },
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -532,6 +538,17 @@
             },
             "source": {
               "$ref": "#/definitions/signalReference"
+            },
+            "emissionSweep": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["color", "intensity", "center", "width"],
+              "properties": {
+                "color": { "$ref": "#/definitions/linearColor" },
+                "intensity": { "type": "number", "minimum": 0 },
+                "center": { "type": "number" },
+                "width": { "type": "number", "exclusiveMinimum": 0 }
+              }
             },
             "activeEmissionMultiplier": {
               "type": "number",

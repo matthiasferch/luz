@@ -1075,6 +1075,7 @@ ${statements.join('\n')}
   materialSample.occlusion = clamp(${occlusion}, 0.0, 1.0);
   materialSample.emission = (${principledWeight}) * luzOverrideColor(${emissionColor}, materialEmissionColorOverride) * ${emissionStrength} + ${closureEmission};
   materialSample.emission *= materialEmissionMultiplier;
+  materialSample.emission += luzSampleEmissionSweep(context.textureCoordinates);
   materialSample.transmission = clamp(${transmission}, 0.0, 1.0);
   materialSample.indexOfRefraction = max(${indexOfRefraction}, 1.0001);
   materialSample.specularLevel = max(${specularLevel}, 0.0);

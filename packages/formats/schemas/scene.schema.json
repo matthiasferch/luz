@@ -45,6 +45,67 @@
       "minItems": 3,
       "maxItems": 3
     },
+    "atmosphere": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "aurora": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["color", "secondaryColor", "intensity", "elevation", "rotation", "speed"],
+          "properties": {
+            "color": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": { "type": "number", "minimum": 0, "maximum": 1 }
+            },
+            "secondaryColor": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": { "type": "number", "minimum": 0, "maximum": 1 }
+            },
+            "intensity": { "type": "number", "minimum": 0 },
+            "elevation": { "type": "number", "minimum": -90, "maximum": 90 },
+            "rotation": { "type": "number" },
+            "speed": { "type": "number" }
+          }
+        },
+        "stardust": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["color", "density", "speed"],
+          "properties": {
+            "color": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": { "type": "number", "minimum": 0, "maximum": 1 }
+            },
+            "density": { "type": "number", "minimum": 0, "maximum": 1 },
+            "speed": { "type": "number" }
+          }
+        },
+        "heightFog": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["color", "height", "depth", "opacity", "backgroundDistance"],
+          "properties": {
+            "color": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": { "type": "number", "minimum": 0, "maximum": 1 }
+            },
+            "height": { "type": "number" },
+            "depth": { "type": "number", "exclusiveMinimum": 0 },
+            "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+            "backgroundDistance": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        }
+      }
+    },
     "environment": {
       "type": "object",
       "required": ["sky", "radiance", "irradiance"],

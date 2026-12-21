@@ -420,6 +420,30 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
           throw new Error('Material actuator requires a material name')
         }
 
+        if ('emissionSweep' in data) {
+          fields.add('emissionSweep')
+
+          const sweep = readDefinition(data.emissionSweep, 'Emission sweep')
+
+          if (
+            typeof data.activationDuration !== 'number' ||
+            data.activationDuration <= 0 ||
+            !Array.isArray(sweep.color) ||
+            sweep.color.length !== 3 ||
+            !sweep.color.every((channel) => Number.isFinite(channel) && channel >= 0 && channel <= 1) ||
+            typeof sweep.width !== 'number' ||
+            !Number.isFinite(sweep.width) ||
+            sweep.width <= 0 ||
+            typeof sweep.intensity !== 'number' ||
+            !Number.isFinite(sweep.intensity) ||
+            sweep.intensity < 0 ||
+            !Number.isFinite(sweep.center) ||
+            Object.keys(sweep).some((key) => !['color', 'intensity', 'width', 'center'].includes(key))
+          ) {
+            throw new Error('Invalid emissionSweep or missing positive activationDuration')
+          }
+        }
+
         if ('activeEmissionMultiplier' in data) {
           requireNumber('activeEmissionMultiplier')
         }

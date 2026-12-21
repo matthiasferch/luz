@@ -194,6 +194,8 @@ export interface LightActuator extends ActuatorSettings {
 export interface MaterialActuator extends ActuatorSettings {
   subtype: 'material'
   material: string
+  /** Brief emission along U at a fixed V during activation. Width is in UV units. */
+  emissionSweep?: { color: Tuple3; intensity: number; center: number; width: number }
   activeEmissionMultiplier?: number
   activeBaseColor?: Tuple3
   activeEmissionColor?: Tuple3

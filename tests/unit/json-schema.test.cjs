@@ -56,6 +56,40 @@ describe('JSON schemas', () => {
       assert.ok(ajv.getSchema(path.basename(file)), `could not compile ${path.basename(file)}`)
     }
   })
+  it('round-trips independent atmosphere layers and rejects invalid settings', async () => {
+    const validate = ajv.getSchema('scene.schema.json')
+    const color = [0.1, 0.2, 0.3]
+    const aurora = { color, secondaryColor: color, elevation: -18, rotation: 30, speed: -1, intensity: 2 }
+    const stardust = { color, density: 0.2, speed: 0 }
+    const heightFog = { color, height: -4, depth: 8, opacity: 0.85, backgroundDistance: 20 }
+
+    for (const atmosphere of [{ aurora }, { stardust }, { heightFog }, { aurora, stardust, heightFog }]) {
+      const document = { entities: {}, atmosphere }
+
+      assert.ok(validate(document), ajv.errorsText(validate.errors))
+
+      const scene = await Scene.deserialize(document)
+
+      assert.deepEqual(scene.atmosphere, atmosphere)
+      assert.deepEqual(scene.serialize().atmosphere, atmosphere)
+    }
+
+    for (const atmosphere of [
+      { aurora: { ...aurora, elevation: -91 } },
+      { stardust: { ...stardust, color: [2, 1, 1] } },
+      { stardust: { ...stardust, density: 1.01 } },
+      { heightFog: { ...heightFog, depth: 0 } },
+      { heightFog: { ...heightFog, backgroundDistance: -1 } },
+      { heightFog: { ...heightFog, unknown: true } },
+      { unknown: { color } }
+    ]) {
+      const document = { entities: {}, atmosphere }
+
+      assert.equal(validate(document), false)
+
+      await assert.rejects(Scene.deserialize(document), /atmosphere/i)
+    }
+  })
   it('defaults to direct rigid body interaction and preserves the scene setting across reloads', async () => {
     const validate = ajv.getSchema('scene.schema.json')
 
@@ -449,6 +483,14 @@ describe('JSON schemas', () => {
         subtype: 'material',
         source,
         material: 'Rim',
+        activationDuration: 1,
+        emissionSweep: { color: [0.5, 1, 1], width: 0.02, intensity: 3, center: 0 }
+      },
+      {
+        type: 'actuator',
+        subtype: 'material',
+        source,
+        material: 'Rim',
         activeMetallic: 0,
         activationDuration: 0.5,
         easing: 'easeOut'
@@ -492,6 +534,16 @@ describe('JSON schemas', () => {
         ...(settings.subtype === 'material'
           ? [
               { ...settings, material: ' ' },
+              {
+                ...settings,
+                activationDuration: 0,
+                emissionSweep: { color: [1, 1, 1], width: 0.1, center: 0, intensity: 1 }
+              },
+              {
+                ...settings,
+                activationDuration: 1,
+                emissionSweep: { color: [1, 1, 1], width: 0, center: 0, intensity: 1 }
+              },
               { ...settings, activeEmissionMultiplier: -1 },
               { ...settings, inactiveEmissionMultiplier: 1 },
               { ...settings, inactiveBaseColor: [0, 0, 0] },

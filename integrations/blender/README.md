@@ -84,6 +84,20 @@ scene JSON once. Preparation failures preserve the previous export; publication
 failures roll back replaced dependencies. Compiled environments are cached by content
 and settings, so new lighting does not overwrite maps used by an earlier export.
 
+## Atmosphere and material sweeps
+
+In **World Properties → luz Atmosphere**, enable any combination of **Aurora**, **Stardust**
+and **Height Fog**. These layers are shared by all sets. The first two move in sky
+coordinates. Speed zero freezes a layer. Height fog begins at the specified world Z
+and increases over the vertical depth below it. Background distance locates the sky
+for fog blending. These effects render in luz and leave the lighting maps untouched.
+
+On a mesh, add **Object Properties → luz Mechanics → Actuator → Material**. Select a
+material, connect a signal, set a positive activation duration and enable **Emission sweep**.
+The highlight travels from U 0 to U 1 on the active UV map. Center V and width use
+unwrapped UV units. Use the same V and U range on adjacent meshes to continue a sweep
+across them. The effect ends at full activation and stays off during release.
+
 ## Animation
 
 Enable **Export animation** in the export dialog, then choose an **Animation Source**:

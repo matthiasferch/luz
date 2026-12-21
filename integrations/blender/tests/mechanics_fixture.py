@@ -308,6 +308,12 @@ assert exporter.build_mechanisms(strip, paths, node)['glow']['settings'] == dict
     source=dict(entityPath='Detector', mechanic='sensor', output='active'),
 )
 
+glow.enable_emission_sweep = True
+assert_invalid(lambda: exporter.build_mechanisms(strip, paths, node), 'positive duration')
+glow.sweep_center = 0
+glow.sweep_width = 0.03125
+glow.sweep_intensity = 4
+glow.sweep_color = (0.5, 0.75, 1)
 glow.activation_duration = 0.25
 glow.easing = 'easeOut'
 glow.override_active_base_color = True
@@ -319,6 +325,20 @@ glow.active_roughness = 0
 glow.override_active_metallic = True
 glow.active_metallic = 1
 authored_glow = exporter.build_mechanisms(strip, paths, node)['glow']['settings']
+assert authored_glow['emissionSweep'] == dict(center=0, width=0.03125, intensity=4, color=[0.5, 0.75, 1])
+world = bpy.context.scene.world
+assert not exporter.export_atmosphere(None)
+assert not exporter.export_atmosphere(world)
+world.luz.enable_aurora = True
+world.luz.aurora_elevation = math.radians(-18)
+aurora_only = exporter.export_atmosphere(world)
+assert list(aurora_only) == ['aurora'] and aurora_only['aurora']['elevation'] == -18
+world.luz.enable_height_fog = True
+world.luz.enable_stardust = True
+world.luz.fog_height = -3
+world.luz.stardust_speed = 0.25
+atmosphere = exporter.export_atmosphere(world)
+assert atmosphere['heightFog']['height'] == -3 and atmosphere['stardust']['speed'] == 0.25
 assert authored_glow['activationDuration'] == 0.25 and authored_glow['easing'] == 'easeOut'
 assert authored_glow['activeBaseColor'] == [0.25, 0.5, 0]
 assert authored_glow['activeEmissionColor'] == [0, 0, 0]
@@ -476,6 +496,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert (restored.type, restored.subtype) == ('sensor', 'presence')
     restored_glow = bpy.data.objects['Lift Strip'].luz_mechanisms['glow']
     assert restored_glow.material == bpy.data.materials['Cyan Border']
+    assert restored_glow.enable_emission_sweep and restored_glow.sweep_center == 0
+    assert exporter.export_atmosphere(bpy.context.scene.world) == atmosphere
     assert restored_glow.active_emission_multiplier == 6
     assert restored_glow.activation_duration == 0.25 and restored_glow.easing == 'easeOut'
     restored_motion = bpy.data.objects['Lift'].luz_mechanisms['motion']

@@ -40,6 +40,8 @@ uniform bool isMaterialAlphaMasked;
 uniform float materialAlphaCutoff;
 uniform float materialOverrideWeight;
 uniform float materialEmissionMultiplier;
+uniform vec4 materialEmissionSweep;
+uniform float materialSweepCenter;
 uniform vec3 materialBaseColorOverride;
 uniform vec3 materialEmissionColorOverride;
 uniform float materialRoughnessOverride;
@@ -52,6 +54,29 @@ uniform float materialTemporalReactive;
 uniform bool isFrontFaceReversed;
 uniform vec3 generatedCoordinateMinimum;
 uniform vec3 generatedCoordinateExtent;
+
+// The unwrapped UVs let adjacent meshes share the same position and phase.
+vec3 luzSampleEmissionSweep(vec2 coordinates) {
+  float width = materialEmissionSweep.w;
+
+  if (width <= 0.0) {
+    return vec3(0.0);
+  }
+
+  // The texture sampler flips V. Sweep settings use the UVs as authored on the mesh.
+  float offset = (1.0 - coordinates.y - materialSweepCenter) / width;
+  float travel = coordinates.x - mix(-0.08, 1.08, materialOverrideWeight);
+  float head = exp2(-145.0 * travel * travel);
+  float trail = exp2(-abs(travel) * (travel > 0.0 ? 26.0 : 4.5));
+  float line = exp2(-offset * offset * 1.35);
+  float grain = fract(sin(floor(coordinates.x * 31.0) * 43.0) * 437.0);
+  float sparkle = exp2(
+    -180.0 * pow(abs(fract(coordinates.x * 31.0) - 0.5), 2.0) - 5.0 * pow(abs(abs(offset) - 3.5 * grain), 2.0)
+  );
+  float fade = smoothstep(0.0, 0.1, materialOverrideWeight) * (1.0 - smoothstep(0.74, 1.0, materialOverrideWeight));
+
+  return materialEmissionSweep.rgb * fade * (line * (head + 0.36 * trail + 0.17) + sparkle * trail * grain);
+}
 
 vec3 luzOverrideColor(vec3 authored, vec3 replacement) {
   return replacement.x < 0.0

@@ -192,15 +192,61 @@ try {
 
   scene.update(0)
 
-  const readEmission = () => {
-    renderer.render(scene, { camera, target, time: 0 })
+  const readEmission = (time = 0) => {
+    renderer.render(scene, { camera, target, time })
     gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, unlitPixels)
 
     return unlitPixels[(32 * 64 + 32) * 4]
   }
 
+  // Keep the glow of nearby bright texels out of the UV isolation check.
+  renderer.setRenderingSetting('bloom', 'isEnabled', false)
+
   const idleEmission = readEmission()
 
+  model.materialOverrides.set('rim', {
+    blendWeight: 0.5,
+    emissionSweep: new Float32Array([2, 2, 2, 0.08]),
+    sweepCenter: 0.5
+  })
+  assertCondition(readEmission() > idleEmission + 25, 'A sweep illuminates the center of the UV band')
+
+  model.materialOverrides.get('rim').sweepCenter = 0.05
+
+  assertCondition(Math.abs(readEmission() - idleEmission) <= 2, 'The band leaves other UVs unchanged')
+  model.materialOverrides.delete('rim')
+
+  scene.atmosphere = { heightFog: { height: 5, depth: 1, opacity: 1, backgroundDistance: 12, color: [0, 0, 1] } }
+
+  assertCondition(
+    readEmission() < idleEmission - 10 && unlitPixels[(32 * 64 + 32) * 4 + 2] > 100,
+    'Height fog covers geometry below the authored level'
+  )
+
+  scene.atmosphere = {
+    aurora: {
+      color: [0.1, 0.5, 1],
+      secondaryColor: [0.25, 0.1, 0.6],
+      intensity: 1,
+      speed: 1,
+      elevation: 0,
+      rotation: 0
+    }
+  }
+
+  assertCondition(Math.abs(readEmission() - idleEmission) <= 1, 'A sky-only layer leaves foreground pixels unchanged')
+
+  const firstSky = unlitPixels.slice()
+
+  readEmission(7)
+  assertCondition(
+    firstSky.some((value, index) => Math.abs(value - unlitPixels[index]) > 15),
+    'The aurora moves with frame time'
+  )
+
+  scene.atmosphere = undefined
+
+  assertCondition(Math.abs(readEmission() - idleEmission) <= 1, 'Clearing the atmosphere restores the unmodified frame')
   model.materialOverrides.set('rim', { emissionMultiplier: 4 })
   assertCondition(readEmission() > idleEmission + 10, 'The emission multiplier brightens the compiled material')
   model.materialOverrides.set('rim', { emissionColor: new Float32Array([0, 0.5, 0]), blendWeight: 0.5 })
@@ -224,6 +270,7 @@ try {
   assertCondition(readEmission() < idleEmission - 10, 'Zero emission turns off the glow')
   model.materialOverrides.delete('rim')
   assertCondition(Math.abs(readEmission() - idleEmission) <= 1, 'Clearing the multiplier restores authored emission')
+  renderer.setRenderingSetting('bloom', 'isEnabled', true)
 
   light.intensity = 3
 

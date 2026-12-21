@@ -25,6 +25,7 @@ import type { DrawPrimitive } from '../../types/primitive'
 import type { DrawOptions } from '../../types/primitive-options'
 
 // Negative values preserve the graph output, including textures. Zero is a valid override.
+const disabledSweep = new Float32Array(4)
 const authoredColor = new Float32Array([-1, -1, -1])
 
 export class WebGL2RenderBackend implements RenderBackend {
@@ -521,6 +522,11 @@ export class WebGL2RenderBackend implements RenderBackend {
 
       if (this.hasUniform(program, 'materialEmissionMultiplier')) {
         primitiveUniforms.materialEmissionMultiplier = overrides?.emissionMultiplier ?? 1
+      }
+
+      if (this.hasUniform(program, 'materialEmissionSweep')) {
+        primitiveUniforms.materialEmissionSweep = overrides?.emissionSweep ?? disabledSweep
+        primitiveUniforms.materialSweepCenter = overrides?.sweepCenter ?? 0
       }
 
       if (this.hasUniform(program, 'materialBaseColorOverride')) {

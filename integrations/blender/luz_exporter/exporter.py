@@ -3977,6 +3977,9 @@ def _export_luz_scene(
     environment = export_world_environment(context.scene.world, writer.filepath)
     if environment:
         scene_data['environment'] = environment
+    atmosphere = export_atmosphere(context.scene.world)
+    if atmosphere:
+        scene_data['atmosphere'] = atmosphere
     write_export_status(writer.filepath, 'Finalizing Blender export')
     writer.publish(writer.filepath, scene_data)
 
@@ -4675,6 +4678,17 @@ def build_mechanisms(obj, paths, node):
                     raise RuntimeError(f"Material actuator '{obj.name}': choose a material on this mesh")
                 behavior['material'] = settings.material.name
                 export_overrides(behavior, settings, MATERIAL_OVERRIDES)
+                if settings.enable_emission_sweep:
+                    if settings.activation_duration <= 0:
+                        raise RuntimeError(f"Material actuator '{obj.name}': emission sweep needs a positive duration")
+                    if not obj.data.uv_layers.active:
+                        raise RuntimeError(f"Material actuator '{obj.name}': emission sweep needs a UV map")
+                    behavior['emissionSweep'] = dict(
+                        color=list(settings.sweep_color),
+                        intensity=settings.sweep_intensity,
+                        center=settings.sweep_center,
+                        width=settings.sweep_width,
+                    )
             else:
                 if obj.type != 'LIGHT':
                     raise RuntimeError(f"Light actuator '{obj.name}' must be a light")
@@ -5381,6 +5395,13 @@ class LuzMechanicsSettings(PropertyGroup):
     active_roughness: FloatProperty(name='Roughness', min=0, max=1, default=0.5)
     override_active_metallic: BoolProperty(name='Metallic', description='Override the material graph when active')
     active_metallic: FloatProperty(name='Metallic', min=0, max=1, default=0)
+    enable_emission_sweep: BoolProperty(
+        name='Emission sweep', description='Sweep along U from 0 to 1 once on activation'
+    )
+    sweep_color: FloatVectorProperty(name='Sweep color', subtype='COLOR', size=3, min=0, max=1, default=(1, 1, 1))
+    sweep_intensity: FloatProperty(name='Intensity', default=3, min=0)
+    sweep_center: FloatProperty(name='Center V', default=0.5, precision=3)
+    sweep_width: FloatProperty(name='Width (UV)', default=0.02, min=0.0001, precision=4)
     active_emission_multiplier: FloatProperty(name='Active emission multiplier', default=4, min=0)
 
 
@@ -5593,6 +5614,13 @@ class OBJECT_PT_luz_mechanics(Panel):
                 if behavior_subtype in ('light', 'material'):
                     if behavior_subtype == 'material':
                         box.prop(settings, 'material')
+                        sweep = box.box()
+                        sweep.prop(settings, 'enable_emission_sweep')
+                        if settings.enable_emission_sweep:
+                            if settings.activation_duration <= 0:
+                                sweep.label(text='Set a positive activation duration', icon='ERROR')
+                            for key in ('sweep_color', 'sweep_intensity', 'sweep_center', 'sweep_width'):
+                                sweep.prop(settings, key)
                         fields = MATERIAL_OVERRIDES
                     else:
                         fields = light_overrides(context.object)
@@ -5837,7 +5865,68 @@ class LuzActionSettings(PropertyGroup):
     )
 
 
+def export_atmosphere(world):
+    settings = getattr(world, 'luz', None)
+    atmosphere = {}
+    if not settings:
+        return atmosphere
+    if settings.enable_aurora:
+        atmosphere['aurora'] = dict(
+            color=list(settings.aurora_color),
+            secondaryColor=list(settings.aurora_secondary_color),
+            intensity=settings.aurora_intensity,
+            elevation=round5(math.degrees(settings.aurora_elevation)),
+            rotation=round5(math.degrees(settings.aurora_rotation)),
+            speed=settings.aurora_speed,
+        )
+    if settings.enable_stardust:
+        atmosphere['stardust'] = dict(
+            color=list(settings.stardust_color), density=settings.stardust_density, speed=settings.stardust_speed
+        )
+    if settings.enable_height_fog:
+        atmosphere['heightFog'] = dict(
+            color=list(settings.fog_color),
+            height=settings.fog_height,
+            depth=settings.fog_depth,
+            opacity=settings.fog_opacity,
+            backgroundDistance=settings.fog_background_distance,
+        )
+    return atmosphere
+
+
 class LuzWorldSettings(PropertyGroup):
+    enable_aurora: BoolProperty(name='Aurora')
+    aurora_color: FloatVectorProperty(name='Color', subtype='COLOR', size=3, min=0, max=1, default=(0.025, 0.23, 0.31))
+    aurora_secondary_color: FloatVectorProperty(
+        name='Secondary color', subtype='COLOR', size=3, min=0, max=1, default=(0.19, 0.06, 0.44)
+    )
+    aurora_intensity: FloatProperty(name='Intensity', min=0, default=1)
+    aurora_elevation: FloatProperty(name='Elevation', subtype='ANGLE', min=-math.pi / 2, max=math.pi / 2, default=0)
+    aurora_rotation: FloatProperty(name='Rotation', subtype='ANGLE', default=0)
+    aurora_speed: FloatProperty(
+        name='Speed', default=1, description='Time multiplier. Set to zero to freeze the curtain'
+    )
+    enable_stardust: BoolProperty(name='Stardust')
+    stardust_color: FloatVectorProperty(name='Color', subtype='COLOR', size=3, min=0, max=1, default=(0.52, 0.7, 1))
+    stardust_density: FloatProperty(name='Density', min=0, max=1, default=0.28)
+    stardust_speed: FloatProperty(
+        name='Speed', default=1, description='Time multiplier. A negative value reverses drift'
+    )
+    enable_height_fog: BoolProperty(name='Height Fog')
+    fog_color: FloatVectorProperty(name='Color', subtype='COLOR', size=3, min=0, max=1, default=(0.03, 0.045, 0.12))
+    fog_height: FloatProperty(name='Top height', unit='LENGTH', description='World Z where the fog begins')
+    fog_depth: FloatProperty(
+        name='Depth', unit='LENGTH', min=0.001, default=6, description='Vertical distance to reach full opacity'
+    )
+    fog_opacity: FloatProperty(name='Opacity', default=1, min=0, max=1)
+    fog_background_distance: FloatProperty(
+        name='Background distance',
+        unit='LENGTH',
+        min=0.001,
+        default=25,
+        description='View depth used for fog on the sky',
+    )
+
     background_mode: EnumProperty(
         name='Camera background',
         items=[
@@ -6016,6 +6105,41 @@ class WORLD_PT_luz_environment(Panel):
         self.layout.prop(context.world.luz, 'background_mode')
         self.layout.prop(context.world.luz, 'diffuse_mode')
         self.layout.label(text='Image, strength and rotation come from World nodes.')
+
+
+class WORLD_PT_luz_atmosphere(Panel):
+    bl_label = 'luz Atmosphere'
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = 'world'
+    bl_options = {'DEFAULT_CLOSED'}
+
+    @classmethod
+    def poll(cls, context):
+        return context.world is not None
+
+    def draw(self, context):
+        settings = context.world.luz
+        for toggle, fields in (
+            (
+                'enable_aurora',
+                (
+                    'aurora_color',
+                    'aurora_secondary_color',
+                    'aurora_intensity',
+                    'aurora_elevation',
+                    'aurora_rotation',
+                    'aurora_speed',
+                ),
+            ),
+            ('enable_stardust', ('stardust_color', 'stardust_density', 'stardust_speed')),
+            ('enable_height_fog', ('fog_color', 'fog_height', 'fog_depth', 'fog_opacity', 'fog_background_distance')),
+        ):
+            group = self.layout.box()
+            group.prop(settings, toggle)
+            if getattr(settings, toggle):
+                for field in fields:
+                    group.prop(settings, field)
 
 
 class EXPORT_OT_luz_model(Operator):
@@ -6296,6 +6420,7 @@ classes = (
     DATA_PT_luz_navigation,
     DATA_PT_luz_light,
     WORLD_PT_luz_environment,
+    WORLD_PT_luz_atmosphere,
 )
 
 

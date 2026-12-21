@@ -2,12 +2,76 @@ import { Serializable, Serialize, readDefinition } from '@luz/serialization'
 import { MechanicsRuntime, Mechanism } from '@luz/mechanics'
 import { SynchronizationPolicy } from '@luz/formats'
 import { SetTransition, validateSets } from './scene-sets'
-import type { MessageActuator, SignalReference, EnvironmentDefinition, SceneSetDefinition } from '@luz/formats'
+import type {
+  AtmosphereDefinition,
+  MessageActuator,
+  SignalReference,
+  EnvironmentDefinition,
+  SceneSetDefinition
+} from '@luz/formats'
 import { Quaternion, Vector3 } from '@luz/math'
 import { Entity, isTransformAnimation, isCamera } from '@luz/core'
 import type { RigidPose, Camera } from '@luz/core'
 import type { Body, CollisionManifold } from '@luz/physics'
 import { Collider, PhysicsWorld, isBiped, isBody } from '@luz/physics'
+
+function validateAtmosphere(value: unknown): void {
+  for (const [layer, definition] of Object.entries(readDefinition(value, 'Scene atmosphere'))) {
+    const data = readDefinition(definition, 'Atmosphere layer')
+    const fields = new Set<string>()
+    const requireNumber = (key: string, minimum = -Infinity, maximum = Infinity) => {
+      fields.add(key)
+
+      const number = data[key]
+
+      if (typeof number !== 'number' || !Number.isFinite(number) || number < minimum || number > maximum) {
+        throw new Error('Invalid atmosphere ' + layer + '.' + key)
+      }
+    }
+
+    const requireColor = (key: string) => {
+      fields.add(key)
+
+      const color = data[key]
+
+      if (
+        !Array.isArray(color) ||
+        color.length !== 3 ||
+        !color.every((channel) => Number.isFinite(channel) && channel >= 0 && channel <= 1)
+      ) {
+        throw new Error('Invalid atmosphere color for ' + layer)
+      }
+    }
+
+    requireColor('color')
+
+    switch (layer) {
+      case 'aurora':
+        requireColor('secondaryColor')
+        requireNumber('intensity', 0)
+        requireNumber('rotation')
+        requireNumber('elevation', -90, 90)
+        requireNumber('speed')
+        break
+      case 'stardust':
+        requireNumber('density', 0, 1)
+        requireNumber('speed')
+        break
+      case 'heightFog':
+        requireNumber('depth', Number.MIN_VALUE)
+        requireNumber('height')
+        requireNumber('opacity', 0, 1)
+        requireNumber('backgroundDistance', Number.MIN_VALUE)
+        break
+      default:
+        throw new Error('Unknown atmosphere layer ' + layer)
+    }
+
+    if (Object.keys(data).some((key) => !fields.has(key))) {
+      throw new Error('Unknown atmosphere field in ' + layer)
+    }
+  }
+}
 
 const { exp } = Math
 
@@ -124,6 +188,9 @@ export class Scene extends Serializable {
 
     return candidates[0]
   }
+
+  @Serialize()
+  atmosphere?: AtmosphereDefinition
 
   @Serialize()
   environment?: Required<EnvironmentDefinition>
@@ -263,6 +330,10 @@ export class Scene extends Serializable {
       if (definition[key] !== undefined) {
         readDefinition(definition[key], `Scene ${key}`)
       }
+    }
+
+    if (definition.atmosphere !== undefined) {
+      validateAtmosphere(definition.atmosphere)
     }
 
     if (definition.environment !== undefined) {

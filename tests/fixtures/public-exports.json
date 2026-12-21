@@ -15,6 +15,7 @@
   "AntialiasingSettings: type",
   "Armature: value",
   "ArmatureDefinition: type",
+  "AtmosphereDefinition: type",
   "Attribute: type",
   "AttributeDescriptor: type",
   "AudioActuator: type",

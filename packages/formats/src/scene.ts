@@ -3,6 +3,20 @@ import type { SynchronizationPolicy } from './synchronization-policy'
 import type { ColliderDefinition, ComponentDefinition } from './components'
 import type { Tuple4, Tuple3 } from './tuples'
 
+/** Optional layers rendered in linear light. Colors are linear RGB, angles are in degrees. */
+export interface AtmosphereDefinition {
+  aurora?: {
+    color: Tuple3
+    secondaryColor: Tuple3
+    intensity: number
+    elevation: number
+    rotation: number
+    speed: number
+  }
+  stardust?: { color: Tuple3; density: number; speed: number }
+  heightFog?: { color: Tuple3; height: number; depth: number; opacity: number; backgroundDistance: number }
+}
+
 export interface EnvironmentDefinition {
   sky: string
   radiance: string
@@ -45,6 +59,7 @@ export interface SceneDefinition extends SceneContentDefinition {
   $schema?: string
   sets?: Record<string, SceneSetDefinition>
   initialSet?: string
+  atmosphere?: AtmosphereDefinition
   environment?: EnvironmentDefinition
   gravity?: Tuple3
   isRigidBodyInteractionEnabled?: boolean

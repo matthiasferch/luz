@@ -25,6 +25,8 @@ it('binds emission on each draw even when the same material stays cached', () =>
     uniforms: {
       materialOverrideWeight: {},
       materialEmissionMultiplier: {},
+      materialEmissionSweep: {},
+      materialSweepCenter: {},
       materialBaseColorOverride: {},
       materialEmissionColorOverride: {},
       materialRoughnessOverride: {},
@@ -42,6 +44,8 @@ it('binds emission on each draw even when the same material stays cached', () =>
   firstModel.materialOverrides.set('Rim', {
     blendWeight: 0.5,
     emissionMultiplier: 4,
+    emissionSweep: new Float32Array([1, 2, 3, 0.25]),
+    sweepCenter: 0.5,
     baseColor: black,
     emissionColor: black,
     roughness: 0,
@@ -58,6 +62,18 @@ it('binds emission on each draw even when the same material stays cached', () =>
   assert.deepEqual(
     draws.map((draw) => draw.materialEmissionMultiplier),
     [4, 1, 0]
+  )
+  assert.deepEqual(
+    draws.map((draw) => Array.from(draw.materialEmissionSweep)),
+    [
+      [1, 2, 3, 0.25],
+      [0, 0, 0, 0],
+      [0, 0, 0, 0]
+    ]
+  )
+  assert.deepEqual(
+    draws.map((draw) => draw.materialSweepCenter),
+    [0.5, 0, 0]
   )
   assert.deepEqual(
     draws.map((draw) => draw.materialBaseColorOverride),

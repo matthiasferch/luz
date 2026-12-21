@@ -56,7 +56,7 @@ import { VOLUMETRIC_QUALITY } from './volumetric-quality'
 
 const origin = Transform.createOrigin()
 const emptyVector = Vector4.createZero()
-// Clear coverage for orthographic views so the composite pass can resolve sky behind the scene.
+// Leave uncovered pixels for the sky composite in orthographic and atmospheric views.
 const uncoveredColor = new Vector4([0, 0, 0, 0])
 
 export interface RendererOptions {
@@ -549,6 +549,7 @@ export class SceneRenderer {
       camera: this.camera
     })
     this.postProcessing.beginFrame({
+      atmosphere: this.scene.atmosphere,
       elapsedTime: this.elapsedTime,
       compositePipeline: this.compositePipeline,
       camera: this.camera,
@@ -1019,7 +1020,12 @@ export class SceneRenderer {
       {
         clear: {
           depth: { color: emptyVector, depth: 1 },
-          ambient: { color: this.camera.orthographicHeight ? uncoveredColor : emptyVector },
+          ambient: {
+            color:
+              this.camera.orthographicHeight || (this.scene.atmosphere && !isDebugViewActive)
+                ? uncoveredColor
+                : emptyVector
+          },
           shadowMapping: { depth: 1 }
         },
         volumetricBatches: isVolumetricLightingEnabled ? [{ transform: origin, model: this.fullscreenModel }] : [],

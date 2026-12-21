@@ -1,7 +1,7 @@
-import { Vector4 } from '@luz/math'
+import type { AtmosphereDefinition } from '@luz/formats'
+import { Vector2, Vector3, Vector4 } from '@luz/math'
 import type { Camera } from '@luz/core'
 import { Transform } from '@luz/core'
-import { Vector2 } from '@luz/math'
 import type { FrameRenderer } from '../renderer/frame-renderer'
 import type { RenderBackend } from '../renderer/render-backend'
 import type { RenderModel } from '../renderer/render-model'
@@ -48,6 +48,7 @@ export interface ProcessingOptions {
 const origin = Transform.createOrigin()
 
 interface EffectFrame {
+  readonly atmosphere?: AtmosphereDefinition
   readonly elapsedTime: number
   readonly compositePipeline: RenderPipeline
   readonly camera: Camera
@@ -56,10 +57,64 @@ interface EffectFrame {
   readonly fxaaPipeline: RenderPipeline
 }
 
+const disabledAtmosphere = { isAtmosphereEnabled: false }
+
 export class PostProcessing {
   constructor(private readonly context: EffectContext) {}
 
   private frame!: EffectFrame
+
+  private readonly atmosphereUniforms = {
+    isAtmosphereEnabled: true,
+    auroraColor: new Vector4(),
+    auroraSecondaryColor: new Vector4(),
+    auroraAngles: new Vector2(),
+    stardustColor: new Vector4(),
+    stardustSpeed: 0,
+    heightFogColor: new Vector4(),
+    heightFogSettings: new Vector3()
+  }
+
+  // Update in place so editing a layer doesn't require allocating new vectors every frame.
+  private getAtmosphereUniforms(atmosphere?: AtmosphereDefinition) {
+    if (!atmosphere) {
+      return disabledAtmosphere
+    }
+
+    const { aurora, stardust, heightFog } = atmosphere
+    const uniforms = this.atmosphereUniforms
+
+    uniforms.auroraColor.w = aurora?.intensity ?? 0
+    uniforms.stardustColor.w = stardust?.density ?? 0
+    uniforms.heightFogColor.w = heightFog?.opacity ?? 0
+
+    if (aurora) {
+      const radians = Math.PI / 180
+
+      uniforms.auroraColor.set(aurora.color)
+      uniforms.auroraSecondaryColor.set(aurora.secondaryColor)
+
+      uniforms.auroraSecondaryColor.w = aurora.speed
+      uniforms.auroraAngles.x = aurora.elevation * radians
+      uniforms.auroraAngles.y = aurora.rotation * radians
+    }
+
+    if (stardust) {
+      uniforms.stardustColor.set(stardust.color)
+
+      uniforms.stardustSpeed = stardust.speed
+    }
+
+    if (heightFog) {
+      uniforms.heightFogColor.set(heightFog.color)
+
+      uniforms.heightFogSettings.x = heightFog.height
+      uniforms.heightFogSettings.y = heightFog.depth
+      uniforms.heightFogSettings.z = heightFog.backgroundDistance
+    }
+
+    return uniforms
+  }
 
   beginFrame(frame: EffectFrame): void {
     this.frame = frame
@@ -102,7 +157,7 @@ export class PostProcessing {
               this.context.environment.environmentSpecularCubeTexture)!,
             isCubeSkyEnabled: true
           }
-        : {}),
+        : { isCubeSkyEnabled: false }),
       environmentRotation: this.context.environment.calculateEnvironmentRotation(),
       elapsedTime: this.frame.elapsedTime,
       isDepthVisualized: isDepthVisualized,
@@ -136,7 +191,12 @@ export class PostProcessing {
       clear: { color: new Vector4([0, 0, 0, 1]), depth: 1 },
       camera: this.frame.camera,
       target: this.context.targets.linearSceneTarget,
-      uniforms: { ...compositeStageUniforms, isDepthOfFieldEnabled: false, isBloomEnabled: false }
+      uniforms: {
+        ...compositeStageUniforms,
+        ...this.getAtmosphereUniforms(isDebugViewActive ? undefined : this.frame.atmosphere),
+        isDepthOfFieldEnabled: false,
+        isBloomEnabled: false
+      }
     })
 
     let postProcessTexture = this.context.targets.linearSceneTexture
@@ -321,6 +381,7 @@ export class PostProcessing {
         target: this.context.targets.compositeTarget,
         uniforms: {
           ...compositeStageUniforms,
+          isAtmosphereEnabled: false,
           sceneTexture: stabilizedSceneTexture,
           bloomTexture: this.context.bloomEffect.bloom.texture ?? this.context.backend.defaultTexture,
           isVolumetricLightingEnabled: false

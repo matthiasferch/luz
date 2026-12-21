@@ -66,6 +66,7 @@ export type {
   ComponentDefinition
 } from './components'
 export type {
+  AtmosphereDefinition,
   EnvironmentDefinition,
   TransformDefinition,
   EntityReference,

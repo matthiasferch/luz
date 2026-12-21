@@ -194,8 +194,15 @@ function advanceActivation(
 function createOverrides(settings: MaterialActuator): MaterialOverrides {
   const baseColor = settings.activeBaseColor
   const emissionColor = settings.activeEmissionColor
+  const sweep = settings.emissionSweep
 
   return {
+    ...(sweep
+      ? {
+          emissionSweep: new Float32Array([...sweep.color.map((channel) => channel * sweep.intensity), 0]),
+          sweepCenter: sweep.center
+        }
+      : {}),
     emissionMultiplier: settings.activeEmissionMultiplier ?? 1,
     baseColor: baseColor && new Float32Array(baseColor),
     emissionColor: emissionColor && new Float32Array(emissionColor),
@@ -1682,6 +1689,12 @@ export class MechanicsRuntime {
       if (settings.subtype === 'material') {
         if (materialOverrides) {
           materialOverrides.blendWeight = weight
+
+          if (materialOverrides.emissionSweep && settings.emissionSweep) {
+            // A sweep is a rising-edge cue. Never play it in reverse on release.
+            materialOverrides.emissionSweep[3] = binding.isDesired && weight < 1 ? settings.emissionSweep.width : 0
+          }
+
           materialOverrides.emissionMultiplier = interpolate(1, settings.activeEmissionMultiplier ?? 1, weight)
         }
 
@@ -1766,7 +1779,8 @@ export class MechanicsRuntime {
         } else {
           const previousWeight = binding.weight
 
-          binding.weight = advanceActivation(binding, settings, this.getOutput(settings.source), deltaTime)
+          binding.isDesired = this.getOutput(settings.source)
+          binding.weight = advanceActivation(binding, settings, binding.isDesired, deltaTime)
 
           if (settings.subtype === 'transform' && settings.isYawIncremental) {
             // Both edges of a toggle turn the same way. Preserve the eased distance on partial reversals.

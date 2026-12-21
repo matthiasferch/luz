@@ -1458,6 +1458,7 @@ describe('Actuator transitions', () => {
       activationDuration: 1,
       easing: 'easeOut',
       activeEmissionMultiplier: 5,
+      emissionSweep: { color: [0.5, 0.25, 1], intensity: 4, center: 0.75, width: 0.125 },
       activeBaseColor: [0, 1, 0],
       activeMetallic: 1,
       activeRoughness: 0
@@ -1474,16 +1475,20 @@ describe('Actuator transitions', () => {
     expect(light).to.include({ intensity: 6, range: 10, coneAngle: 70, coneFalloff: 12 })
     expect(Array.from(light.color)).to.deep.equal([0.25, 0.5, 0.75])
     expect(model.materialOverrides.get('Rim')).to.include({ blendWeight: 0.75, emissionMultiplier: 4 })
+    expect(Array.from(model.materialOverrides.get('Rim')!.emissionSweep!)).to.deep.equal([2, 1, 4, 0.125])
+    expect(model.materialOverrides.get('Rim')!.sweepCenter).to.equal(0.75)
     runtime.update(0)
     expect(light.intensity).to.equal(6)
     runtime.beginDrag('Cube')
     runtime.update(0.25)
     expect(light.intensity).to.equal(7.5)
     expect(model.materialOverrides.get('Rim')).to.include({ blendWeight: 0.4375, emissionMultiplier: 2.75 })
+    expect(model.materialOverrides.get('Rim')!.emissionSweep![3]).to.equal(0)
     runtime.endDrag()
     runtime.update(1)
     expect(light.intensity).to.equal(0)
     expect(model.materialOverrides.get('Rim')).to.include({ blendWeight: 1, emissionMultiplier: 5 })
+    expect(model.materialOverrides.get('Rim')!.emissionSweep![3]).to.equal(0)
     runtime.beginDrag('Cube')
     runtime.update(1)
     expect(light.intensity).to.equal(8)

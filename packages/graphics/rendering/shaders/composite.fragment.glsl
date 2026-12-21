@@ -28,7 +28,61 @@ uniform float bloomIntensity;
 uniform bool isCubeSkyEnabled;
 uniform bool isVolumetricLightVisualized;
 
+uniform bool isAtmosphereEnabled;
+uniform vec4 auroraColor;
+uniform vec4 auroraSecondaryColor;
+uniform vec2 auroraAngles;
+uniform vec4 stardustColor;
+uniform float stardustSpeed;
+uniform vec4 heightFogColor;
+uniform vec3 heightFogSettings;
+
 out vec4 fragmentColor;
+
+// Integer angular frequencies keep both curtains continuous across the longitude seam.
+vec3 sampleAurora(float longitude, float latitude) {
+  float azimuth = longitude + auroraAngles.y;
+  float time = elapsedTime * auroraSecondaryColor.a;
+  float phase = 16.0 * azimuth + 0.26 * sin(5.0 * azimuth + time * 0.16) + 0.15 * sin(9.0 * azimuth - time * 0.13);
+  float ridge =
+    auroraAngles.x + 0.053 * sin(phase) + 0.005 * sin(3.0 * phase + time * 0.22) + 0.014 * sin(4.0 * azimuth + 0.75);
+  float delta = latitude - ridge;
+  float fiber = azimuth - delta * (0.24 + 0.18 * sin(phase)) + 0.003 * sin(93.0 * azimuth + time * 0.3);
+  float rays = 0.83 + 0.09 * sin(1231.0 * fiber + time * 0.6) + 0.08 * sin(2657.0 * fiber - time * 0.4);
+  float curtain = exp2(-abs(delta) * (delta > 0.0 ? 54.0 : 190.0)) * rays;
+  float edge = exp2(-abs(delta) * 1160.0);
+  float fold = delta - 0.018 * sin(2.0 * phase + 0.31 * sin(time * 0.24));
+  float silk = exp2(-abs(fold) * (fold > 0.0 ? 63.0 : 540.0));
+  float veil = (0.54 + 0.46 * cos(phase - 0.18)) * (0.78 + 0.22 * cos(6.0 * azimuth + 1.2));
+  float echo = delta + 0.038 - 0.031 * sin(phase - 0.1 + 0.24 * sin(time * 0.2));
+  float violet = 0.46 * exp2(-abs(echo) * (echo > 0.0 ? 48.0 : 140.0)) + 0.5 * exp2(-abs(echo) * 850.0);
+  vec3 primary = auroraColor.rgb * (curtain + edge + 0.47 * silk) * veil;
+  vec3 secondary = auroraSecondaryColor.rgb * violet * rays * (0.5 + 0.5 * cos(phase + 0.9));
+
+  return auroraColor.a * (primary + secondary);
+}
+
+float sampleStardust(float longitude, float latitude) {
+  // Wrap the cell index as well as the position so a full orbit has no join.
+  vec2 grid = vec2(longitude, latitude + elapsedTime * stardustSpeed * 0.001) * (264.0 / (2.0 * PI));
+  vec2 cell = floor(grid);
+
+  cell.x = mod(cell.x, 264.0);
+
+  vec3 seed = fract(vec3(cell.xyx) * vec3(0.1031, 0.103, 0.0973));
+
+  seed += dot(seed, seed.yzx + 33.33);
+
+  vec3 randomValue = fract((seed.xxy + seed.yzz) * seed.zyx);
+  vec2 offset = fract(grid) - mix(vec2(0.17), vec2(0.83), randomValue.xy);
+  float glimmer = 0.7 + 0.3 * sin(randomValue.x * 155.0 + elapsedTime * stardustSpeed);
+  float radius = mix(0.011, 0.031, randomValue.y * randomValue.y);
+  float glow = exp2(-dot(offset, offset) / (radius * radius));
+
+  return randomValue.z < stardustColor.a
+    ? glow * glimmer * (0.055 + 0.31 * randomValue.x)
+    : 0.0;
+}
 
 vec3 sampleSky(vec2 textureCoordinates) {
   vec4 worldFar = reconstructPosition(camera.reconstructionMatrix, textureCoordinates, 1.0);
@@ -43,20 +97,57 @@ vec3 sampleSky(vec2 textureCoordinates) {
     rotationSine * direction.x + rotationCosine * direction.z
   );
 
+  vec3 sky;
+
   if (isCubeSkyEnabled) {
-    return texture(skyCube, rotatedDirection).rgb;
+    sky = texture(skyCube, rotatedDirection).rgb;
+  } else {
+    float u = atan(rotatedDirection.z, rotatedDirection.x) / (2.0 * PI) + 0.5;
+    float v = 0.5 - asin(clamp(rotatedDirection.y, -1.0, 1.0)) / PI;
+
+    sky = pow(texture(skyTexture, vec2(u, v)).rgb, vec3(2.2));
   }
 
-  float u = atan(rotatedDirection.z, rotatedDirection.x) / (2.0 * PI) + 0.5;
-  float v = 0.5 - asin(clamp(rotatedDirection.y, -1.0, 1.0)) / PI;
+  if (isAtmosphereEnabled) {
+    float longitude = atan(rotatedDirection.z, rotatedDirection.x);
+    float latitude = asin(clamp(rotatedDirection.y, -1.0, 1.0));
 
-  return pow(texture(skyTexture, vec2(u, v)).rgb, vec3(2.2));
+    if (auroraColor.a > 0.0) {
+      sky += sampleAurora(longitude, latitude);
+    }
+
+    if (stardustColor.a > 0.0) {
+      sky += stardustColor.rgb * sampleStardust(longitude, latitude);
+    }
+  }
+
+  return sky;
 }
 
 vec3 sampleScene(vec2 textureCoordinates) {
   vec4 sceneSample = texture(sceneTexture, textureCoordinates);
   float depth = texture(depthTexture, textureCoordinates).r;
-  vec3 color = depth >= 1.0 - 1e-6 && sceneSample.a <= 1e-6 ? sampleSky(textureCoordinates) : sceneSample.rgb;
+  bool isSky = depth >= 1.0 - 1e-6 && sceneSample.a <= 1e-6;
+  vec3 color = isSky ? sampleSky(textureCoordinates) : sceneSample.rgb;
+
+  if (isAtmosphereEnabled && heightFogColor.a > 0.0) {
+    // A common background plane keeps wisps continuous across sky and column silhouettes.
+    vec3 nearPoint = reconstructPosition(camera.reconstructionMatrix, textureCoordinates, 0.0).xyz;
+    vec3 farPoint = reconstructPosition(camera.reconstructionMatrix, textureCoordinates, 1.0).xyz;
+    float fraction = (heightFogSettings.z - camera.clipPlanes.x) / (camera.clipPlanes.y - camera.clipPlanes.x);
+    vec3 backdrop = mix(nearPoint, farPoint, clamp(fraction, 0.0, 1.0));
+    float height = isSky ? backdrop.y : reconstructPosition(camera.reconstructionMatrix, textureCoordinates, depth).y;
+    float fog = smoothstep(0.0, heightFogSettings.y, heightFogSettings.x - height);
+
+    if (fog > 0.0) {
+      float phase = dot(backdrop.xz, vec2(1.2, 2.7)) / heightFogSettings.y + elapsedTime * 0.04;
+      float level = (heightFogSettings.x - backdrop.y) / heightFogSettings.y;
+      float wisp = level - 0.78 - 0.12 * sin(phase) - 0.024 * sin(phase * 3.0);
+      float light = 0.78 + 0.32 * exp2(-abs(wisp) * 16.0) + 0.12 * sin(phase - level * 5.0);
+
+      color = mix(color, heightFogColor.rgb * light, fog * heightFogColor.a);
+    }
+  }
 
   return color;
 }

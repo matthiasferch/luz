@@ -33,6 +33,7 @@ export type {
   DepthTest,
   EntityDefinition,
   EntityReference,
+  AtmosphereDefinition,
   EnvironmentDefinition,
   GeometryReference,
   IndexDescriptor,
