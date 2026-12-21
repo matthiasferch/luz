@@ -1,7 +1,6 @@
-import { Vector4 } from '@luz/math'
+import { Matrix4, Vector2, Vector4 } from '@luz/math'
 import { ResourceScope } from '../resources/resource-scope'
 import type { Camera, Transform } from '@luz/core'
-import { Matrix4 } from '@luz/math'
 import type { Scene } from '@luz/scene'
 import type { ModelCompiler } from '../compilers/model-compiler'
 import type { FrameRenderer } from '../renderer/frame-renderer'
@@ -167,7 +166,9 @@ export class TemporalHistory {
     return result
   }
 
-  prepareTemporalFrame(isJitterEnabled: boolean): void {
+  prepareTemporalFrame(isJitterEnabled: boolean): Vector2 {
+    const depthJitter = new Vector2()
+
     Matrix4.multiply(
       this.frame.camera.projectionMatrix,
       this.frame.camera.viewMatrix,
@@ -182,11 +183,16 @@ export class TemporalHistory {
 
     if (isJitterEnabled) {
       const sampleIndex = this.temporalAntialiasing.jitterIndex + 1
-      const jitterX = this.calculateHalton(sampleIndex, 2) - 0.5
-      const jitterY = this.calculateHalton(sampleIndex, 3) - 0.5
+      const projection = this.frame.camera.projectionMatrix
 
-      this.frame.camera.projectionMatrix[8] += (2 * jitterX) / this.context.viewport.width
-      this.frame.camera.projectionMatrix[9] += (2 * jitterY) / this.context.viewport.height
+      depthJitter.x = (0.5 - this.calculateHalton(sampleIndex, 2)) / this.context.viewport.width
+      depthJitter.y = (0.5 - this.calculateHalton(sampleIndex, 3)) / this.context.viewport.height
+
+      // Translate by the clip-space w component so the screen offset is independent of depth.
+      projection[8] += 2 * depthJitter.x * projection[11]
+      projection[9] += 2 * depthJitter.y * projection[11]
+      projection[12] += 2 * depthJitter.x * projection[15]
+      projection[13] += 2 * depthJitter.y * projection[15]
 
       Matrix4.multiply(
         this.frame.camera.projectionMatrix,
@@ -196,6 +202,8 @@ export class TemporalHistory {
 
       this.temporalAntialiasing.jitterIndex = (this.temporalAntialiasing.jitterIndex + 1) % 8
     }
+
+    return depthJitter
   }
 
   resolveTemporalAntialiasing(queue: RenderQueue, currentTexture: Texture): Texture {

@@ -4,6 +4,7 @@ const { it } = require('node:test')
 const assert = require('node:assert/strict')
 const { Camera, Entity } = require('@luz/core')
 const { Scene } = require('@luz/scene')
+const { Matrix4 } = require('@luz/math')
 const { Model, SceneRenderer, createRenderingSettings, DEBUG_VISUALIZATION_KEYS } = require('@luz/graphics')
 const { createBackend } = require('../fixtures/renderer-backend.cjs')
 
@@ -142,6 +143,48 @@ it('restores projection and repeats the eight-frame jitter sequence', async () =
     assert.deepEqual(samples.slice(0, 8), samples.slice(8))
     assert.equal(new Set(samples.slice(0, 8).map(JSON.stringify)).size, 8)
     assert.equal(createRenderingSettings().antialiasing.method, 'taa')
+  } finally {
+    renderer.destroy()
+  }
+})
+it('keeps temporal jitter independent of depth for orthographic and perspective cameras', async () => {
+  const { backend, renderer, context, render } = await createFixture()
+  const { camera, target } = context
+
+  let projection
+
+  backend.bindCameraUniforms = (_program, boundCamera) => {
+    if (boundCamera === camera) {
+      projection = camera.projectionMatrix.clone()
+    }
+  }
+
+  try {
+    for (const height of [21.1, 0]) {
+      camera.orthographicHeight = height
+
+      camera.updateFromMatrix(Matrix4.createIdentity())
+      renderer.invalidateHistory()
+
+      const originalProjection = camera.projectionMatrix.clone()
+
+      for (let frame = 0; frame < 8; frame++) {
+        const { result } = render()
+
+        assert.deepEqual(camera.projectionMatrix, originalProjection)
+        assert.ok(Math.abs(result.depthJitter.x * target.width) <= 0.5)
+        assert.ok(Math.abs(result.depthJitter.y * target.height) <= 0.5)
+
+        for (const z of [-2, -24]) {
+          const w = projection[11] * z + projection[15]
+          const x = (projection[8] * z + projection[12]) / w
+          const y = (projection[9] * z + projection[13]) / w
+
+          assert.ok(Math.abs(x * 0.5 - result.depthJitter.x) < 1e-7)
+          assert.ok(Math.abs(y * 0.5 - result.depthJitter.y) < 1e-7)
+        }
+      }
+    }
   } finally {
     renderer.destroy()
   }

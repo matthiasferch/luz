@@ -563,11 +563,7 @@ export class SceneRenderer {
     this.backend.statistics.reset()
 
     try {
-      const lightBatches = this.renderScene()
-      const depthJitter = new Vector2([
-        (projection[8] - this.camera.projectionMatrix[8]) * 0.5,
-        (projection[9] - this.camera.projectionMatrix[9]) * 0.5
-      ])
+      const { lightBatches, depthJitter } = this.renderScene()
 
       return {
         width: context.target.width,
@@ -591,7 +587,7 @@ export class SceneRenderer {
     }
   }
 
-  private renderScene(): LightBatch[] {
+  private renderScene(): Pick<FrameResult, 'lightBatches' | 'depthJitter'> {
     const isCompositingEnabled = true
     const areShadowsEnabled = this.renderingSettings.shadows.isEnabled
     const { method: antialiasingMethod } = this.renderingSettings.antialiasing
@@ -986,7 +982,9 @@ export class SceneRenderer {
     )
     this.occlusion.prepareAmbientOcclusionResources(isScreenOcclusionEnabled)
     this.bloomEffect.prepareBloomResources(!isDebugViewActive && this.renderingSettings.bloom.isEnabled)
-    this.history.prepareTemporalFrame(isTemporalAntialiasingEnabled)
+
+    const depthJitter = this.history.prepareTemporalFrame(isTemporalAntialiasingEnabled)
+
     this.frameRenderer.clear()
 
     const lightStageUniforms: LightingUniforms = {
@@ -1188,7 +1186,7 @@ export class SceneRenderer {
     })
     this.history.captureMotionHistory()
 
-    return lightBatches
+    return { lightBatches, depthJitter }
   }
 
   get environmentDiagnostics() {
