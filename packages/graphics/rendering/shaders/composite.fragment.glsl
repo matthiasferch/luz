@@ -47,15 +47,16 @@ vec3 sampleAurora(float longitude, float latitude) {
   float ridge =
     auroraAngles.x + 0.053 * sin(phase) + 0.005 * sin(3.0 * phase + time * 0.22) + 0.014 * sin(4.0 * azimuth + 0.75);
   float delta = latitude - ridge;
-  float fiber = azimuth - delta * (0.24 + 0.18 * sin(phase)) + 0.003 * sin(93.0 * azimuth + time * 0.3);
-  float rays = 0.83 + 0.09 * sin(1231.0 * fiber + time * 0.6) + 0.08 * sin(2657.0 * fiber - time * 0.4);
+
+  // Keep the curtain modulation broad enough to avoid stripes at low resolutions.
+  float rays = 0.83 + 0.035 * sin(4.0 * phase - delta * 11.0 + time * 0.6);
   float curtain = exp2(-abs(delta) * (delta > 0.0 ? 54.0 : 190.0)) * rays;
-  float edge = exp2(-abs(delta) * 1160.0);
+  float edge = 0.82 * exp2(-delta * delta * 500000.0);
   float fold = delta - 0.018 * sin(2.0 * phase + 0.31 * sin(time * 0.24));
   float silk = exp2(-abs(fold) * (fold > 0.0 ? 63.0 : 540.0));
   float veil = (0.54 + 0.46 * cos(phase - 0.18)) * (0.78 + 0.22 * cos(6.0 * azimuth + 1.2));
   float echo = delta + 0.038 - 0.031 * sin(phase - 0.1 + 0.24 * sin(time * 0.2));
-  float violet = 0.46 * exp2(-abs(echo) * (echo > 0.0 ? 48.0 : 140.0)) + 0.5 * exp2(-abs(echo) * 850.0);
+  float violet = 0.46 * exp2(-abs(echo) * (echo > 0.0 ? 48.0 : 140.0)) + 0.41 * exp2(-echo * echo * 270000.0);
   vec3 primary = auroraColor.rgb * (curtain + edge + 0.47 * silk) * veil;
   vec3 secondary = auroraSecondaryColor.rgb * violet * rays * (0.5 + 0.5 * cos(phase + 0.9));
 

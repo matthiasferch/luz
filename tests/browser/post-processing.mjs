@@ -464,6 +464,38 @@ try {
     present.dispose()
   })
 
+  await test('aurora dithering is stable, neutral and limited to the sky', async () => {
+    const present = await createShaderFixture('present.fragment.glsl')
+    const depth = createFilledPixels(8, 8, [1, 0, 0, 1])
+
+    put(depth, 8, 3, 3, [0.5, 0, 0, 1])
+    present.upload('baseTexture', 8, 8, createFilledPixels(8, 8, [0.03125, 0.03125, 0.03125, 1]))
+    present.upload('depthTexture', 8, 8, depth)
+    present.setIntegerUniform('isGammaCorrectionEnabled', 1)
+
+    const baseline = present.draw(0, 0)[0]
+
+    present.setIntegerUniform('isSkyDitheringEnabled', 1)
+    assert(present.draw(3, 3)[0] === baseline, 'Geometry must retain its original color')
+
+    const samples = Array.from({ length: 8 }, (_, x) => present.draw(x, 0))
+
+    assert(
+      samples.some(([red]) => red < baseline) && samples.some(([red]) => red > baseline),
+      'Dither straddles the input'
+    )
+    assert(
+      samples.every(([red, green, blue]) => red === green && red === blue),
+      'Dither must be achromatic'
+    )
+    assert(
+      samples.every(([red]) => Math.abs(red - baseline) <= 0.0022),
+      'Dither stays within half an 8-bit step plus float16 rounding'
+    )
+    assert(present.draw(0, 0)[0] === samples[0][0], 'A static sky must not flicker')
+    present.dispose()
+  })
+
   await test('odd-sized viewport selects the actual 16-pixel motion tile', async () => {
     const testContext = await createShaderFixture('motion-blur.fragment.glsl', 33, 8)
     const colors = createFilledPixels(33, 8, [1, 1, 1, 1])

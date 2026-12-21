@@ -407,6 +407,9 @@ export class PostProcessing {
       target: presentationTarget,
       uniforms: {
         baseTexture: postProcessTexture,
+        depthTexture: this.context.targets.depthTexture,
+        isSkyDitheringEnabled:
+          !isDebugViewActive && !isMotionVisualizationEnabled && (this.frame.atmosphere?.aurora?.intensity ?? 0) > 0,
         isToneMappingEnabled: !isDebugViewActive,
         isGammaCorrectionEnabled: !isDebugViewActive
       }
