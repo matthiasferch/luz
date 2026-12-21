@@ -96,6 +96,28 @@ def run_fixture(directory):
             assert 'minimums' in str(error)
         else:
             raise AssertionError('Reversed distance limits must fail export')
+        lens.type = 'ORTHO'
+        lens.ortho_scale = 12
+        settings.minimum_orthographic_scale = 14
+        settings.maximum_orthographic_scale = 6
+        try:
+            exporter.camera_component_from_object(camera, scene)
+        except RuntimeError as error:
+            assert 'minimums' in str(error)
+        else:
+            raise AssertionError('Reversed scale limits must fail export')
+        settings.minimum_orthographic_scale = 6
+        settings.maximum_orthographic_scale = 24
+        for fit in ('HORIZONTAL', 'VERTICAL', 'AUTO'):
+            lens.sensor_fit = fit
+            component = exporter.camera_component_from_object(camera, scene)
+            navigation = component['navigation']
+            divisor = 1 if fit == 'VERTICAL' else component['aspect']
+            assert component['orthographicHeight'] == 12 / divisor
+            assert navigation['minimumOrthographicScale'] == 6 / divisor
+            assert navigation['maximumOrthographicScale'] == 24 / divisor
+            assert 'minimumDistance' not in navigation and 'maximumDistance' not in navigation
+        lens.type = 'PERSP'
         settings.maximum_distance = 18
         settings.pan_limit = 40
         free = bpy.data.objects.new('Free Camera', lens)

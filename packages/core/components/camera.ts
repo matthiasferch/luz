@@ -5,7 +5,7 @@ import type { Component } from '../component'
 import type { Transform } from '../transform'
 import { Projector } from '../projector'
 
-const validateNavigation = (navigation: CameraNavigation): void => {
+const validateNavigation = (navigation: CameraNavigation, isOrthographic: boolean): void => {
   if (!navigation || typeof navigation !== 'object' || Array.isArray(navigation)) {
     throw new Error('Invalid camera navigation')
   }
@@ -18,21 +18,23 @@ const validateNavigation = (navigation: CameraNavigation): void => {
     throw new Error('Invalid camera navigation mode or options')
   }
 
-  const { pivot, minimumPitch, maximumPitch, minimumDistance, maximumDistance, panLimit, verticalPanLimit } = navigation
+  const { pivot, minimumPitch, maximumPitch, panLimit, verticalPanLimit } = navigation
+  const minimumZoom = isOrthographic ? navigation.minimumOrthographicScale : navigation.minimumDistance
+  const maximumZoom = isOrthographic ? navigation.maximumOrthographicScale : navigation.maximumDistance
 
   if (
     Object.keys(navigation).length !== 8 ||
     !Array.isArray(pivot) ||
     pivot.length !== 3 ||
     !pivot.every(Number.isFinite) ||
-    ![minimumPitch, maximumPitch, minimumDistance, maximumDistance, panLimit, verticalPanLimit].every(
-      Number.isFinite
-    ) ||
+    minimumZoom === undefined ||
+    maximumZoom === undefined ||
+    ![minimumPitch, maximumPitch, minimumZoom, maximumZoom, panLimit, verticalPanLimit].every(Number.isFinite) ||
     minimumPitch <= -90 ||
     maximumPitch >= 90 ||
     minimumPitch > maximumPitch ||
-    minimumDistance <= 0 ||
-    minimumDistance > maximumDistance ||
+    minimumZoom <= 0 ||
+    minimumZoom > maximumZoom ||
     panLimit < 0 ||
     panLimit > 1 ||
     verticalPanLimit < 0 ||
@@ -46,6 +48,9 @@ const validateNavigation = (navigation: CameraNavigation): void => {
 export class Camera extends Projector {
   readonly type = 'camera'
   readonly timestep: Component.Timestep = 'variable'
+
+  @Serialize()
+  override orthographicHeight = 0
 
   @Serialize()
   navigation?: CameraNavigation
@@ -97,8 +102,12 @@ export class Camera extends Projector {
   static async deserialize(data: unknown): Promise<Camera> {
     const camera = (await super.deserialize(data)) as Camera
 
+    if (!Number.isFinite(camera.orthographicHeight) || camera.orthographicHeight < 0) {
+      throw new Error('Camera orthographicHeight must be finite and nonnegative')
+    }
+
     if (camera.navigation !== undefined) {
-      validateNavigation(camera.navigation)
+      validateNavigation(camera.navigation, camera.orthographicHeight > 0)
     }
 
     if (

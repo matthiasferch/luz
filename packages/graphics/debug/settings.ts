@@ -14,6 +14,7 @@ export interface DebugSettings {
   areBodyBoundingBoxesVisible: boolean
   areLightScissorsVisible: boolean
   areArmaturesVisible: boolean
+  arePathsVisible: boolean
   areCollidersVisible: boolean
   areCollisionsVisible: boolean
 }
@@ -29,6 +30,7 @@ export const DEFAULT_DEBUG_SETTINGS: Readonly<DebugSettings> = {
   areBodyBoundingBoxesVisible: false,
   areLightScissorsVisible: false,
   areArmaturesVisible: false,
+  arePathsVisible: false,
   areCollidersVisible: false,
   areCollisionsVisible: false
 }

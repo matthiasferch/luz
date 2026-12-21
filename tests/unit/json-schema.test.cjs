@@ -636,6 +636,48 @@ describe('JSON schemas', () => {
       await assert.rejects(Camera.deserialize({ ...camera, navigation: { ...orbit, ...change } }), /navigation/)
     }
   })
+  it('accepts only the zoom bounds that match the camera projection', async () => {
+    const validate = ajv.getSchema('camera.schema.json')
+    const camera = { type: 'camera', fieldOfView: 50, clipPlanes: [0.1, 100], orthographicHeight: 10 }
+    const common = {
+      mode: 'orbit',
+      pivot: [0, 0, 0],
+      minimumPitch: -26,
+      maximumPitch: -26,
+      panLimit: 0,
+      verticalPanLimit: 0
+    }
+    const distance = { minimumDistance: 3, maximumDistance: 12 }
+    const scale = { minimumOrthographicScale: 10, maximumOrthographicScale: 10 }
+    const navigation = { ...common, ...scale }
+
+    for (const settings of [{ mode: 'free' }, navigation, { ...navigation, maximumOrthographicScale: 30 }]) {
+      const document = (await Camera.deserialize({ ...camera, navigation: settings })).serialize()
+
+      assert.ok(validate(document), ajv.errorsText(validate.errors))
+      assert.deepEqual(document.navigation, settings)
+    }
+
+    for (const document of [
+      { ...camera, orthographicHeight: 0, navigation },
+      { ...camera, navigation: { ...common, ...distance } },
+      { ...camera, navigation: { ...navigation, ...distance } },
+      { ...camera, navigation: { ...navigation, minimumDistance: 5 } },
+      { ...camera, navigation: { ...common, minimumOrthographicScale: 1 } },
+      { ...camera, navigation: { ...navigation, minimumOrthographicScale: 0 } }
+    ]) {
+      assert.equal(validate(document), false)
+
+      await assert.rejects(Camera.deserialize(document), /navigation/)
+    }
+
+    for (const maximumOrthographicScale of [9, Infinity, NaN]) {
+      await assert.rejects(
+        Camera.deserialize({ ...camera, navigation: { ...navigation, maximumOrthographicScale } }),
+        /navigation/
+      )
+    }
+  })
   it('validates and round-trips camera target paths without storing runtime references', async () => {
     const validate = ajv.getSchema('camera.schema.json')
     const definition = { type: 'camera', fieldOfView: 50, clipPlanes: [0.1, 100], trackTargetPath: '2/Body~1A/Aim~0' }

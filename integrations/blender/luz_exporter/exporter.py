@@ -2946,21 +2946,31 @@ def light_component_from_object(obj):
     return component
 
 
-def camera_navigation(obj):
+def camera_navigation(obj, scale_divisor):
     settings = getattr(obj, 'luz_navigation', None)
     if not settings or settings.mode == 'free':
         return None
-    if obj.data.type != 'PERSP':
-        raise RuntimeError(f"Camera '{obj.name}' requires a perspective lens for orbit navigation")
-    if settings.minimum_pitch > settings.maximum_pitch or settings.minimum_distance > settings.maximum_distance:
+    if obj.data.type not in ('PERSP', 'ORTHO'):
+        raise RuntimeError(f"Camera '{obj.name}' requires a perspective or orthographic lens for orbit navigation")
+    if obj.data.type == 'ORTHO':
+        minimum = settings.minimum_orthographic_scale
+        maximum = settings.maximum_orthographic_scale
+        zoom = {
+            'minimumOrthographicScale': minimum / scale_divisor,
+            'maximumOrthographicScale': maximum / scale_divisor,
+        }
+    else:
+        minimum = settings.minimum_distance
+        maximum = settings.maximum_distance
+        zoom = {'minimumDistance': minimum, 'maximumDistance': maximum}
+    if settings.minimum_pitch > settings.maximum_pitch or minimum > maximum:
         raise RuntimeError(f"Camera '{obj.name}' orbit minimums cannot exceed their maximums")
     return {
         'mode': 'orbit',
         'pivot': list(transform_vector(transformation_matrix, settings.pivot)),
         'minimumPitch': round5(math.degrees(settings.minimum_pitch)),
         'maximumPitch': round5(math.degrees(settings.maximum_pitch)),
-        'minimumDistance': settings.minimum_distance,
-        'maximumDistance': settings.maximum_distance,
+        **zoom,
         'panLimit': settings.pan_limit / 100,
         'verticalPanLimit': settings.vertical_pan_limit / 100,
     }
@@ -3009,10 +3019,15 @@ def camera_component_from_object(obj, scene):
         if not math.isfinite(value) or value <= 0.0:
             raise RuntimeError(f"Camera '{obj.name}' has invalid depth-of-field value '{name}': {value}")
 
-    navigation = camera_navigation(obj)
+    horizontal = camera.sensor_fit == 'HORIZONTAL' or (camera.sensor_fit == 'AUTO' and aspect >= 1)
+    # The lens and both orbit bounds share the same vertical world units in luz.
+    scale_divisor = aspect if horizontal else 1
+    height = camera.ortho_scale / scale_divisor if camera.type == 'ORTHO' else 0
+    navigation = camera_navigation(obj, scale_divisor)
     return {
         'type': 'camera',
         **({'navigation': navigation} if navigation else {}),
+        **({'orthographicHeight': height} if height else {}),
         'aspect': float(aspect),
         'fieldOfView': float(field_of_view),
         'clipPlanes': [clip_start, clip_end],
@@ -3394,7 +3409,8 @@ class EntityHierarchyExporter:
         members = set(objects)
         included = set()
         for obj in members:
-            if self.visible(obj, collection_source) and obj.type in ('EMPTY', 'MESH', 'CAMERA', 'LIGHT'):
+            is_path = obj.type == 'CURVE' and any(item.type == 'path' for item in obj.luz_mechanisms)
+            if self.visible(obj, collection_source) and (is_path or obj.type in ('EMPTY', 'MESH', 'CAMERA', 'LIGHT')):
                 included.add(obj)
                 parent = obj.parent
                 while parent in members:
@@ -3504,6 +3520,9 @@ class EntityHierarchyExporter:
         }
         for obj, node in mechanism_nodes:
             mechanisms = build_mechanisms(obj, scoped_paths[scopes.get(obj)], node)
+            if any('walkAction' in item['settings'] for item in mechanisms.values()):
+                if not self.bake_animation or self.animation_source != 'actions':
+                    raise RuntimeError(f"Walker '{obj.name}' requires Export animation with Action clips")
             if mechanisms and (standalone or collection_source):
                 raise RuntimeError('Mechanics require a whole-scene export; collection instances are not supported')
             for name, mechanism in mechanisms.items():
@@ -3577,6 +3596,13 @@ class EntityHierarchyExporter:
                 if clips:
                     self.configure_playback(obj, clips, len(clips) == 1)
             for skeleton, data in self.skeletons:
+                for settings in skeleton.obj.luz_mechanisms:
+                    if settings.subtype != 'walk':
+                        continue
+                    for field in WALK_ACTIONS:
+                        action = getattr(settings, field)
+                        if action and action.name not in data.get('animations', {}):
+                            raise RuntimeError(f"Walker '{skeleton.obj.name}' has no exported action '{action.name}'")
                 self.configure_playback(
                     skeleton.armature, data.get('animations', {}), self.animation_source == 'timeline'
                 )
@@ -4221,6 +4247,31 @@ def conveyor_points(owner, curve):
     return result
 
 
+def is_path_object(_settings, obj):
+    return obj.type == 'CURVE' and any(item.type == 'path' for item in obj.luz_mechanisms)
+
+
+def resolve_path_object(obj, paths):
+    if not obj or not is_path_object(None, obj):
+        raise RuntimeError('Choose an exported curve with a Path mechanic')
+    return resolve_mechanism_path(obj, paths)
+
+
+def build_path_points(obj):
+    if obj.type != 'CURVE' or len(obj.data.splines) != 1:
+        raise RuntimeError(f"Path '{obj.name}' needs one open poly spline")
+    spline = obj.data.splines[0]
+    if spline.type != 'POLY' or spline.use_cyclic_u or len(spline.points) < 2:
+        raise RuntimeError(f"Path '{obj.name}' needs an open poly spline with at least two points")
+    points = []
+    for point in spline.points:
+        position = obj.matrix_world @ point.co.xyz
+        points.append([round5(position.x), round5(position.z), round5(-position.y)])
+    if any(a == b for a, b in zip(points, points[1:])):
+        raise RuntimeError(f"Path '{obj.name}' has a zero length segment")
+    return points
+
+
 def build_signal_reference(reference, paths):
     path = resolve_mechanism_path(reference.source, paths)
     matches = [item for item in reference.source.luz_mechanisms if item.name == reference.mechanic]
@@ -4348,17 +4399,54 @@ def export_overrides(behavior, settings, fields):
             behavior['active' + suffix] = value
 
 
+WALK_ACTIONS = {
+    'walk_action': 'walkAction',
+    'idle_action': 'idleAction',
+    'ascend_action': 'ascendAction',
+    'descend_action': 'descendAction',
+}
+
+
+def walk_armature(obj):
+    if obj.type == 'MESH':
+        return next((modifier.object for modifier in obj.modifiers if modifier.type == 'ARMATURE'), None)
+    return None
+
+
+def is_walk_action(settings, action):
+    rig = walk_armature(settings.id_data)
+    animation = rig.animation_data if rig else None
+    return bool(
+        animation
+        and (
+            animation.action == action
+            or any(
+                strip.type == 'CLIP' and strip.action == action
+                for track in animation.nla_tracks
+                for strip in track.strips
+            )
+        )
+    )
+
+
 def build_mechanisms(obj, paths, node):
     settings_list = getattr(obj, 'luz_mechanisms', ())
     if not settings_list:
         return {}
     for item in settings_list:
-        if item.subtype in ('material', 'light', 'audio', 'message', 'set', 'impact'):
+        if item.type in ('path', 'crossing') or item.subtype in (
+            'material',
+            'light',
+            'audio',
+            'message',
+            'set',
+            'impact',
+        ):
             continue
         x, y, z = node['rotation'][:3]
-        axes = (x, z) if item.subtype == 'drag' else (x, y, z)
+        axes = (x, z) if item.subtype in ('drag', 'walk') else (x, y, z)
         if obj.parent or any(abs(value) > 1e-6 for value in axes):
-            requirement = 'only vertical-axis rotation' if item.subtype == 'drag' else 'applied rotation'
+            requirement = 'only vertical-axis rotation' if item.subtype in ('drag', 'walk') else 'applied rotation'
             raise RuntimeError(f"Mechanism '{obj.name}' must be an unparented object with {requirement}")
     result = {}
     types = set()
@@ -4451,6 +4539,48 @@ def build_mechanisms(obj, paths, node):
                         behavior['acceptanceAngle'] = round(math.degrees(settings.acceptance_angle), 5)
                 else:
                     behavior['normal'] = direction(settings.optical_normal)
+        elif behavior_type == 'path':
+            behavior['points'] = build_path_points(obj)
+        elif behavior_type == 'crossing':
+            behavior.update(
+                fromPath=resolve_path_object(settings.from_path, paths),
+                toPath=resolve_path_object(settings.to_path, paths),
+                snapAngle=round5(math.degrees(settings.snap_angle)),
+                clearance=round5(settings.clearance),
+            )
+            if settings.from_path == settings.to_path:
+                raise RuntimeError(f"Crossing '{obj.name}' requires two distinct paths")
+        elif behavior_subtype == 'walk':
+            if obj.rigid_body:
+                raise RuntimeError(f"Walker '{obj.name}' cannot have a rigid body")
+            behavior.update(
+                path=resolve_path_object(settings.walk_path, paths),
+                speed=settings.walk_speed,
+                stepLength=settings.step_length,
+                pickRadius=settings.pick_radius,
+            )
+            if settings.walk_action and settings.is_step_aligned:
+                behavior['isStepAligned'] = True
+            for field, key in WALK_ACTIONS.items():
+                action = getattr(settings, field)
+                if action:
+                    if not settings.walk_action or not is_walk_action(settings, action):
+                        raise RuntimeError(
+                            f"Walker '{obj.name}' needs a Walk action and assigned or NLA clips from its own armature"
+                        )
+                    behavior[key] = action.name
+            for field, key in (
+                ('marker', 'markerPath'),
+                ('left_leg', 'leftLegPath'),
+                ('right_leg', 'rightLegPath'),
+                ('left_arm', 'leftArmPath'),
+                ('right_arm', 'rightArmPath'),
+            ):
+                part = getattr(settings, field)
+                if part:
+                    if (part.parent if field == 'marker' else part.parent != obj) or part == obj or part.rigid_body:
+                        raise RuntimeError(f"Invalid {field} on walker '{obj.name}'")
+                    behavior[key] = resolve_mechanism_path(part, paths)
         elif behavior_subtype == 'drag':
             if not settings.surface or not any(item.type == 'support' for item in settings.surface.luz_mechanisms):
                 raise RuntimeError(f"Drag interaction '{obj.name}' needs a supporting surface")
@@ -4568,6 +4698,8 @@ def build_mechanisms(obj, paths, node):
 
 MECHANISM_TYPES = [
     ('support', 'Support', 'Define where objects can rest and move', 100),
+    ('path', 'Path', 'Define a route on an open poly curve', 800),
+    ('crossing', 'Crossing', 'Connect the ends of two paths', 900),
     ('interaction', 'Interaction', 'Define how a player manipulates an object', 200),
     ('sensor', 'Sensor', 'Detect scene conditions and emit signals', 300),
     ('condition', 'Condition', 'Combine and process signals', 400),
@@ -4576,6 +4708,8 @@ MECHANISM_TYPES = [
     ('actuator', 'Actuator', 'Drive scene changes from a signal', 500),
 ]
 MECHANISM_SUBTYPES = {
+    'path': [('polyline', 'Polyline', 'Use this curve as an ordered path', 18)],
+    'crossing': [('perspective', 'Perspective', 'Join paths when their ends align in an orthographic view', 19)],
     'support': [
         ('surface', 'Surface', 'Horizontal rectangular support derived from mesh bounds', 0),
         ('conveyor', 'Conveyor', 'Carry released kinematic boxes along an open poly curve', 9),
@@ -4587,6 +4721,7 @@ MECHANISM_SUBTYPES = {
     ],
     'interaction': [
         ('drag', 'Drag', 'Slide a dynamic or kinematic box over connected support surfaces', 1),
+        ('walk', 'Walk', 'Tap to move along a path', 17),
         ('tap', 'Tap', 'Toggle the active signal on a tap or click', 11),
     ],
     'sensor': [
@@ -4625,7 +4760,23 @@ SIGNAL_OUTPUTS = [
 ACTIVE_OUTPUT = SIGNAL_OUTPUTS[:1]
 
 
+WALK_OUTPUTS = [
+    ('active', 'Active', 'Reached the final point', 0),
+    ('step', 'Step', 'Pulse once per footstep', 4),
+]
+
+
+CROSSING_OUTPUTS = [
+    ('aligned', 'Aligned', 'The path ends meet in the current view', 3),
+    ('crossing', 'Crossing', 'A walker is traversing this connection', 5),
+]
+
+
 def signal_outputs(item):
+    if item.type == 'crossing':
+        return CROSSING_OUTPUTS
+    if item.subtype == 'walk':
+        return WALK_OUTPUTS
     if item.type == 'actuator' and item.subtype in ('transform', 'light', 'material'):
         return SIGNAL_OUTPUTS
     if item.type in ('interaction', 'sensor', 'condition') or item.subtype in ('conveyor', 'ray', 'splitter'):
@@ -4656,8 +4807,8 @@ def update_signal_entity(reference, context):
         reset_output(reference, context)
 
 
-def reset_output(reference, _context):
-    reference.output = 'active'
+def reset_output(reference, context):
+    reference.output = get_signal_outputs(reference, context)[0][0]
 
 
 def sound_bytes(clip):
@@ -5050,6 +5201,36 @@ class LuzMechanicsSettings(PropertyGroup):
     )
     surface: PointerProperty(name='Starting surface', type=bpy.types.Object)
     conveyor_speed: FloatProperty(name='Speed', default=1.5, min=0.001, unit='VELOCITY')
+    walk_path: PointerProperty(name='Path', type=bpy.types.Object, poll=is_path_object, description='Starting path')
+    from_path: PointerProperty(
+        name='From path', type=bpy.types.Object, poll=is_path_object, description='Use the final point of this path'
+    )
+    to_path: PointerProperty(
+        name='To path', type=bpy.types.Object, poll=is_path_object, description='Use the first point of this path'
+    )
+    walk_speed: FloatProperty(name='Speed', default=1.6, min=0.001, unit='VELOCITY')
+    step_length: FloatProperty(name='Step length', default=0.48, min=0.001, subtype='DISTANCE')
+    pick_radius: FloatProperty(name='Tap radius', default=0.75, min=0.001, subtype='DISTANCE')
+    clearance: FloatProperty(
+        name='Clearance',
+        min=0,
+        subtype='DISTANCE',
+        description='Keep this distance on both sides clear of stops and hold the view while crossing',
+    )
+    snap_angle: FloatProperty(name='Snap angle', default=math.radians(10), min=0, max=math.pi / 4, subtype='ANGLE')
+    marker: PointerProperty(name='Destination marker', type=bpy.types.Object)
+    is_step_aligned: BoolProperty(
+        name='Align to steps',
+        description='Place path points at tread centers. Stop on inclined path points and fit whole steps to each span',
+    )
+    walk_action: PointerProperty(name='Walk action', type=bpy.types.Action, poll=is_walk_action)
+    idle_action: PointerProperty(name='Idle action', type=bpy.types.Action, poll=is_walk_action)
+    ascend_action: PointerProperty(name='Ascend action', type=bpy.types.Action, poll=is_walk_action)
+    descend_action: PointerProperty(name='Descend action', type=bpy.types.Action, poll=is_walk_action)
+    left_leg: PointerProperty(name='Left leg', type=bpy.types.Object)
+    right_leg: PointerProperty(name='Right leg', type=bpy.types.Object)
+    left_arm: PointerProperty(name='Left arm', type=bpy.types.Object)
+    right_arm: PointerProperty(name='Right arm', type=bpy.types.Object)
     route: PointerProperty(name='Delivery path', type=bpy.types.Object, poll=lambda self, obj: obj.type == 'CURVE')
     return_route: PointerProperty(name='Return path', type=bpy.types.Object, poll=lambda self, obj: obj.type == 'CURVE')
     lift_offset: FloatProperty(
@@ -5315,6 +5496,35 @@ class OBJECT_PT_luz_mechanics(Panel):
                             box.prop(settings, 'acceptance_angle')
                 else:
                     box.prop(settings, 'optical_normal')
+            elif behavior_type == 'path':
+                if context.object.type != 'CURVE':
+                    box.label(text='Add Path to an open poly curve', icon='ERROR')
+                else:
+                    try:
+                        points = build_path_points(context.object)
+                        box.label(text=f'{len(points)} points')
+                    except RuntimeError as error:
+                        box.label(text=str(error), icon='ERROR')
+            elif behavior_type == 'crossing':
+                for field in ('from_path', 'to_path', 'snap_angle', 'clearance'):
+                    box.prop(settings, field)
+            elif behavior_subtype == 'walk':
+                for field in (
+                    'walk_path',
+                    'walk_speed',
+                    'step_length',
+                    'pick_radius',
+                    'marker',
+                ):
+                    box.prop(settings, field)
+                if walk_armature(context.object) or any(getattr(settings, field) for field in WALK_ACTIONS):
+                    for field in WALK_ACTIONS:
+                        box.prop(settings, field)
+                if settings.walk_action:
+                    box.prop(settings, 'is_step_aligned')
+                else:
+                    for field in ('left_leg', 'right_leg', 'left_arm', 'right_arm'):
+                        box.prop(settings, field)
             elif behavior_subtype == 'drag':
                 box.label(text='Movement: Surface')
                 box.prop(settings, 'surface')
@@ -5531,6 +5741,20 @@ class LuzCameraNavigation(PropertyGroup):
     )
     minimum_distance: FloatProperty(name='Minimum Distance', subtype='DISTANCE', min=0.0001, default=1, options=set())
     maximum_distance: FloatProperty(name='Maximum Distance', subtype='DISTANCE', min=0.0001, default=100, options=set())
+    minimum_orthographic_scale: FloatProperty(
+        name='Minimum Orthographic Scale',
+        description='Smallest visible span, in the same units as the camera’s Orthographic Scale',
+        min=0.0001,
+        default=1,
+        options=set(),
+    )
+    maximum_orthographic_scale: FloatProperty(
+        name='Maximum Orthographic Scale',
+        description='Largest visible span, in the same units as the camera’s Orthographic Scale',
+        min=0.0001,
+        default=100,
+        options=set(),
+    )
     pan_limit: FloatProperty(
         name='Pan Limit',
         subtype='PERCENTAGE',
@@ -5546,7 +5770,7 @@ class LuzCameraNavigation(PropertyGroup):
         min=0,
         max=100,
         default=25,
-        description='Additional maximum vertical pan as a percentage of camera distance',
+        description='Additional maximum vertical pan as a percentage of camera distance or orthographic viewport height',
         options=set(),
     )
 
@@ -5749,12 +5973,12 @@ class DATA_PT_luz_navigation(Panel):
         layout.prop(settings, 'mode')
         if settings.mode != 'orbit':
             return
-        if obj.data.type != 'PERSP':
-            layout.label(text='Orbit requires a perspective lens', icon='ERROR')
+        if obj.data.type not in ('PERSP', 'ORTHO'):
+            layout.label(text='Orbit requires a perspective or orthographic lens', icon='ERROR')
         if camera_tracking_constraint(obj):
             layout.label(text='Track To overrides navigation', icon='INFO')
         layout.prop(settings, 'pivot')
-        for field in ('pitch', 'distance'):
+        for field in ('pitch', 'orthographic_scale' if obj.data.type == 'ORTHO' else 'distance'):
             column = layout.column(align=True)
             column.alert = getattr(settings, 'minimum_' + field) > getattr(settings, 'maximum_' + field)
             column.prop(settings, 'minimum_' + field)

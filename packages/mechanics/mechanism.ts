@@ -12,7 +12,7 @@ export function validateSignalReference(value: unknown): asserts value is Signal
     typeof reference.mechanic !== 'string' ||
     !reference.mechanic ||
     typeof reference.output !== 'string' ||
-    !['active', 'inactive', 'transition'].includes(reference.output) ||
+    !['active', 'inactive', 'transition', 'aligned', 'crossing', 'step'].includes(reference.output) ||
     Object.keys(reference).some((key) => !['entityPath', 'mechanic', 'output'].includes(key))
   ) {
     throw new Error('Signal reference requires entityPath, mechanic, and a valid output')
@@ -25,7 +25,7 @@ function validateRoute(points: unknown): asserts points is number[][] {
     points.length < 2 ||
     points.some((point) => !Array.isArray(point) || point.length !== 3 || !point.every(Number.isFinite))
   ) {
-    throw new Error('A conveyor route needs at least two finite 3D points')
+    throw new Error('A route needs at least two finite 3D points')
   }
 }
 
@@ -88,7 +88,41 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
     }
   }
 
+  const requirePath = (key: string): void => {
+    fields.add(key)
+
+    if (typeof data[key] !== 'string' || !data[key]) {
+      throw new Error(`Invalid mechanism ${key}`)
+    }
+  }
+
   switch (data.type) {
+    case 'path':
+      requireChoice('subtype', ['polyline'])
+      fields.add('points')
+      validateRoute(data.points)
+
+      for (let index = 1; index < data.points.length; index++) {
+        const previous = data.points[index - 1]
+
+        if (data.points[index].every((value, axis) => value === previous[axis])) {
+          throw new Error('Path segments must have positive length')
+        }
+      }
+
+      break
+    case 'crossing':
+      requireChoice('subtype', ['perspective'])
+      requirePath('fromPath')
+      requirePath('toPath')
+      requireNumber('snapAngle')
+      requireNumber('clearance')
+
+      if ((data.snapAngle as number) > 45 || data.fromPath === data.toPath) {
+        throw new Error('Invalid crossing paths or snap angle')
+      }
+
+      break
     case 'support':
       requireChoice('subtype', ['surface', 'conveyor'])
 
@@ -182,7 +216,46 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
 
       break
     case 'interaction':
-      requireChoice('subtype', ['drag', 'tap'])
+      requireChoice('subtype', ['drag', 'tap', 'walk'])
+
+      if (data.subtype === 'walk') {
+        for (const key of ['speed', 'stepLength', 'pickRadius']) {
+          requireNumber(key, 0, true)
+        }
+
+        requirePath('path')
+
+        if ('isStepAligned' in data) {
+          requireBoolean('isStepAligned')
+        }
+
+        if (
+          'isStepAligned' in data ||
+          'walkAction' in data ||
+          'idleAction' in data ||
+          'ascendAction' in data ||
+          'descendAction' in data
+        ) {
+          requirePath('walkAction')
+        }
+
+        for (const key of [
+          'markerPath',
+          'leftLegPath',
+          'rightLegPath',
+          'leftArmPath',
+          'rightArmPath',
+          'idleAction',
+          'ascendAction',
+          'descendAction'
+        ]) {
+          if (key in data) {
+            requirePath(key)
+          }
+        }
+
+        break
+      }
 
       if (data.subtype === 'tap') {
         break

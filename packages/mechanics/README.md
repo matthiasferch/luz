@@ -11,25 +11,28 @@ Multiple sensors, conditions, set actuators, audio actuators and material actuat
 limited to one per entity. Held objects, signal values, timers, and latches are
 transient and do not serialize.
 
-| Interface / type                               | Purpose                                                                                                                     |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `SupportMechanic` / `support` + `surface`      | Horizontal rectangular support; world X/Z half-size and top height relative to the entity origin.                           |
-| `SupportMechanic` / `support` + `conveyor`     | Moves released kinematic drag objects along a path. Emits `active` while running, including when empty.                     |
-| `InteractionMechanic` / `interaction` + `drag` | Surface-constrained dragging of a dynamic or kinematic cuboid, starting on `surfacePath`.                                   |
-| `InteractionMechanic` / `interaction` + `tap`  | Toggles the `active` output when the host reports a tap or click.                                                           |
-| `EmitterMechanic` / `emitter` + `ray`          | Traces a finite beam and positions an ordered pool of segment meshes.                                                       |
-| `OpticMechanic` / `optic` + `mirror`           | Reflects incident beams at a two-sided circular aperture.                                                                   |
-| `OpticMechanic` / `optic` + `splitter`         | Sends a hit into two authored local directions.                                                                             |
-| `SensorMechanic` / `sensor` + `receiver`       | Emits `active` while any beam reaches the front of the aperture.                                                            |
-| `SensorMechanic` / `sensor` + `presence`       | Owns a box volume and counts accepted bodies using center, foot-point, overlap, or containment tests. Emits `active`.       |
-| `SensorMechanic` / `sensor` + `impact`         | Pulses `active` for one step when a dynamic body hits a surface at or above `minimumSpeed` (m/s). `cooldown` is in seconds. |
-| `ConditionMechanic` / `condition` + `signal`   | ALL, ANY, or NOT of referenced signals, with activation/release delays and optional latch until reset. Emits `active`.      |
-| `TransformActuator` / `actuator` + `transform` | Translates and turns a body, carrying supported kinematic objects.                                                          |
-| `LightActuator` / `actuator` + `light`         | Controls intensity, color, range and spotlight cones from a signal.                                                         |
-| `MaterialActuator` / `actuator` + `material`   | Overrides color, emission, roughness and metallic on a named material.                                                      |
-| `AudioActuator` / `actuator` + `audio`         | Plays a named sound when a signal changes or loops it while the signal is active.                                           |
-| `MessageActuator` / `actuator` + `message`     | Sends plain text and an optional title at scene start or when a signal becomes active.                                      |
-| `SetActuator` / `actuator` + `set`             | Switches to a target scene set on a rising signal.                                                                          |
+| Interface / type                                | Purpose                                                                                                                     |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `SupportMechanic` / `support` + `surface`       | Horizontal rectangular support; world X/Z half-size and top height relative to the entity origin.                           |
+| `SupportMechanic` / `support` + `conveyor`      | Moves released kinematic drag objects along a path. Emits `active` while running, including when empty.                     |
+| `InteractionMechanic` / `interaction` + `drag`  | Surface-constrained dragging of a dynamic or kinematic cuboid, starting on `surfacePath`.                                   |
+| `InteractionMechanic` / `interaction` + `tap`   | Toggles the `active` output when the host reports a tap or click.                                                           |
+| `PathMechanic` / `path` + `polyline`            | Stores one open polyline in world space.                                                                                    |
+| `InteractionMechanic` / `interaction` + `walk`  | Follows a path with either camera projection. Emits `step` and `active`.                                                    |
+| `CrossingMechanic` / `crossing` + `perspective` | Connects two path ends in an orthographic view. Emits `aligned` and `crossing`.                                             |
+| `EmitterMechanic` / `emitter` + `ray`           | Traces a finite beam and positions an ordered pool of segment meshes.                                                       |
+| `OpticMechanic` / `optic` + `mirror`            | Reflects incident beams at a two-sided circular aperture.                                                                   |
+| `OpticMechanic` / `optic` + `splitter`          | Sends a hit into two authored local directions.                                                                             |
+| `SensorMechanic` / `sensor` + `receiver`        | Emits `active` while any beam reaches the front of the aperture.                                                            |
+| `SensorMechanic` / `sensor` + `presence`        | Owns a box volume and counts accepted bodies using center, foot-point, overlap, or containment tests. Emits `active`.       |
+| `SensorMechanic` / `sensor` + `impact`          | Pulses `active` for one step when a dynamic body hits a surface at or above `minimumSpeed` (m/s). `cooldown` is in seconds. |
+| `ConditionMechanic` / `condition` + `signal`    | ALL, ANY, or NOT of referenced signals, with activation/release delays and optional latch until reset. Emits `active`.      |
+| `TransformActuator` / `actuator` + `transform`  | Translates and turns a body, carrying supported kinematic objects.                                                          |
+| `LightActuator` / `actuator` + `light`          | Controls intensity, color, range and spotlight cones from a signal.                                                         |
+| `MaterialActuator` / `actuator` + `material`    | Overrides color, emission, roughness and metallic on a named material.                                                      |
+| `AudioActuator` / `actuator` + `audio`          | Plays a named sound when a signal changes or loops it while the signal is active.                                           |
+| `MessageActuator` / `actuator` + `message`      | Sends plain text and an optional title at scene start or when a signal becomes active.                                      |
+| `SetActuator` / `actuator` + `set`              | Switches to a target scene set on a rising signal.                                                                          |
 
 Assign `scene.onMessage = ({ title, text }) => showDialog(title, text)` to present messages in your application. The handler survives set changes. Set `source` to `'sceneStart'` to send a message on the first simulation step of a newly loaded scene. Stage resets and set changes do not repeat it. A signal reference fires once per rising edge. Messages have no output or transition. Dismissing a dialog leaves the signal alone. Use a latched condition for a one-time announcement until reset.
 
@@ -69,6 +72,20 @@ scene.resetSimulation()
 ```
 
 The optional `signals` dictionary exposes aliases for signal references. Shared and active set signals are available through `scene.mechanics.getSignal(name)`. A name such as `completion` has no special meaning to the runtime.
+
+## Walking and perspective crossings
+
+Give a Blender curve a **Path · Polyline** mechanic. Each path contains one open POLY spline with two or more points. The exporter bakes `points` in world space once. Use an **Interaction · Walk** on an upright root facing positive X without a physics body. Set `path` to the starting path entity. A single path works in both orthographic and perspective views. Pass taps in normalized device coordinates to `mechanics.walkTo(camera, x, y)`. The tap radius is measured in world units. The walker's `step` output pulses once per step length and `active` means it reached the final point.
+
+For a skinned walker, set `walkAction` and optionally `idleAction`, `ascendAction` and `descendAction` to clips on one animated model on the walker. Author each moving clip as one in-place cycle with two footfalls. Distance traveled drives the cycle and the step signal. Idle runs on the animation clock. Missing slope clips fall back to the walk cycle.
+
+A skinned walker eases into motion, turns toward the path, and slows down near a stop.
+
+For stairs, set `isStepAligned` and place a path point at each tread center. The walker fits a whole number of steps to each segment and stops at the nearest point on an incline. Level segments still accept intermediate destinations.
+
+For an optical illusion, place **Crossing · Perspective** on a separate object. Connect the last point of `fromPath` to the first point of `toPath`. Walkers follow outgoing connections from their starting path and can retrace that route. Use an ordered chain with one connection per endpoint, without branches or cycles. Leave room for each crossing's `clearance` on both sides. The crossing exposes `aligned` while the endpoints coincide in the orthographic view and `crossing` during traversal.
+
+Call `mechanics.updateCrossingView(camera)` after updating the view and before stepping the scene. In orthographic orbit mode, ease by the signed correction returned by `mechanics.getCrossingSnap(yaw, pitch)` in radians after pointer release. Author a matching camera elevation and a snap angle in degrees. Hold the view while `mechanics.isCrossing` is true. The walker stays at the nearer landing's depth in the clearance zone. Perspective cameras can walk up to the gap but cannot open the crossing.
 
 ## Scene sets
 
@@ -201,7 +218,7 @@ freeze animation as well as physics.
 
 ## Drag controls
 
-Each `InteractionMechanic` can author `liftOffset` (world units, default `0.08`),
+Each drag interaction can author `liftOffset` (world units, default `0.08`),
 `liftDuration` and `settleDuration` (seconds, defaults `0.18` and `0.14`),
 `touchRadius` (CSS pixels, default `28`), `movementAxes` (`xz`, `x`, or `z`, default
 `xz`), and `snapStep` (world units, default `0`). These optional settings preserve

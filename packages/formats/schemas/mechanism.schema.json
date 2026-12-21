@@ -17,7 +17,7 @@
           "minLength": 1
         },
         "output": {
-          "enum": ["active", "inactive", "transition"]
+          "enum": ["active", "inactive", "transition", "aligned", "crossing", "step"]
         }
       }
     },
@@ -66,6 +66,86 @@
     },
     "settings": {
       "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "subtype", "points"],
+          "properties": {
+            "type": { "const": "path" },
+            "subtype": { "const": "polyline" },
+            "points": { "$ref": "#/definitions/route" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "subtype", "fromPath", "toPath", "snapAngle", "clearance"],
+          "properties": {
+            "type": { "const": "crossing" },
+            "subtype": { "const": "perspective" },
+            "fromPath": { "type": "string", "minLength": 1 },
+            "toPath": { "type": "string", "minLength": 1 },
+            "snapAngle": { "type": "number", "minimum": 0, "maximum": 45 },
+            "clearance": { "type": "number", "minimum": 0 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "subtype", "path", "speed", "stepLength", "pickRadius"],
+          "dependencies": {
+            "isStepAligned": ["walkAction"],
+            "idleAction": ["walkAction"],
+            "ascendAction": ["walkAction"],
+            "descendAction": ["walkAction"]
+          },
+          "properties": {
+            "type": {
+              "const": "interaction"
+            },
+            "subtype": {
+              "const": "walk"
+            },
+            "path": { "type": "string", "minLength": 1 },
+            "speed": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "stepLength": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "pickRadius": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "markerPath": {
+              "type": "string",
+              "minLength": 1
+            },
+            "isStepAligned": { "type": "boolean" },
+            "walkAction": { "type": "string", "minLength": 1 },
+            "idleAction": { "type": "string", "minLength": 1 },
+            "ascendAction": { "type": "string", "minLength": 1 },
+            "descendAction": { "type": "string", "minLength": 1 },
+            "leftLegPath": {
+              "type": "string",
+              "minLength": 1
+            },
+            "rightLegPath": {
+              "type": "string",
+              "minLength": 1
+            },
+            "leftArmPath": {
+              "type": "string",
+              "minLength": 1
+            },
+            "rightArmPath": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
         {
           "type": "object",
           "required": ["type", "subtype", "halfSize", "height"],

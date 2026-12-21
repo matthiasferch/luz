@@ -91,6 +91,8 @@ Enable **Export animation** in the export dialog, then choose an **Animation Sou
 - **Timeline:** Export the animation over the scene's frame range.
 - **Action clips:** Export separate clips from assigned actions and actions in NLA tracks.
 
+For **Interaction · Walk**, add the mechanic to the skinned mesh and select **Walk action**. You can also assign **Idle action**, **Ascend action** and **Descend action**. The choices come from the mesh's armature. Keep each clip assigned or in an NLA track and export with **Action clips**. Each moving action should cover two steps in place. For stairs, enable **Align to steps** and place one path point at the center of each tread.
+
 Enable **Animate in place** to remove horizontal travel, for example for a walking
 or running character. Leave **Export animation** disabled to export a static
 snapshot at the current frame.
@@ -109,14 +111,22 @@ override, playback remains once; autoplay does not imply looping.
 
 Select a camera and open **Camera Data Properties → luz Navigation**.
 Each camera object has its own settings, even if several objects share a lens.
-**Free** is the default. Choose **Orbit** on a perspective camera to rotate around
-a fixed **Pivot** in Blender world coordinates. Negative pitch looks downward.
-Set minimum and maximum pitch and distance, measured along the viewing axis in
-scene units. Equal limits lock that axis. Horizontal rotation remains unrestricted.
+**Free** is the default. Choose **Orbit** to rotate around a fixed **Pivot** in
+Blender world coordinates. Negative pitch looks downward. Horizontal rotation
+remains unrestricted. Equal pitch limits lock the elevation.
+
+- Perspective cameras use **Minimum Distance** and **Maximum Distance** along
+  the viewing axis, measured in scene units.
+- Orthographic cameras use **Minimum Orthographic Scale** and **Maximum
+  Orthographic Scale**. Set both to the lens’s **Orthographic Scale** to lock
+  zoom. Zooming keeps the camera at its original depth. The exporter converts
+  the lens and both limits to vertical spans using Blender’s sensor fit and
+  render aspect ratio. Studio fits this frame to the display after zooming.
 
 **Pan Limit** sets how far the pivot can move from the center toward a screen
 edge. Set it to 0% to center the pivot. **Vertical Cap** also limits vertical
-movement as a percentage of camera distance on tall displays. Studio honors
+movement as a percentage of the camera distance for perspective views or
+the visible height for orthographic views. Studio honors
 these limits without sets or mechanics. Camera animation and live tracking
 take precedence over manual orbit controls.
 

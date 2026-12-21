@@ -132,6 +132,55 @@ describe('Geometry overlays', () => {
     assert.equal(fixture.resources.length, 0)
     assert.equal(fixture.draws.length, 0)
   })
+  it('draws each path once with visible control points and no segment across the gap', async () => {
+    const fixture = createFixture()
+    const createPath = (points) => ({
+      components: {
+        route: { type: 'mechanism', schemaVersion: 4, settings: { type: 'path', subtype: 'polyline', points } }
+      }
+    })
+
+    fixture.scene = await Scene.deserialize({
+      entities: {
+        Lower: createPath([
+          [0, 0, 0],
+          [1, 1, 0],
+          [2, 1, 0]
+        ]),
+        Upper: createPath([
+          [2, 1, 4],
+          [3, 2, 4]
+        ])
+      }
+    })
+
+    renderFixture(fixture, {})
+    renderFixture(fixture, { arePathsVisible: true, areGeometryOverlaysVisible: false })
+    assert.equal(fixture.draws.length, 0)
+    renderFixture(fixture, {
+      arePathsVisible: true,
+      overlayLineWidth: 2.5,
+      overlayOpacity: 0.6,
+      overlayDepthMode: 'always'
+    })
+    assert.equal(fixture.draws.length, 2)
+
+    const [lines, points] = fixture.draws
+
+    assert.deepEqual(lines.vertices, [0, 0, 0, 1, 1, 0, 1, 1, 0, 2, 1, 0, 2, 1, 4, 3, 2, 4])
+    assert.deepEqual(
+      points.vertices,
+      [0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 0, 2, 1, 0, 2, 1, 0, 2, 1, 4, 2, 1, 4, 3, 2, 4, 3, 2, 4]
+    )
+    assert.equal(lines.uniforms.lineWidth, 2.5)
+    assert.equal(points.uniforms.lineWidth, 7.5)
+    assert.equal(points.uniforms.opacity, 0.6)
+    assert.equal(lines.uniforms.depthMode, 2)
+    renderFixture(fixture, {})
+    assert.equal(fixture.draws.length, 2)
+    fixture.overlay.destroy()
+    assert.equal(fixture.destroyed.length, 2)
+  })
   it('excludes the viewing camera and hidden lights, and separates projector colors', () => {
     const fixture = createFixture()
     const light = new Light()

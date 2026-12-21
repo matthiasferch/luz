@@ -414,6 +414,8 @@ export type { RenderPass, RenderContext } from '@luz/graphics'
 
 export type {
   SignalReference,
+  PathMechanic,
+  CrossingMechanic,
   SupportMechanic,
   EmitterMechanic,
   OpticMechanic,

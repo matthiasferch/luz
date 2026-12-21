@@ -1,3 +1,7 @@
+import { PerspectiveCrossing } from './perspective-crossing'
+import { WalkPath } from './walk-path'
+import { WalkRoute } from './walk-route'
+import type { Camera } from '@luz/core'
 import { OpticalSystem } from './optics'
 import { SignalRecorder } from './history'
 import type { SignalHistory } from './history'
@@ -148,6 +152,8 @@ interface Binding {
   weight: number
   sensor?: SensorEvaluation
   impactBody?: Body
+  walk?: WalkRoute
+  crossing?: PerspectiveCrossing
   impactCooldown?: number
   lightTargets?: LightTarget[]
   materialTargets?: MaterialTarget[]
@@ -220,6 +226,7 @@ function getOutputs(binding: Binding): SignalReference['output'][] {
   const settings = binding.settings
 
   if (
+    settings.type === 'path' ||
     settings.subtype === 'mirror' ||
     settings.subtype === 'surface' ||
     settings.subtype === 'message' ||
@@ -227,6 +234,14 @@ function getOutputs(binding: Binding): SignalReference['output'][] {
     settings.subtype === 'set'
   ) {
     return []
+  }
+
+  if (settings.subtype === 'walk') {
+    return ['active', 'step']
+  }
+
+  if (settings.type === 'crossing') {
+    return ['aligned', 'crossing']
   }
 
   return settings.type === 'actuator' ? ['active', 'inactive', 'transition'] : ['active']
@@ -246,6 +261,43 @@ export class MechanicsRuntime {
   private readonly signalBindings = new Map<string, Map<string, Binding>>()
 
   private optics?: OpticalSystem
+
+  private readonly walks: WalkRoute[] = []
+  private readonly crossings: PerspectiveCrossing[] = []
+
+  get isCrossing(): boolean {
+    return this.walks.some((route) => !!route.currentCrossing)
+  }
+
+  getCrossingSnap(yaw: number, pitch: number): number | undefined {
+    let correction: number | undefined
+
+    for (const crossing of this.crossings) {
+      const angle = crossing.getSnap(yaw, pitch)
+
+      if (angle !== undefined && (correction === undefined || Math.abs(angle) < Math.abs(correction))) {
+        correction = angle
+      }
+    }
+
+    return correction
+  }
+
+  updateCrossingView(camera: Camera): void {
+    for (const crossing of this.crossings) {
+      crossing.updateView(camera)
+    }
+  }
+
+  walkTo(camera: Camera, x: number, y: number): boolean {
+    if (this.isCrossing) {
+      return true
+    }
+
+    this.updateCrossingView(camera)
+
+    return this.walks.some((walk) => walk.selectDestination(camera, x, y))
+  }
 
   private readonly taps = new Map<string, Binding>()
   private readonly interactions = new Map<string, Binding>()
@@ -273,6 +325,14 @@ export class MechanicsRuntime {
 
   get isEnabled(): boolean {
     return this.bindings.length > 0
+  }
+
+  *iteratePolylines(): IterableIterator<readonly Readonly<Tuple3>[]> {
+    for (const { settings } of this.bindings) {
+      if (settings.type === 'path') {
+        yield settings.points
+      }
+    }
   }
 
   get tappablePaths(): string[] {
@@ -307,6 +367,18 @@ export class MechanicsRuntime {
 
   private getOutput(reference: SignalReference): boolean {
     const binding = this.resolveSignal(reference)
+
+    if (reference.output === 'aligned') {
+      return binding.crossing!.isAligned
+    }
+
+    if (reference.output === 'crossing') {
+      return this.walks.some((walk) => walk.currentCrossing === binding.crossing)
+    }
+
+    if (reference.output === 'step') {
+      return binding.walk!.hasStepped
+    }
 
     if (reference.output === 'transition') {
       return binding.weight > 0 && binding.weight < 1
@@ -477,7 +549,7 @@ export class MechanicsRuntime {
   private resolveSignal(reference: SignalReference): Binding {
     const binding = this.signalBindings.get(reference.entityPath)?.get(reference.mechanic)
 
-    if (!binding || (reference.output !== 'active' && binding.settings.type !== 'actuator')) {
+    if (!binding || !getOutputs(binding).includes(reference.output)) {
       throw new Error(`Missing ${reference.output} output: ${reference.entityPath}/${reference.mechanic}`)
     }
 
@@ -513,6 +585,47 @@ export class MechanicsRuntime {
     return body
   }
 
+  private connectPaths(): Map<string, WalkPath> {
+    const paths = new Map<string, WalkPath>()
+
+    for (const { path, settings } of this.bindings) {
+      if (settings.type === 'path') {
+        paths.set(path, new WalkPath(settings))
+      }
+    }
+
+    for (const binding of this.bindings) {
+      const { settings } = binding
+
+      if (settings.type !== 'crossing') {
+        continue
+      }
+
+      const from = paths.get(settings.fromPath)
+      const to = paths.get(settings.toPath)
+
+      if (!from || !to || from.exit || to.entry) {
+        throw new Error(`Crossing '${binding.path}' needs two paths with available endpoints`)
+      }
+
+      binding.crossing ??= new PerspectiveCrossing(
+        settings,
+        from.segments[from.segments.length - 1].end,
+        to.segments[0].start
+      )
+      from.exit = binding.crossing
+      to.entry = binding.crossing
+
+      this.crossings.push(binding.crossing)
+    }
+
+    for (const path of paths.values()) {
+      path.validate()
+    }
+
+    return paths
+  }
+
   bind(
     entries: Iterable<[string, Entity]>,
     colliders: Collider[] = [],
@@ -540,6 +653,8 @@ export class MechanicsRuntime {
     this.interactions.clear()
     this.taps.clear()
 
+    this.walks.length = 0
+    this.crossings.length = 0
     this.colliders = colliders
 
     readDefinition(outputs, 'Scene signals')
@@ -569,6 +684,8 @@ export class MechanicsRuntime {
 
         const isMaterial = settings.subtype === 'material'
         const isTransformIndependent =
+          settings.type === 'crossing' ||
+          settings.type === 'path' ||
           settings.subtype === 'impact' ||
           isMaterial ||
           settings.subtype === 'light' ||
@@ -596,11 +713,11 @@ export class MechanicsRuntime {
 
         if (!isTransformIndependent && retained.get(settings)?.entity !== entity) {
           const { x, y, z } = entity.rotation
-          const isDrag = settings.subtype === 'drag'
-          const axes = isDrag ? [x, z] : [x, y, z]
+          const canRotate = settings.subtype === 'drag' || settings.subtype === 'walk'
+          const axes = canRotate ? [x, z] : [x, y, z]
 
           if (entity.parent || axes.some((value) => Math.abs(value) > 1e-6)) {
-            const orientation = isDrag ? 'an upright' : 'an axis-aligned'
+            const orientation = canRotate ? 'an upright' : 'an axis-aligned'
 
             throw new Error(`Mechanism '${path}' must be ${orientation} scene root; apply rotation in Blender`)
           }
@@ -644,6 +761,8 @@ export class MechanicsRuntime {
       }
     }
 
+    const paths = this.connectPaths()
+
     for (const binding of this.bindings) {
       const { path, settings, entity } = binding
 
@@ -651,7 +770,15 @@ export class MechanicsRuntime {
         this.getBinding(settings.surfacePath, 'support')
       }
 
-      if (settings.type === 'interaction') {
+      if (settings.subtype === 'walk') {
+        if (Object.values(entity.components).some(isBody)) {
+          throw new Error('Walk requires an actor without a physics body')
+        }
+
+        binding.walk ??= new WalkRoute(entity, settings, this.entities, paths)
+
+        this.walks.push(binding.walk)
+      } else if (settings.type === 'interaction') {
         this.getBody(path, settings.subtype === 'tap')
       }
 
@@ -842,6 +969,11 @@ export class MechanicsRuntime {
 
       binding.entity.translation.set(binding.initialPosition)
       binding.entity.rotation.set(binding.initialRotation)
+      binding.walk?.reset()
+
+      if (binding.crossing) {
+        binding.crossing.isAligned = false
+      }
 
       if (binding.settings.subtype === 'drag' && !this.getBody(binding.path).isDynamic) {
         this.supports.set(binding.path, binding.settings.surfacePath)
@@ -1584,7 +1716,11 @@ export class MechanicsRuntime {
     for (const binding of this.bindings) {
       const settings = binding.settings
 
-      if (settings.subtype === 'receiver' || settings.subtype === 'splitter') {
+      if (binding.walk) {
+        binding.walk.advance(deltaTime)
+
+        binding.isActive = binding.walk.isComplete
+      } else if (settings.subtype === 'receiver' || settings.subtype === 'splitter') {
         this.updateSignal(binding, this.optics?.hits.has(settings) ?? false, 0, deltaTime)
       } else if (settings.subtype === 'impact') {
         binding.impactCooldown = Math.max(0, (binding.impactCooldown ?? 0) - deltaTime)

@@ -3,7 +3,7 @@ import type { Tuple2, Tuple3 } from './tuples'
 export interface SignalReference {
   entityPath: string
   mechanic: string
-  output: 'active' | 'inactive' | 'transition'
+  output: 'active' | 'inactive' | 'transition' | 'aligned' | 'crossing' | 'step'
 }
 
 interface SupportBounds {
@@ -69,7 +69,44 @@ interface ReceiverSensor extends Aperture {
   normal: Tuple3
 }
 
-export type InteractionMechanic = DragInteraction | { type: 'interaction'; subtype: 'tap' }
+export interface PathMechanic {
+  type: 'path'
+  subtype: 'polyline'
+
+  // Ordered world-space points, baked once by the exporter.
+  points: Tuple3[]
+}
+
+export interface CrossingMechanic {
+  type: 'crossing'
+  subtype: 'perspective'
+  fromPath: string
+  toPath: string
+  snapAngle: number
+  clearance: number
+}
+
+interface WalkInteraction {
+  type: 'interaction'
+  subtype: 'walk'
+  path: string
+  speed: number
+  stepLength: number
+  pickRadius: number
+  markerPath?: string
+  isStepAligned?: boolean
+  walkAction?: string
+  idleAction?: string
+  ascendAction?: string
+  descendAction?: string
+  // Opposing limb pairs rotate about local Z. The walking model faces +X.
+  leftLegPath?: string
+  rightLegPath?: string
+  leftArmPath?: string
+  rightArmPath?: string
+}
+
+export type InteractionMechanic = WalkInteraction | DragInteraction | { type: 'interaction'; subtype: 'tap' }
 
 interface DragInteraction {
   type: 'interaction'
@@ -188,6 +225,8 @@ export type ActuatorMechanic =
   SetActuator | TransformActuator | LightActuator | MaterialActuator | AudioActuator | MessageActuator
 
 export type MechanismSettings =
+  | PathMechanic
+  | CrossingMechanic
   | EmitterMechanic
   | OpticMechanic
   | SupportMechanic

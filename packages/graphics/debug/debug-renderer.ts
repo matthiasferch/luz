@@ -56,6 +56,7 @@ export class DebugRenderer {
     Object.entries(DEBUG_COLORS).map(([category, style]) => [category, new OverlayBatch(style)])
   ) as Record<OverlayCategory, OverlayBatch>
   private readonly customBatches: OverlayBatch[] = []
+  private readonly pathPoints = new OverlayBatch(DEBUG_COLORS.path)
   private readonly joints = new OverlayBatch(DEBUG_COLORS.armature)
   private readonly contacts = new OverlayBatch(DEBUG_COLORS.contact)
   private readonly cameraCones = new OverlayBatch(DEBUG_COLORS.camera, true)
@@ -67,6 +68,20 @@ export class DebugRenderer {
     this.geometryVertices.length = 0
 
     return this.geometryVertices
+  }
+
+  private collectPaths(scene: Scene): void {
+    for (const points of scene.mechanics.iteratePolylines()) {
+      for (const [index, point] of points.entries()) {
+        if (index > 0) {
+          this.batches.path.append(points[index - 1])
+          this.batches.path.append(point)
+        }
+
+        this.pathPoints.append(point)
+        this.pathPoints.append(point)
+      }
+    }
   }
 
   private collectCollisions(scene: Scene): void {
@@ -621,6 +636,7 @@ export class DebugRenderer {
       batch.reset()
     }
 
+    this.pathPoints.reset()
     this.joints.reset()
     this.contacts.reset()
     this.cameraCones.reset()
@@ -629,6 +645,10 @@ export class DebugRenderer {
 
     if (!settings.areGeometryOverlaysVisible) {
       return
+    }
+
+    if (settings.arePathsVisible) {
+      this.collectPaths(scene)
     }
 
     if (settings.areCollisionsVisible) {
@@ -699,7 +719,14 @@ export class DebugRenderer {
       batch.draw(this.backend)
     }
 
-    for (const batch of [this.joints, this.contacts, this.cameraCones, this.lightCones, this.contactCones]) {
+    for (const batch of [
+      this.pathPoints,
+      this.joints,
+      this.contacts,
+      this.cameraCones,
+      this.lightCones,
+      this.contactCones
+    ]) {
       if (batch.isEmpty) {
         continue
       }
@@ -722,6 +749,7 @@ export class DebugRenderer {
     for (const batch of [
       ...Object.values(this.batches),
       ...this.customBatches,
+      this.pathPoints,
       this.joints,
       this.contacts,
       this.cameraCones,

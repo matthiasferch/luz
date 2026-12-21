@@ -351,6 +351,67 @@ assert exporter.build_mechanisms(lift, paths, node)['notice']['settings'] == dic
     title='Complete',
     text='Exit reached',
 )
+
+
+def create_walk_path(name, location):
+    curve = bpy.data.curves.new(name, 'CURVE')
+    curve.dimensions = '3D'
+    spline = curve.splines.new('POLY')
+    spline.points.add(1)
+    spline.points[0].co = (0, 0, 0, 1)
+    spline.points[1].co = (1, 0, 1, 1)
+    obj = bpy.data.objects.new(name, curve)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.location = location
+    mechanic = obj.luz_mechanisms.add()
+    mechanic.name = 'polyline'
+    mechanic.type = 'path'
+    assert mechanic.subtype == 'polyline'
+    assert not exporter.signal_outputs(mechanic)
+    return obj
+
+
+lower = create_walk_path('Lower/Path', (1, 2, 3))
+upper = create_walk_path('Upper', (4, 5, 6))
+traveler, walk = create_object('Traveler', 'interaction', 'walk', 'walk')
+bridge, crossing = create_object('Bridge', 'crossing', 'perspective', 'perspective')
+bpy.context.view_layer.update()
+paths.update({obj: (obj.name,) for obj in (lower, upper, traveler, bridge)})
+walk.walk_path = lower
+crossing.from_path = lower
+crossing.to_path = upper
+crossing.clearance = 0.25
+crossing.snap_angle = math.radians(12)
+assert exporter.build_mechanisms(lower, paths, node)['polyline']['settings']['points'] == [[1, 3, -2], [2, 4, -2]]
+lower.data.splines[0].use_cyclic_u = True
+assert_invalid(lambda: exporter.build_mechanisms(lower, paths, node), 'open poly spline')
+lower.data.splines[0].use_cyclic_u = False
+walk_settings = exporter.build_mechanisms(traveler, paths, node)['walk']['settings']
+assert walk_settings['path'] == 'Lower~1Path' and 'snapAngle' not in walk_settings and 'routes' not in walk_settings
+assert 'walkAction' not in walk_settings
+rig = bpy.data.objects.new('Walker Rig', bpy.data.armatures.new('Walker Bones'))
+bpy.context.collection.objects.link(rig)
+traveler.modifiers.new('Skin', 'ARMATURE').object = rig
+animation = rig.animation_data_create()
+animation.action = bpy.data.actions.new('Stride')
+walk.walk_action = animation.action
+walk.is_step_aligned = True
+walk.idle_action = bpy.data.actions.new('Unrelated')
+assert not exporter.is_walk_action(walk, walk.idle_action)
+assert_invalid(lambda: exporter.build_mechanisms(traveler, paths, node), 'from its own armature')
+walk.idle_action = None
+animated = exporter.build_mechanisms(traveler, paths, node)['walk']['settings']
+assert animated == dict(walk_settings, walkAction='Stride', isStepAligned=True)
+assert exporter.build_mechanisms(bridge, paths, node)['perspective']['settings'] == dict(
+    type='crossing', subtype='perspective', fromPath='Lower~1Path', toPath='Upper', snapAngle=12, clearance=0.25
+)
+assert [item[0] for item in exporter.signal_outputs(walk)] == ['active', 'step']
+alignment = bpy.context.scene.luz_signals.add()
+alignment.name = 'alignment'
+connect(alignment, bridge, 'perspective')
+assert alignment.output == 'aligned'
+alignment.output = 'crossing'
+assert exporter.build_signal_reference(alignment, paths)['output'] == 'crossing'
 with tempfile.TemporaryDirectory() as directory:
     clip = Path(directory) / 'motor.wav'
     with wave.open(str(clip), 'wb') as output:
@@ -397,6 +458,10 @@ with tempfile.TemporaryDirectory() as directory:
     bpy.ops.wm.save_as_mainfile(filepath=filename)
     bpy.ops.wm.open_mainfile(filepath=filename)
     assert bpy.data.objects['Cell/A~B'].luz_mechanisms['drag'].surface == bpy.data.objects['Deck']
+    assert bpy.data.objects['Traveler'].luz_mechanisms['walk'].walk_path.name == 'Lower/Path'
+    link = bpy.data.objects['Bridge'].luz_mechanisms['perspective']
+    assert link.from_path.name == 'Lower/Path' and link.to_path.name == 'Upper'
+    assert bpy.context.scene.luz_signals['alignment'].output == 'crossing'
     assert not bpy.context.scene.luz_sets
     restored_drag = bpy.data.objects['Cell/A~B'].luz_mechanisms['drag']
     assert restored_drag.lift_offset == 0.25 and restored_drag.touch_radius == 48

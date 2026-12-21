@@ -4,29 +4,43 @@
   "title": "Camera",
   "type": "object",
   "properties": {
-    "$schema": { "type": "string" },
+    "$schema": {
+      "type": "string"
+    },
     "type": {
       "type": "string",
       "const": "camera"
+    },
+    "orthographicHeight": {
+      "type": "number",
+      "minimum": 0
     },
     "navigation": {
       "description": "Interactive camera navigation. Omission selects free navigation.",
       "type": "object",
       "oneOf": [
         {
-          "properties": { "mode": { "const": "free" } },
+          "properties": {
+            "mode": {
+              "const": "free"
+            }
+          },
           "required": ["mode"],
           "additionalProperties": false
         },
         {
           "properties": {
-            "mode": { "const": "orbit" },
+            "mode": {
+              "const": "orbit"
+            },
             "pivot": {
               "description": "World-space pivot in luz coordinates.",
               "type": "array",
               "minItems": 3,
               "maxItems": 3,
-              "items": { "type": "number" }
+              "items": {
+                "type": "number"
+              }
             },
             "minimumPitch": {
               "description": "Degrees from horizontal, negative looks down.",
@@ -34,7 +48,11 @@
               "exclusiveMinimum": -90,
               "exclusiveMaximum": 90
             },
-            "maximumPitch": { "type": "number", "exclusiveMinimum": -90, "exclusiveMaximum": 90 },
+            "maximumPitch": {
+              "type": "number",
+              "exclusiveMinimum": -90,
+              "exclusiveMaximum": 90
+            },
             "minimumDistance": {
               "description": "Closest pivot depth in world units.",
               "type": "number",
@@ -52,23 +70,32 @@
               "maximum": 1
             },
             "verticalPanLimit": {
-              "description": "Additional vertical cap as a fraction of pivot depth.",
+              "description": "Additional vertical cap as a fraction of pivot depth or orthographic viewport height.",
               "type": "number",
               "minimum": 0,
               "maximum": 1
+            },
+            "minimumOrthographicScale": {
+              "description": "Smallest vertical field in world units before viewport fitting.",
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "maximumOrthographicScale": {
+              "description": "Largest vertical field in world units before viewport fitting.",
+              "type": "number",
+              "exclusiveMinimum": 0
             }
           },
-          "required": [
-            "mode",
-            "pivot",
-            "minimumPitch",
-            "maximumPitch",
-            "minimumDistance",
-            "maximumDistance",
-            "panLimit",
-            "verticalPanLimit"
-          ],
-          "additionalProperties": false
+          "required": ["mode", "pivot", "minimumPitch", "maximumPitch", "panLimit", "verticalPanLimit"],
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": ["minimumDistance", "maximumDistance"]
+            },
+            {
+              "required": ["minimumOrthographicScale", "maximumOrthographicScale"]
+            }
+          ]
         }
       ]
     },
@@ -91,7 +118,9 @@
     },
     "clipPlanes": {
       "type": "array",
-      "items": { "type": "number" },
+      "items": {
+        "type": "number"
+      },
       "minItems": 2,
       "maxItems": 2,
       "default": [1.0, 100.0]
@@ -122,5 +151,33 @@
     }
   },
   "required": ["type", "fieldOfView", "clipPlanes"],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "if": {
+    "required": ["orthographicHeight"],
+    "properties": {
+      "orthographicHeight": {
+        "exclusiveMinimum": 0
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "navigation": {
+        "properties": {
+          "minimumDistance": false,
+          "maximumDistance": false
+        }
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "navigation": {
+        "properties": {
+          "minimumOrthographicScale": false,
+          "maximumOrthographicScale": false
+        }
+      }
+    }
+  }
 }

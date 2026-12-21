@@ -79,6 +79,8 @@ export type { MaterialNode, MaterialNodeType, NodeLayout } from './material-node
 
 export type {
   SignalReference,
+  PathMechanic,
+  CrossingMechanic,
   SupportMechanic,
   EmitterMechanic,
   OpticMechanic,

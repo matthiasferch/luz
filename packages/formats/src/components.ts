@@ -14,16 +14,32 @@ export interface AnimationDocument {
   tracks: TransformTracks
 }
 
-export interface OrbitNavigation {
+interface OrbitSettings {
   mode: 'orbit'
   pivot: Tuple3
   minimumPitch: number
   maximumPitch: number
-  minimumDistance: number
-  maximumDistance: number
   panLimit: number
   verticalPanLimit: number
 }
+
+// Orthographic scales use the same vertical world units as orthographicHeight,
+// before fitting the authored frame to the display.
+export type OrbitNavigation = OrbitSettings &
+  (
+    | {
+        minimumDistance: number
+        maximumDistance: number
+        minimumOrthographicScale?: never
+        maximumOrthographicScale?: never
+      }
+    | {
+        minimumOrthographicScale: number
+        maximumOrthographicScale: number
+        minimumDistance?: never
+        maximumDistance?: never
+      }
+  )
 
 export type CameraNavigation = { mode: 'free' } | OrbitNavigation
 
@@ -34,6 +50,8 @@ export interface CameraDefinition {
   aspect?: number
   trackTargetPath?: string
 
+  // Vertical field in world units. Zero or omission selects perspective.
+  orthographicHeight?: number
   // Degrees, vertical field of view.
   fieldOfView: number
   clipPlanes: Tuple2
