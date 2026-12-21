@@ -3409,7 +3409,7 @@ class EntityHierarchyExporter:
         members = set(objects)
         included = set()
         for obj in members:
-            is_path = obj.type == 'CURVE' and any(item.type == 'path' for item in obj.luz_mechanisms)
+            is_path = is_path_object(None, obj)
             if self.visible(obj, collection_source) and (is_path or obj.type in ('EMPTY', 'MESH', 'CAMERA', 'LIGHT')):
                 included.add(obj)
                 parent = obj.parent
@@ -3596,7 +3596,7 @@ class EntityHierarchyExporter:
                 if clips:
                     self.configure_playback(obj, clips, len(clips) == 1)
             for skeleton, data in self.skeletons:
-                for settings in skeleton.obj.luz_mechanisms:
+                for settings in getattr(skeleton.obj, 'luz_mechanisms', ()):
                     if settings.subtype != 'walk':
                         continue
                     for field in WALK_ACTIONS:
@@ -4248,7 +4248,7 @@ def conveyor_points(owner, curve):
 
 
 def is_path_object(_settings, obj):
-    return obj.type == 'CURVE' and any(item.type == 'path' for item in obj.luz_mechanisms)
+    return obj.type == 'CURVE' and any(item.type == 'path' for item in getattr(obj, 'luz_mechanisms', ()))
 
 
 def resolve_path_object(obj, paths):

@@ -262,6 +262,8 @@ def run(output, blend=None, exact=False):
         for file in (output / 'static' / 'models').glob('*.json'):
             assert 'armatures' not in json.loads(file.read_text())
     if not blend:
+        guide = bpy.data.objects.new('Guide', bpy.data.curves.new('Guide', 'CURVE'))
+        scene.collection.objects.link(guide)
         holder = bpy.data.objects.new('SecondPlacement', None)
         scene.collection.objects.link(holder)
         holder.location.y = 8
@@ -283,6 +285,8 @@ def run(output, blend=None, exact=False):
         bake_animation=True,
         animation_tolerances=tolerances,
     )
+    if not blend:
+        assert guide.name not in json.loads((output / 'scenes' / 'skeletal.scene.json').read_text())['entities']
     record(output, meshes, False)
     print('PASS skeletal export, evaluated reference poses, and restoration:', output)
 
