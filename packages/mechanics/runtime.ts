@@ -1428,6 +1428,116 @@ export class MechanicsRuntime {
     return fraction
   }
 
+  private findSupportSlide(path: string, start: Vector3, target: Vector3, hasLanding: boolean): Vector3 | undefined {
+    const support = this.supports.get(path)
+
+    if (!support || this.isTurning(support)) {
+      return
+    }
+
+    const { entity, settings } = this.getBinding(support, 'support')
+    const { cosine, sine } = getSurfaceFrame(entity, settings as SupportMechanic)
+    const displacement = Vector3.subtract(target, start)
+
+    // While the pointer is still crossing the seam, allow lateral movement
+    // only if the footprint actually reaches a second docked surface.
+    if (!hasLanding) {
+      const volume = this.getBody(path).volume
+      const bounds = calculateColliderBoundingBox(volume)
+      const bottom = bounds.minimum.y - this.stackOffset
+      const center = Vector3.add(volume.center, displacement)
+
+      if (this.findSupport(center, bottom, tolerance)?.path !== support) {
+        return
+      }
+
+      const doesSpanSeam = [bounds.minimum.x, bounds.maximum.x].some((x) =>
+        [bounds.minimum.z, bounds.maximum.z].some((z) => {
+          const point = new Vector3([x + displacement.x, center.y, z + displacement.z])
+          const neighbor = this.findSupport(point, bottom, tolerance)
+
+          return neighbor && neighbor.path !== support && !this.isTurning(neighbor.path)
+        })
+      )
+
+      if (!doesSpanSeam) {
+        return
+      }
+    }
+
+    // Align along the dock before crossing its lip. Both legs need continuous support.
+    for (const [x, z] of [
+      [cosine, -sine],
+      [sine, cosine]
+    ]) {
+      const distance = x * displacement.x + z * displacement.z
+
+      if (Math.abs(distance) < 1e-6) {
+        continue
+      }
+
+      const corner = new Vector3([start.x + x * distance, start.y, start.z + z * distance])
+
+      if (this.canSupport(path, start, corner) && (!hasLanding || this.canSupport(path, corner, target))) {
+        return corner
+      }
+    }
+  }
+
+  private canRetreat(path: string, start: Vector3, end: Vector3): boolean {
+    const support = this.supports.get(path)
+
+    if (!support || this.isTurning(support) || this.canSupport(path, start, start)) {
+      return false
+    }
+
+    const { entity, settings } = this.getBinding(support, 'support')
+    const volume = this.getBody(path).volume
+    const bounds = calculateColliderBoundingBox(volume)
+
+    if (
+      settings.type !== 'support' ||
+      Math.abs(entity.translation.y + settings.height - (bounds.minimum.y - this.stackOffset)) >= tolerance
+    ) {
+      return false
+    }
+
+    // A departing deck can leave a box straddling the edge. Keep its center on the
+    // original deck and shrink the overhang without creating one on another edge.
+    const { cosine, sine, centerX, centerZ } = getSurfaceFrame(entity, settings)
+    const origin = this.entities.get(path)!.translation
+    const offsetX = volume.center.x - origin.x - centerX
+    const offsetZ = volume.center.z - origin.z - centerZ
+
+    let isImproving = false
+
+    for (const [x, z, extent] of [
+      [cosine, -sine, settings.halfSize[0]],
+      [sine, cosine, settings.halfSize[1]]
+    ]) {
+      const radius =
+        Math.abs(x) * (bounds.maximum.x - volume.center.x) + Math.abs(z) * (bounds.maximum.z - volume.center.z)
+      const before = x * (start.x + offsetX) + z * (start.z + offsetZ)
+      const after = x * (end.x + offsetX) + z * (end.z + offsetZ)
+      const limit = extent - radius + 1e-6
+
+      if (
+        limit < 0 ||
+        Math.abs(before) > extent + 1e-6 ||
+        after > Math.max(limit, before) ||
+        after < Math.min(-limit, before)
+      ) {
+        return false
+      }
+
+      if (Math.abs(before) > limit && Math.abs(after) < Math.abs(before)) {
+        isImproving = true
+      }
+    }
+
+    return isImproving
+  }
+
   slide(path: string, x: number, z: number): boolean {
     if (this.heldPath !== path || !Number.isFinite(x) || !Number.isFinite(z)) {
       return false
@@ -1465,10 +1575,23 @@ export class MechanicsRuntime {
       return true
     }
 
-    if (!this.canSupport(path, target, target)) {
-      this.blockedReasons.set(path, 'unsupported')
+    const canSlide = !snapStep && (settings.movementAxes ?? 'xz') === 'xz'
 
-      return false
+    let isAligning = false
+
+    if (!this.canSupport(path, entity.translation, target)) {
+      const hasLanding = this.canSupport(path, target, target)
+      const corner = canSlide ? this.findSupportSlide(path, entity.translation, target, hasLanding) : undefined
+
+      if (corner) {
+        displacement.set(Vector3.subtract(corner, entity.translation))
+
+        isAligning = hasLanding
+      } else if (!this.canRetreat(path, entity.translation, target)) {
+        this.blockedReasons.set(path, 'unsupported')
+
+        return false
+      }
     }
 
     probe.applyTransform(entity)
@@ -1498,8 +1621,6 @@ export class MechanicsRuntime {
     const position = entity.translation.clone()
 
     let isPushing = false
-
-    const canSlide = !snapStep && (settings.movementAxes ?? 'xz') === 'xz'
 
     // Sweep each leg separately so sliding cannot cut through a second wall or a gap.
     for (let leg = 0; leg < 3; leg++) {
@@ -1546,7 +1667,7 @@ export class MechanicsRuntime {
 
       const destination = Vector3.add(position, displacement)
 
-      if (!this.canSupport(path, position, destination)) {
+      if (!this.canSupport(path, position, destination) && !this.canRetreat(path, position, destination)) {
         this.blockedReasons.set(path, 'unsupported')
 
         return false
@@ -1554,6 +1675,12 @@ export class MechanicsRuntime {
 
       position.set(destination)
       probe.center.add(displacement)
+
+      if (isAligning && !hit && !isPushing) {
+        tangent = Vector3.subtract(target, position)
+      }
+
+      isAligning = false
 
       if (!tangent || isPushing) {
         break

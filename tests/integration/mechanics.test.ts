@@ -591,6 +591,85 @@ describe('Mechanics', () => {
     expect(cell.rotation.y).to.equal(0)
     expect(cell.translation.z).to.equal(1)
   })
+  it('slides along a narrow dock, then crosses it without cutting corners in either direction', async () => {
+    const scene = await createScene()
+    const { mechanics, entities } = scene
+    const deck = (entities.Lift.components.surface as Mechanism).settings
+
+    if (deck.type !== 'support') {
+      throw new Error('Expected deck support')
+    }
+
+    deck.halfSize = [0.55, 1]
+
+    scene.captureSimulationState()
+    expect(mechanics.beginDrag('Cell')).to.equal(true)
+    expect(mechanics.slide('Cell', -1.4, -2.65)).to.equal(true)
+    expect(mechanics.slide('Cell', -1.55, -2.85)).to.equal(true)
+    expect(entities.Cell.translation.x).to.be.closeTo(-1.55, 1e-5)
+    expect(entities.Cell.translation.z).to.be.closeTo(-2.65, 1e-5)
+    expect(mechanics.slide('Cell', -2, -3.5)).to.equal(true)
+    expect(entities.Cell.translation.z).to.be.closeTo(-3.5, 1e-5)
+    expect(mechanics.slide('Cell', -0.9, -2.6)).to.equal(true)
+    expect(entities.Cell.translation.x).to.be.closeTo(-0.9, 1e-5)
+    expect(entities.Cell.translation.z).to.be.closeTo(-2.6, 1e-5)
+  })
+  it('checks each alignment leg for blockers and never bridges an unsupported gap', async () => {
+    const scene = await createScene()
+    const { mechanics, entities } = scene
+
+    entities.Wall.translation.set([-1.25, 0.5, -2.55])
+    scene.captureSimulationState()
+    expect(mechanics.beginDrag('Cube')).to.equal(true)
+    expect(mechanics.slide('Cube', 0, -2.65)).to.equal(true)
+    expect(mechanics.slide('Cube', -2, -4)).to.equal(false)
+    expect(entities.Cube.translation.x).to.equal(0)
+    mechanics.endDrag()
+
+    entities.Lift.translation.z -= 0.01
+    entities.Wall.translation.x = 2
+
+    scene.captureSimulationState()
+    expect(mechanics.beginDrag('Cube')).to.equal(true)
+    expect(mechanics.slide('Cube', -2, -4)).to.equal(false)
+    expect(entities.Cube.translation.x).to.equal(0)
+  })
+  it('lets a stranded box retreat in small steps without increasing overhang or dragging onto a turning deck', async () => {
+    const scene = await createScene()
+    const { mechanics, entities } = scene
+    const motion = (entities.Lift.components.mover as Mechanism).settings
+    const deck = (entities.Lift.components.surface as Mechanism).settings
+
+    if (motion.subtype !== 'transform' || deck.type !== 'support') {
+      throw new Error('Expected a driven deck')
+    }
+
+    entities.Lift.translation.z = -5
+    deck.offset = [0, 1.5]
+    deck.halfSize = [0.55, 0.5]
+    motion.offset = [0, 0, 0]
+    motion.yawOffset = 90
+
+    scene.captureSimulationState()
+    expect(mechanics.beginDrag('Cell')).to.equal(true)
+    expect(mechanics.slide('Cell', -2, -2.9)).to.equal(true)
+    mechanics.endDrag()
+    expect(mechanics.beginDrag('Cube')).to.equal(true)
+    expect(mechanics.slide('Cube', 0, 0)).to.equal(true)
+    mechanics.endDrag()
+    advance(scene, 0.4)
+    expect(mechanics.beginDrag('Cell')).to.equal(true)
+    expect(mechanics.slide('Cell', -2, -3.5)).to.equal(false)
+    expect(mechanics.slide('Cell', -2.2, -2.9)).to.equal(false)
+    expect(mechanics.slide('Cell', -2, -2.95)).to.equal(false)
+    expect(mechanics.slide('Cell', -2, -2.86)).to.equal(true)
+    advance(scene, 1)
+    expect(mechanics.slide('Cell', -2, -2.83)).to.equal(true)
+    expect(mechanics.slide('Cell', -2, -2.85)).to.equal(false)
+    expect(mechanics.slide('Cell', -3.9, -2.82)).to.equal(false)
+    expect(mechanics.slide('Cell', -2, -2.6)).to.equal(true)
+    expect(mechanics.slide('Cell', -2, -2.83)).to.equal(false)
+  })
   it('rotates an offset support around its origin and excludes the hub from drag paths', async () => {
     const scene = await createScene()
     const { Lift: deck, Cell: cell } = scene.entities
