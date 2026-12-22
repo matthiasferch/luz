@@ -54,6 +54,13 @@ uniform struct Light {
 } light;
 
 uniform highp sampler2D boneTexture;
+uniform float revealDepth;
+
+vec4 projectCameraPosition(vec4 position) {
+  position.z -= revealDepth;
+
+  return camera.projectionMatrix * position;
+}
 
 mat4 getBoneMatrix(highp sampler2D palette, int boneIndex) {
   return mat4(

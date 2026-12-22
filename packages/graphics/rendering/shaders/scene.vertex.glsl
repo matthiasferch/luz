@@ -49,7 +49,7 @@ void main() {
   v_tangent = transform.normalMatrix * tangent;
   v_bitangent = transform.normalMatrix * bitangent;
   v_cameraPosition = camera.viewMatrix * v_worldPosition;
-  gl_Position = camera.projectionMatrix * v_cameraPosition;
+  gl_Position = projectCameraPosition(v_cameraPosition);
   v_clipDistance = dot(v_worldPosition, clipPlane);
   v_coordinates = a_coordinates;
   v_lightDirection = light.isDirectional ? light.direction : light.translation - v_worldPosition.xyz;

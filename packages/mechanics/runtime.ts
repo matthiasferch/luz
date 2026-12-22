@@ -1,4 +1,5 @@
 import { PerspectiveCrossing } from './perspective-crossing'
+import type { Occluder } from './perspective-crossing'
 import { WalkPath } from './walk-path'
 import { WalkRoute } from './walk-route'
 import type { Camera } from '@luz/core'
@@ -42,7 +43,7 @@ interface Shipment {
   isReturning: boolean
 }
 
-interface MaterialTarget extends Component {
+interface MaterialTarget extends Component, Occluder {
   readonly materials: Record<string, unknown>
   readonly materialOverrides: Map<string, MaterialOverrides>
 }
@@ -288,6 +289,15 @@ export class MechanicsRuntime {
     }
 
     return correction
+  }
+
+  releaseCrossings(next?: MechanicsRuntime): void {
+    // A local crossing may be masking a model shared by subsequent sets.
+    for (const crossing of this.crossings) {
+      if (!next?.crossings.includes(crossing)) {
+        crossing.reset()
+      }
+    }
   }
 
   updateCrossingView(camera: Camera): void {
@@ -601,6 +611,8 @@ export class MechanicsRuntime {
       }
     }
 
+    const occluders = new Set<string>()
+
     for (const binding of this.bindings) {
       const { settings } = binding
 
@@ -615,10 +627,23 @@ export class MechanicsRuntime {
         throw new Error(`Crossing '${binding.path}' needs two paths with available endpoints`)
       }
 
+      const entity = settings.occluderPath ? this.entities.get(settings.occluderPath) : undefined
+      const occluder = Object.values(entity?.components ?? {}).filter(isMaterialTarget)
+
+      if (settings.occluderPath) {
+        if (!occluder.length || occluders.has(settings.occluderPath)) {
+          throw new Error(`Crossing '${binding.path}' requires a dedicated occluding model`)
+        }
+
+        occluders.add(settings.occluderPath)
+      }
+
       binding.crossing ??= new PerspectiveCrossing(
         settings,
         from.segments[from.segments.length - 1].end,
-        to.segments[0].start
+        to.segments[0].start,
+        occluder,
+        entity
       )
       from.exit = binding.crossing
       to.entry = binding.crossing
@@ -659,6 +684,7 @@ export class MechanicsRuntime {
     this.signalBindings.clear()
     this.interactions.clear()
     this.taps.clear()
+    this.releaseCrossings()
 
     this.walks.length = 0
     this.crossings.length = 0
@@ -977,10 +1003,7 @@ export class MechanicsRuntime {
       binding.entity.translation.set(binding.initialPosition)
       binding.entity.rotation.set(binding.initialRotation)
       binding.walk?.reset()
-
-      if (binding.crossing) {
-        binding.crossing.isAligned = false
-      }
+      binding.crossing?.reset()
 
       if (binding.settings.subtype === 'drag' && !this.getBody(binding.path).isDynamic) {
         this.supports.set(binding.path, binding.settings.surfacePath)

@@ -203,7 +203,38 @@ try {
   renderer.setRenderingSetting('bloom', 'isEnabled', false)
 
   const idleEmission = readEmission()
+  const landing = new Entity()
+  const rearModel = await Model.deserialize(model.serialize())
 
+  rearModel.materialOverrides.set('rim', { emissionMultiplier: 4 })
+
+  landing.components.model = rearModel
+  landing.translation.z = -1
+  scene.entities.landing = landing
+  camera.orthographicHeight = 4
+
+  await resources.prepareScene(scene)
+  scene.update(0)
+  assertCondition(Math.abs(readEmission() - idleEmission) <= 2, 'The front mesh covers the landing')
+
+  model.revealMask = { camera, depthOffset: 1.1 }
+
+  assertCondition(readEmission() > idleEmission + 10, 'The landing remains visible under the overlapping mesh')
+
+  rearModel.isVisible = false
+
+  assertCondition(Math.abs(readEmission() - idleEmission) <= 2, 'The reveal leaves uncovered pixels intact')
+
+  rearModel.isVisible = true
+  model.revealMask = undefined
+
+  assertCondition(Math.abs(readEmission() - idleEmission) <= 2, 'Clearing the reveal restores the front mesh')
+
+  delete scene.entities.landing
+
+  camera.orthographicHeight = 0
+
+  scene.update(0)
   model.materialOverrides.set('rim', {
     blendWeight: 0.5,
     emissionSweep: new Float32Array([2, 2, 2, 0.08]),

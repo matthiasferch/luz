@@ -25,7 +25,7 @@ void main() {
   vec4 worldPosition = transform.modelMatrix * position;
   vec4 cameraPosition = camera.viewMatrix * worldPosition;
 
-  gl_Position = camera.projectionMatrix * cameraPosition;
+  gl_Position = projectCameraPosition(cameraPosition);
   v_shadowCoordinates = vec2(a_coordinates.x, 1.0 - a_coordinates.y);
   v_objectPosition = position.xyz;
   v_clipDistance = dot(worldPosition, clipPlane);

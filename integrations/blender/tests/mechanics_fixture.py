@@ -425,6 +425,20 @@ assert animated == dict(walk_settings, walkAction='Stride', isStepAligned=True)
 assert exporter.build_mechanisms(bridge, paths, node)['perspective']['settings'] == dict(
     type='crossing', subtype='perspective', fromPath='Lower~1Path', toPath='Upper', snapAngle=12, clearance=0.25
 )
+bpy.ops.mesh.primitive_plane_add(size=2, location=(1, 2, 3))
+guide = bpy.context.object
+guide.name = 'Landing Guide'
+guide['luz_preview_only'] = True
+crossing.reveal_surface = guide
+assert_invalid(lambda: exporter.build_mechanisms(bridge, paths, node), 'both a reveal surface')
+crossing.occluder = cell
+bpy.context.view_layer.update()
+projection = exporter.build_mechanisms(bridge, paths, node)['perspective']['settings']
+assert projection['occluderPath'] == 'Cell~1A~0B'
+assert projection['revealSurface'] == [[0, 3, -1], [2, 3, -1], [2, 3, -3], [0, 3, -3]]
+guide.data.vertices[0].co.z += 0.5
+assert_invalid(lambda: exporter.build_mechanisms(bridge, paths, node), 'planar convex quad')
+guide.data.vertices[0].co.z -= 0.5
 assert [item[0] for item in exporter.signal_outputs(walk)] == ['active', 'step']
 alignment = bpy.context.scene.luz_signals.add()
 alignment.name = 'alignment'
@@ -481,6 +495,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert bpy.data.objects['Traveler'].luz_mechanisms['walk'].walk_path.name == 'Lower/Path'
     link = bpy.data.objects['Bridge'].luz_mechanisms['perspective']
     assert link.from_path.name == 'Lower/Path' and link.to_path.name == 'Upper'
+    assert link.reveal_surface.name == 'Landing Guide' and link.occluder.name == 'Cell/A~B'
     assert bpy.context.scene.luz_signals['alignment'].output == 'crossing'
     assert not bpy.context.scene.luz_sets
     restored_drag = bpy.data.objects['Cell/A~B'].luz_mechanisms['drag']

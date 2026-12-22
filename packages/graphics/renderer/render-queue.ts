@@ -125,6 +125,7 @@ export class RenderQueue {
     executeRenderPass(backend, { ...queueContext, pipeline, overrideStates }, () => {
       let submittedPrimitiveCount = 0
       let activeProgram: Program | null = null
+      let activeReveal: number | undefined
 
       const bindContext = (program: Program): void => {
         if (activeProgram === program) {
@@ -147,6 +148,7 @@ export class RenderQueue {
         }
 
         activeProgram = program
+        activeReveal = undefined
       }
 
       for (const { transform, model, uniforms, meshes } of this.batches) {
@@ -167,6 +169,17 @@ export class RenderQueue {
           const program = pipeline.resolveProgram?.(material) ?? pipeline.program!
 
           bindContext(program)
+
+          if (program?.uniforms?.revealDepth) {
+            const mask = model.source.revealMask
+            const revealDepth = mask && mask.camera === queueContext.camera ? mask.depthOffset : 0
+
+            if (activeReveal !== revealDepth) {
+              backend.bindUniforms(program, { revealDepth })
+
+              activeReveal = revealDepth
+            }
+          }
 
           backend.cullMode = material.isDoubleSided ? 'none' : (overrideStates?.cullMode ?? pipeline.cullMode)
 

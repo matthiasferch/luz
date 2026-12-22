@@ -1,5 +1,6 @@
 import { expect } from 'chai'
 import { Camera } from '@luz/core'
+import type { Model } from '@luz/graphics'
 import { Scene } from '@luz/scene'
 import { Matrix4, Quaternion, Vector3 } from '@luz/math'
 import type { CrossingMechanic, InteractionMechanic, MechanismSettings, SignalReference, Tuple3 } from '@luz/formats'
@@ -52,6 +53,7 @@ const createWalk = async (options: RouteOptions = {}) => {
     entities: {
       Walker: { components: { walk: createMechanic(settings) } },
       Marker: {},
+      Pillar: { components: { mesh: { type: 'model' } } },
       ...(options.crossing === false
         ? {}
         : {
@@ -168,6 +170,109 @@ describe('Walk interaction', () => {
     expect(mechanics.walkTo(camera, 0, 0)).to.equal(true)
     mechanics.update(30)
     expect(actor.translation.xyz).to.deep.equal([0, 0, -2])
+  })
+  it('keeps the guide in front through the overlap without widening the snap or opening the route', async () => {
+    const crossing: Partial<CrossingMechanic> = {
+      occluderPath: 'Pillar',
+      revealSurface: [
+        [0, -1, 0],
+        [-2, -1, 0],
+        [-2, 1, 0],
+        [0, 1, 0]
+      ]
+    }
+    const { scene, camera, mechanics, read, setView } = await createWalk({
+      crossing,
+      upper: [
+        [0, 0, 3],
+        [2, 0, 3]
+      ]
+    })
+    const pillar = scene.entities.Pillar.components.mesh as Model
+
+    const range = (10 * Math.PI) / 180
+
+    setView(-1.6 * range)
+    expect(pillar.revealMask).to.equal(undefined)
+    setView(-0.25 * range)
+    expect(pillar.revealMask!.depthOffset).to.be.closeTo(1.5, 0.03)
+
+    for (const yaw of [0, 0.5 * range, 2 * range, 3 * range, 2 * range, 0]) {
+      setView(yaw)
+      expect(read('aligned')).to.equal(yaw === 0)
+      expect(pillar.revealMask?.camera).to.equal(camera)
+      expect(pillar.revealMask!.depthOffset * Math.cos(yaw)).to.be.greaterThan(3)
+      expect(mechanics.getCrossingSnap(yaw, 0) !== undefined).to.equal(Math.abs(yaw) <= range)
+    }
+
+    setView(5 * range)
+    expect(pillar.revealMask).to.equal(undefined)
+    setView(2 * Math.PI)
+    expect(read('aligned')).to.equal(true)
+    expect(pillar.revealMask!.depthOffset).to.be.greaterThan(3)
+    expect(pillar.serialize()).not.to.have.property('revealMask')
+    setView(Math.PI)
+    expect(pillar.revealMask).to.equal(undefined)
+    setView(0)
+    mechanics.reset()
+    expect(pillar.revealMask).to.equal(undefined)
+
+    camera.orthographicHeight = 0
+
+    setView(0)
+    expect(pillar.revealMask).to.equal(undefined)
+  })
+  it('clears a local crossing from a shared occluder only when the set switch succeeds', async () => {
+    const scene = await Scene.deserialize({
+      entities: { Pillar: { components: { mesh: { type: 'model' } } } },
+      initialSet: 'one',
+      sets: {
+        one: {
+          name: 'One',
+          entities: {
+            Lower: createPath([
+              [-2, 0, 0],
+              [0, 0, 0]
+            ]),
+            Upper: createPath([
+              [0, 0, 3],
+              [2, 0, 3]
+            ]),
+            Bridge: createCrossing('Lower', 'Upper', {
+              occluderPath: 'Pillar',
+              revealSurface: [
+                [0, -1, 0],
+                [-2, -1, 0],
+                [-2, 1, 0],
+                [0, 1, 0]
+              ]
+            })
+          }
+        },
+        two: { name: 'Two', entities: {} }
+      }
+    })
+    const camera = new Camera()
+    const pillar = scene.entities.Pillar.components.mesh as Model
+
+    camera.orthographicHeight = 6
+
+    scene.mechanics.updateCrossingView(camera)
+    expect(pillar.revealMask?.camera).to.equal(camera)
+
+    scene.onPrepareSet = async () => {
+      throw new Error('missing mesh')
+    }
+
+    const error = await scene.activateSet('two').catch((reason: Error) => reason)
+
+    expect(error).to.have.property('message', 'missing mesh')
+    expect(pillar.revealMask?.camera).to.equal(camera)
+
+    scene.onPrepareSet = undefined
+
+    await scene.activateSet('two')
+    expect(pillar.revealMask).to.equal(undefined)
   })
   it('exposes alignment and traversal only on their own crossing', async () => {
     const { mechanics } = await createWalk()
@@ -353,6 +458,29 @@ describe('Walk interaction', () => {
       { walk: { markerPath: 'Unknown' } },
       { walk: { path: 'Marker' } },
       { crossing: { snapAngle: 90 } },
+      { crossing: { occluderPath: 'Pillar' } },
+      {
+        crossing: {
+          occluderPath: 'Missing',
+          revealSurface: [
+            [0, 0, 0],
+            [1, 0, 0],
+            [1, 1, 0],
+            [0, 1, 0]
+          ]
+        }
+      },
+      {
+        crossing: {
+          occluderPath: 'Pillar',
+          revealSurface: [
+            [0, 0, 0],
+            [1, 0, 0],
+            [2, 0, 0],
+            [0, 1, 0]
+          ]
+        }
+      },
       { crossing: { fromPath: 'Upper' } },
       { crossing: { toPath: 'Unknown' } },
       { crossing: { clearance: 2 } }

@@ -918,7 +918,7 @@ try {
   gl.bindFramebuffer(gl.FRAMEBUFFER, target)
   gl.drawBuffers([gl.COLOR_ATTACHMENT0])
 
-  const glassVertex = `#version 300 es
+  const surfaceVertex = `#version 300 es
     out vec2 v_coordinates;
     out vec3 v_normal, v_tangent, v_bitangent;
     out vec3 v_objectPosition;
@@ -933,29 +933,15 @@ try {
       v_cameraPosition = vec4(0,0,-1,1); v_worldPosition = vec4(0,0,0,1); v_clipDistance = 1.0;
     }`
   const headers = `${definitions}\n${uniforms}\n${reconstruct}\n${depthReconstruction}\n${upsampling}\n${physicallyBasedRendering}\n${materialGraph}\n`
-  const ambientVertex = `#version 300 es
-    out vec2 v_coordinates;
-    out vec3 v_normal, v_tangent, v_bitangent;
-    out vec4 v_cameraPosition, v_worldPosition;
-    out vec3 v_objectPosition;
-    out float v_clipDistance;
-    void main() {
-      vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-      gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-      v_coordinates = vec2(0.5); v_normal = vec3(0,0,1);
-      v_tangent = vec3(1,0,0); v_bitangent = vec3(0,1,0);
-      v_objectPosition = vec3(0.5);
-      v_cameraPosition = vec4(0,0,-1,1); v_worldPosition = vec4(0,0,0,1); v_clipDistance = 1.0;
-    }`
   const ambientProgram = createProgram(
-    ambientVertex,
+    surfaceVertex,
     `${definitions}\n${uniforms}\n${physicallyBasedRendering}\n${materialGraph}\n${await load('ambient.fragment.glsl')}`
   )
 
   messages.push('PASS full ambient reflection shader compiles with mapped normals and PBR visibility')
   gl.deleteProgram(ambientProgram)
 
-  const glassProgram = createProgram(glassVertex, headers + (await load('transmission.fragment.glsl')))
+  const glassProgram = createProgram(surfaceVertex, headers + (await load('transmission.fragment.glsl')))
 
   gl.useProgram(glassProgram)
 

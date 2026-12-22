@@ -267,6 +267,45 @@ describe('JSON schemas', () => {
       await assert.rejects(Scene.deserialize(copy))
     }
   })
+  it('round-trips optional crossing guides and requires the matching occluder', async () => {
+    const validate = ajv.getSchema('mechanism.schema.json')
+    const { Mechanism } = require('@luz/mechanics')
+
+    const crossing = {
+      type: 'crossing',
+      subtype: 'perspective',
+      fromPath: 'A',
+      toPath: 'B',
+      clearance: 1,
+      snapAngle: 12
+    }
+    const revealSurface = [
+      [0, 0, 0],
+      [1, 0, 0],
+      [1, 0, 1],
+      [0, 0, 1]
+    ]
+    const occluderPath = 'Support'
+
+    for (const settings of [crossing, { ...crossing, revealSurface, occluderPath }]) {
+      const document = { type: 'mechanism', schemaVersion: 4, settings }
+
+      assert.ok(validate(document), ajv.errorsText(validate.errors))
+      assert.deepEqual((await Mechanism.deserialize(document)).serialize(), document)
+    }
+
+    for (const fields of [
+      { revealSurface },
+      { occluderPath },
+      { revealSurface: revealSurface.slice(1), occluderPath }
+    ]) {
+      const document = { type: 'mechanism', schemaVersion: 4, settings: { ...crossing, ...fields } }
+
+      assert.equal(validate(document), false)
+
+      await assert.rejects(Mechanism.deserialize(document))
+    }
+  })
   it('validates clips and terminal audio actuators', () => {
     const sound = ajv.getSchema('sound.schema.json')
     const mechanism = ajv.getSchema('mechanism.schema.json')

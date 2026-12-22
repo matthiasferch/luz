@@ -499,6 +499,8 @@ export class Scene extends Serializable {
         Object.assign(this[field], candidate[field])
       }
 
+      this.currentMechanics.releaseCrossings(candidate.mechanics)
+
       this.currentMechanics = candidate.mechanics
       this.simulationState = candidate.simulationState
 

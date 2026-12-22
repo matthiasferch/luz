@@ -297,6 +297,50 @@ describe('RenderQueue', () => {
       'lighting far 9'
     ])
   })
+  it('restricts a reveal to its model and camera even when the program is shared with shadow draws', () => {
+    const queue = new RenderQueue()
+    const pipeline = new RenderPipeline({ vertexShader: '', fragmentShader: '' })
+    const camera = new Camera()
+    const column = new Model()
+    const draws: number[] = []
+    const target = { width: 1, height: 1 }
+
+    let depthOffset = -1
+
+    const backend = createDouble<RenderBackend>({
+      bindTarget() {},
+
+      bindPipeline() {},
+
+      resetMaterialBinding() {},
+
+      bindCameraUniforms() {},
+
+      bindUniforms(_program, values) {
+        depthOffset = (values as { revealDepth: number }).revealDepth
+      },
+
+      render() {
+        draws.push(depthOffset)
+      },
+      statistics: { submittedPrimitiveCount: 0 }
+    })
+
+    pipeline.program = createDouble<Program>({ uniforms: { revealDepth: {} } })
+    column.revealMask = { camera, depthOffset: 1 }
+
+    for (const source of [column, new Model(), column]) {
+      queue.batches.push({
+        transform: new Transform(),
+        model: createDouble<RenderModel>({ source, primitives: { wall: { material: {} } } })
+      })
+    }
+
+    queue.render(backend, pipeline, { camera, target })
+    queue.render(backend, pipeline, { camera: new Light().shadowCameras[0], target })
+    queue.render(backend, pipeline, { camera: new Camera(), target })
+    expect(draws).to.deep.equal([1, 0, 1, 0, 0, 0, 0, 0, 0])
+  })
   it('binds transient uniforms for each render batch', () => {
     const renderedUniforms: unknown[] = []
     const backend = createDouble<RenderBackend>({

@@ -50,5 +50,5 @@ void main() {
   v_coordinates = a_coordinates;
   v_currentClipPosition = currentViewProjectionMatrix * v_worldPosition;
   v_previousClipPosition = previousViewProjectionMatrix * previousModelMatrix * previousPosition;
-  gl_Position = camera.projectionMatrix * v_cameraPosition;
+  gl_Position = projectCameraPosition(v_cameraPosition);
 }

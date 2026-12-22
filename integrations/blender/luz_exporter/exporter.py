@@ -4260,6 +4260,19 @@ def resolve_path_object(obj, paths):
     return resolve_mechanism_path(obj, paths)
 
 
+def build_reveal_surface(obj):
+    if obj.type != 'MESH' or len(obj.data.polygons) != 1 or len(obj.data.polygons[0].vertices) != 4:
+        raise RuntimeError('Reveal surface must have a single quad')
+    corners = [obj.matrix_world @ obj.data.vertices[index].co for index in obj.data.polygons[0].vertices]
+    edges = [b - a for a, b in zip(corners, corners[1:] + corners[:1])]
+    normal = edges[0].cross(-edges[-1]).normalized()
+    if abs(normal.dot(edges[1])) > 1e-5 or any(
+        a.cross(b).dot(normal) < 1e-7 for a, b in zip(edges, edges[1:] + edges[:1])
+    ):
+        raise RuntimeError('Reveal surface must be a planar convex quad')
+    return [[round5(p.x), round5(p.z), round5(-p.y)] for p in corners]
+
+
 def build_path_points(obj):
     if obj.type != 'CURVE' or len(obj.data.splines) != 1:
         raise RuntimeError(f"Path '{obj.name}' needs one open poly spline")
@@ -4553,6 +4566,15 @@ def build_mechanisms(obj, paths, node):
             )
             if settings.from_path == settings.to_path:
                 raise RuntimeError(f"Crossing '{obj.name}' requires two distinct paths")
+            if settings.reveal_surface or settings.occluder:
+                if not settings.reveal_surface or not settings.occluder or settings.occluder.type != 'MESH':
+                    raise RuntimeError(f"Crossing '{obj.name}' needs both a reveal surface and an occluder mesh")
+                if settings.reveal_surface == settings.occluder:
+                    raise RuntimeError('The reveal surface and occluder must be distinct')
+                behavior.update(
+                    revealSurface=build_reveal_surface(settings.reveal_surface),
+                    occluderPath=resolve_mechanism_path(settings.occluder, paths),
+                )
         elif behavior_subtype == 'walk':
             if obj.rigid_body:
                 raise RuntimeError(f"Walker '{obj.name}' cannot have a rigid body")
@@ -5222,6 +5244,20 @@ class LuzMechanicsSettings(PropertyGroup):
     to_path: PointerProperty(
         name='To path', type=bpy.types.Object, poll=is_path_object, description='Use the first point of this path'
     )
+    reveal_surface: PointerProperty(
+        name='Reveal surface',
+        type=bpy.types.Object,
+        poll=lambda self, obj: obj.type == 'MESH'
+        and len(obj.data.polygons) == 1
+        and len(obj.data.polygons[0].vertices) == 4,
+        description='A flat quad defining the span of the starting landing to keep visible as the camera turns',
+    )
+    occluder: PointerProperty(
+        name='Occluder',
+        type=bpy.types.Object,
+        poll=lambda self, obj: obj.type == 'MESH',
+        description='Draw this mesh behind the starting landing during the overlap, without changing its shadows',
+    )
     walk_speed: FloatProperty(name='Speed', default=1.6, min=0.001, unit='VELOCITY')
     step_length: FloatProperty(name='Step length', default=0.48, min=0.001, subtype='DISTANCE')
     pick_radius: FloatProperty(name='Tap radius', default=0.75, min=0.001, subtype='DISTANCE')
@@ -5527,7 +5563,7 @@ class OBJECT_PT_luz_mechanics(Panel):
                     except RuntimeError as error:
                         box.label(text=str(error), icon='ERROR')
             elif behavior_type == 'crossing':
-                for field in ('from_path', 'to_path', 'snap_angle', 'clearance'):
+                for field in ('from_path', 'to_path', 'snap_angle', 'clearance', 'reveal_surface', 'occluder'):
                     box.prop(settings, field)
             elif behavior_subtype == 'walk':
                 for field in (

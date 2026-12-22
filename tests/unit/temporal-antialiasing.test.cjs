@@ -27,7 +27,7 @@ describe('Motion vectors and temporal antialiasing', () => {
   })
   it('uses an eight-sample Halton jitter without treating it as scene motion', () => {
     assert.match(motionVertex, /v_currentClipPosition = currentViewProjectionMatrix \* v_worldPosition/)
-    assert.match(motionVertex, /gl_Position = camera\.projectionMatrix \* v_cameraPosition/)
+    assert.match(motionVertex, /gl_Position = projectCameraPosition\(v_cameraPosition\)/)
   })
   it('rejects disoccluded history and clips valid history to the current neighborhood', () => {
     assert.match(temporalShader, /previousTextureCoordinates = textureCoordinates - velocity/)

@@ -1,5 +1,5 @@
 // Avoid the graphics barrel: loaders import core, and decorators need these classes immediately.
-import type { MaterialOverrides } from '@luz/core'
+import type { MaterialOverrides, RevealMask } from '@luz/core'
 import { Component, Transform } from '@luz/core'
 import { GeometryReference } from '@luz/formats'
 import type { AnimationReferences, SkeletalDocument } from '@luz/formats'
@@ -23,6 +23,8 @@ export class Model extends Component {
   readonly type = 'model'
   readonly timestep: Component.Timestep = 'variable'
   readonly materialOverrides = new Map<string, MaterialOverrides>()
+
+  revealMask?: RevealMask
 
   @Serialize()
   isVisible: boolean = true

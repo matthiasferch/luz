@@ -127,6 +127,7 @@ export {
 export type {
   AnimationTransition,
   MaterialOverrides,
+  RevealMask,
   MixOptions,
   Playback,
   PlaybackController,

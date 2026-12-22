@@ -16,6 +16,7 @@ const ambientShader = read('rendering/shaders/ambient.fragment.glsl')
 const lightingShader = read('rendering/shaders/physically-based-lighting.fragment.glsl')
 const compositeShader = read('rendering/shaders/composite.fragment.glsl')
 const depthVertexShader = read('rendering/shaders/depth.vertex.glsl')
+const uniforms = read('rendering/shaders/common/uniforms.glsl')
 
 describe('Screen-space ambient occlusion', () => {
   it('establishes opaque depth before ambient shading and AO evaluation', () => {
@@ -23,7 +24,8 @@ describe('Screen-space ambient occlusion', () => {
     assert.equal(flow.pipelines.ambient.depthTest, 'equal')
     assert.equal(flow.pipelines.ambient.depthMask, false)
     assert.match(depthVertexShader, /cameraPosition = camera\.viewMatrix \* worldPosition/)
-    assert.match(depthVertexShader, /camera\.projectionMatrix \* cameraPosition/)
+    assert.match(depthVertexShader, /gl_Position = projectCameraPosition\(cameraPosition\)/)
+    assert.match(uniforms, /position\.z -= revealDepth;\s+return camera\.projectionMatrix \* position/)
   })
   it('uses half-resolution horizon sampling with tunable range and thickness', () => {
     assert.match(ambientOcclusionShader, /calculateHorizonOcclusion/)

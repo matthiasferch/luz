@@ -118,6 +118,16 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
       requireNumber('snapAngle')
       requireNumber('clearance')
 
+      if ('revealSurface' in data || 'occluderPath' in data) {
+        requirePath('occluderPath')
+        fields.add('revealSurface')
+        validateRoute(data.revealSurface)
+
+        if (data.revealSurface.length !== 4) {
+          throw new Error('A reveal surface requires four corners')
+        }
+      }
+
       if ((data.snapAngle as number) > 45 || data.fromPath === data.toPath) {
         throw new Error('Invalid crossing paths or snap angle')
       }

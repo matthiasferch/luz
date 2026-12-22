@@ -80,11 +80,18 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["type", "subtype", "fromPath", "toPath", "snapAngle", "clearance"],
+          "dependencies": { "revealSurface": ["occluderPath"], "occluderPath": ["revealSurface"] },
           "properties": {
             "type": { "const": "crossing" },
             "subtype": { "const": "perspective" },
             "fromPath": { "type": "string", "minLength": 1 },
             "toPath": { "type": "string", "minLength": 1 },
+            "occluderPath": { "type": "string", "minLength": 1 },
+            "revealSurface": {
+              "allOf": [{ "$ref": "#/definitions/route" }],
+              "minItems": 4,
+              "maxItems": 4
+            },
             "snapAngle": { "type": "number", "minimum": 0, "maximum": 45 },
             "clearance": { "type": "number", "minimum": 0 }
           }

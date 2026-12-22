@@ -231,6 +231,7 @@
   "RenderingSettings: type",
   "ResolvedMeshGeometry: type",
   "ResourceOptions: type",
+  "RevealMask: type",
   "RigidPose: type",
   "RotationKeyframe: value",
   "SCREEN_REFLECTION_QUALITY: value",
