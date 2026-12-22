@@ -43,10 +43,29 @@ function validateAtmosphere(value: unknown): void {
       }
     }
 
-    requireColor('color')
-
     switch (layer) {
+      case 'viewportAnchor': {
+        fields.add('translation')
+        fields.add('rotation')
+
+        const { translation, rotation } = data
+
+        if (
+          !Array.isArray(translation) ||
+          translation.length !== 3 ||
+          !translation.every(Number.isFinite) ||
+          !Array.isArray(rotation) ||
+          rotation.length !== 4 ||
+          !rotation.every(Number.isFinite) ||
+          !rotation.some((value) => value !== 0)
+        ) {
+          throw new Error('Invalid atmosphere viewport anchor')
+        }
+
+        break
+      }
       case 'aurora':
+        requireColor('color')
         requireColor('secondaryColor')
         requireNumber('intensity', 0)
         requireNumber('rotation')
@@ -54,10 +73,12 @@ function validateAtmosphere(value: unknown): void {
         requireNumber('speed')
         break
       case 'stardust':
+        requireColor('color')
         requireNumber('density', 0, 1)
         requireNumber('speed')
         break
       case 'heightFog':
+        requireColor('color')
         requireNumber('depth', Number.MIN_VALUE)
         requireNumber('height')
         requireNumber('opacity', 0, 1)

@@ -275,8 +275,57 @@ try {
     'The aurora moves with frame time'
   )
 
+  const startingRotation = view.rotation.clone()
+  const viewportAnchor = { translation: [0, 0, 0], rotation: [0, 0, 0, 1] }
+
+  model.isVisible = false
+  scene.atmosphere.stardust = { color: [1, 1, 1], density: 0.8, speed: 1 }
+  scene.atmosphere.heightFog = { height: -0.1, depth: 6, opacity: 0.9, backgroundDistance: 12, color: [0.2, 0.3, 1] }
+
+  for (const height of [0, 21]) {
+    camera.orthographicHeight = height
+
+    view.rotation.copyFrom(startingRotation)
+
+    view.translation.z = 0
+    scene.atmosphere.viewportAnchor = viewportAnchor
+
+    scene.update(0)
+    readEmission(1)
+
+    const anchoredSky = unlitPixels.slice()
+
+    view.rotation.copyFrom(Quaternion.multiply(Quaternion.setFromAxisAngle(Vector3.createUp(), 1), startingRotation))
+
+    view.translation.z = 3
+
+    scene.update(0)
+    readEmission(1)
+    assertCondition(
+      anchoredSky.every((value, index) => value === unlitPixels[index]),
+      'The backdrop stays fixed during camera motion'
+    )
+    readEmission(9)
+    assertCondition(
+      anchoredSky.some((value, index) => Math.abs(value - unlitPixels[index]) > 10),
+      'The anchored sky still animates'
+    )
+    delete scene.atmosphere.viewportAnchor
+    readEmission(1)
+    assertCondition(
+      anchoredSky.some((value, index) => Math.abs(value - unlitPixels[index]) > 10),
+      'Removing the anchor restores world-space sampling'
+    )
+  }
+
+  view.rotation.copyFrom(startingRotation)
+
+  view.translation.z = 0
+  camera.orthographicHeight = 0
+  model.isVisible = true
   scene.atmosphere = undefined
 
+  scene.update(0)
   assertCondition(Math.abs(readEmission() - idleEmission) <= 1, 'Clearing the atmosphere restores the unmodified frame')
   model.materialOverrides.set('rim', { emissionMultiplier: 4 })
   assertCondition(readEmission() > idleEmission + 10, 'The emission multiplier brightens the compiled material')

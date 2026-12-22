@@ -333,11 +333,18 @@ world.luz.enable_aurora = True
 world.luz.aurora_elevation = math.radians(-18)
 aurora_only = exporter.export_atmosphere(world)
 assert list(aurora_only) == ['aurora'] and aurora_only['aurora']['elevation'] == -18
+world.luz.align_to_viewport = True
+assert_invalid(lambda: exporter.export_atmosphere(world), 'active scene camera')
+bpy.ops.object.camera_add(location=(1, 2, 3), rotation=(math.pi / 2, 0, 0))
+bpy.context.scene.camera = bpy.context.object
+bpy.context.view_layer.update()
 world.luz.enable_height_fog = True
 world.luz.enable_stardust = True
 world.luz.fog_height = -3
 world.luz.stardust_speed = 0.25
-atmosphere = exporter.export_atmosphere(world)
+atmosphere = exporter.export_atmosphere(world, bpy.context.scene.camera)
+assert atmosphere['viewportAnchor']['translation'] == [1, 3, -2]
+assert all(abs(a - b) < 1e-6 for a, b in zip(atmosphere['viewportAnchor']['rotation'], [0, 0, 0, 1], strict=True))
 assert atmosphere['heightFog']['height'] == -3 and atmosphere['stardust']['speed'] == 0.25
 assert authored_glow['activationDuration'] == 0.25 and authored_glow['easing'] == 'easeOut'
 assert authored_glow['activeBaseColor'] == [0.25, 0.5, 0]
@@ -512,7 +519,7 @@ with tempfile.TemporaryDirectory() as directory:
     restored_glow = bpy.data.objects['Lift Strip'].luz_mechanisms['glow']
     assert restored_glow.material == bpy.data.materials['Cyan Border']
     assert restored_glow.enable_emission_sweep and restored_glow.sweep_center == 0
-    assert exporter.export_atmosphere(bpy.context.scene.world) == atmosphere
+    assert exporter.export_atmosphere(bpy.context.scene.world, bpy.context.scene.camera) == atmosphere
     assert restored_glow.active_emission_multiplier == 6
     assert restored_glow.activation_duration == 0.25 and restored_glow.easing == 'easeOut'
     restored_motion = bpy.data.objects['Lift'].luz_mechanisms['motion']

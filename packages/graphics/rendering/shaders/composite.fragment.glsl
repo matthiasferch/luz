@@ -28,6 +28,7 @@ uniform float bloomIntensity;
 uniform bool isCubeSkyEnabled;
 uniform bool isVolumetricLightVisualized;
 
+uniform mat4 backgroundReconstructionMatrix;
 uniform bool isAtmosphereEnabled;
 uniform vec4 auroraColor;
 uniform vec4 auroraSecondaryColor;
@@ -86,8 +87,8 @@ float sampleStardust(float longitude, float latitude) {
 }
 
 vec3 sampleSky(vec2 textureCoordinates) {
-  vec4 worldFar = reconstructPosition(camera.reconstructionMatrix, textureCoordinates, 1.0);
-  mat4 inverseView = camera.reconstructionMatrix * camera.projectionMatrix;
+  vec4 worldFar = reconstructPosition(backgroundReconstructionMatrix, textureCoordinates, 1.0);
+  mat4 inverseView = backgroundReconstructionMatrix * camera.projectionMatrix;
   vec4 cameraWorld = inverseView * vec4(0.0, 0.0, 0.0, 1.0);
   vec3 direction = normalize(worldFar.xyz - cameraWorld.xyz);
   float rotationCosine = cos(environmentRotation);
@@ -133,8 +134,8 @@ vec3 sampleScene(vec2 textureCoordinates) {
 
   if (isAtmosphereEnabled && heightFogColor.a > 0.0) {
     // A common background plane keeps wisps continuous across sky and column silhouettes.
-    vec3 nearPoint = reconstructPosition(camera.reconstructionMatrix, textureCoordinates, 0.0).xyz;
-    vec3 farPoint = reconstructPosition(camera.reconstructionMatrix, textureCoordinates, 1.0).xyz;
+    vec3 nearPoint = reconstructPosition(backgroundReconstructionMatrix, textureCoordinates, 0.0).xyz;
+    vec3 farPoint = reconstructPosition(backgroundReconstructionMatrix, textureCoordinates, 1.0).xyz;
     float fraction = (heightFogSettings.z - camera.clipPlanes.x) / (camera.clipPlanes.y - camera.clipPlanes.x);
     vec3 backdrop = mix(nearPoint, farPoint, clamp(fraction, 0.0, 1.0));
     float height = isSky ? backdrop.y : reconstructPosition(camera.reconstructionMatrix, textureCoordinates, depth).y;

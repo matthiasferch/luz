@@ -5,6 +5,8 @@ import type { Tuple4, Tuple3 } from './tuples'
 
 /** Optional layers rendered in linear light. Colors are linear RGB, angles are in degrees. */
 export interface AtmosphereDefinition {
+  /** Fixed view-to-world pose for the backdrop. Local -Z looks forward and +Y points up. */
+  viewportAnchor?: { translation: Tuple3; rotation: Tuple4 }
   aurora?: {
     color: Tuple3
     secondaryColor: Tuple3

@@ -1,5 +1,5 @@
 import type { AtmosphereDefinition } from '@luz/formats'
-import { Vector2, Vector3, Vector4 } from '@luz/math'
+import { Matrix4, Quaternion, Vector2, Vector3, Vector4 } from '@luz/math'
 import type { Camera } from '@luz/core'
 import { Transform } from '@luz/core'
 import type { FrameRenderer } from '../renderer/frame-renderer'
@@ -63,6 +63,28 @@ export class PostProcessing {
   constructor(private readonly context: EffectContext) {}
 
   private frame!: EffectFrame
+
+  private readonly backgroundTranslation = new Vector3()
+  private readonly backgroundRotation = new Quaternion()
+  private readonly backgroundPose = new Matrix4()
+  private readonly backgroundReconstruction = new Matrix4()
+
+  private getBackgroundReconstruction(anchor?: AtmosphereDefinition['viewportAnchor']): Matrix4 {
+    const { camera } = this.frame
+
+    if (!anchor) {
+      return camera.reconstructionMatrix
+    }
+
+    // Use the authored view with the live projection so resizing still frames the sky correctly.
+    this.backgroundTranslation.set(anchor.translation)
+    this.backgroundRotation.set(anchor.rotation)
+    this.backgroundRotation.normalize()
+    Matrix4.createTransform(this.backgroundTranslation, this.backgroundRotation, origin.scale, this.backgroundPose)
+    camera.projectionMatrix.invert(this.backgroundReconstruction)
+
+    return Matrix4.multiply(this.backgroundPose, this.backgroundReconstruction, this.backgroundReconstruction)
+  }
 
   private readonly atmosphereUniforms = {
     isAtmosphereEnabled: true,
@@ -132,6 +154,7 @@ export class PostProcessing {
       isScreenOcclusionVisualized,
       isVolumetricLightingEnabled
     } = options
+    const atmosphere = isDebugViewActive ? undefined : this.frame.atmosphere
     const compositeQueue = this.context.frameRenderer.ensureQueue('composite')
 
     compositeQueue.batches.length = 0
@@ -193,7 +216,8 @@ export class PostProcessing {
       target: this.context.targets.linearSceneTarget,
       uniforms: {
         ...compositeStageUniforms,
-        ...this.getAtmosphereUniforms(isDebugViewActive ? undefined : this.frame.atmosphere),
+        ...this.getAtmosphereUniforms(atmosphere),
+        backgroundReconstructionMatrix: this.getBackgroundReconstruction(atmosphere?.viewportAnchor),
         isDepthOfFieldEnabled: false,
         isBloomEnabled: false
       }

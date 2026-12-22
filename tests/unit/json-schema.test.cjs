@@ -63,7 +63,15 @@ describe('JSON schemas', () => {
     const stardust = { color, density: 0.2, speed: 0 }
     const heightFog = { color, height: -4, depth: 8, opacity: 0.85, backgroundDistance: 20 }
 
-    for (const atmosphere of [{ aurora }, { stardust }, { heightFog }, { aurora, stardust, heightFog }]) {
+    const viewportAnchor = { translation: [-1, 2, 0], rotation: [0, 0, 0, 1] }
+
+    for (const atmosphere of [
+      { aurora },
+      { stardust },
+      { heightFog },
+      { viewportAnchor },
+      { viewportAnchor, aurora, stardust, heightFog }
+    ]) {
       const document = { entities: {}, atmosphere }
 
       assert.ok(validate(document), ajv.errorsText(validate.errors))
@@ -75,6 +83,9 @@ describe('JSON schemas', () => {
     }
 
     for (const atmosphere of [
+      { viewportAnchor: { ...viewportAnchor, translation: [1, 2] } },
+      { viewportAnchor: { ...viewportAnchor, rotation: [0, 0, 0, 0] } },
+      { viewportAnchor: { ...viewportAnchor, scale: [1, 1, 1] } },
       { aurora: { ...aurora, elevation: -91 } },
       { stardust: { ...stardust, color: [2, 1, 1] } },
       { stardust: { ...stardust, density: 1.01 } },

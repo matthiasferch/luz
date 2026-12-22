@@ -49,6 +49,21 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "viewportAnchor": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["translation", "rotation"],
+          "properties": {
+            "translation": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+            "rotation": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": { "type": "number" },
+              "contains": { "not": { "const": 0 } }
+            }
+          }
+        },
         "aurora": {
           "type": "object",
           "additionalProperties": false,

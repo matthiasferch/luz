@@ -3977,7 +3977,7 @@ def _export_luz_scene(
     environment = export_world_environment(context.scene.world, writer.filepath)
     if environment:
         scene_data['environment'] = environment
-    atmosphere = export_atmosphere(context.scene.world)
+    atmosphere = export_atmosphere(context.scene.world, context.scene.camera)
     if atmosphere:
         scene_data['atmosphere'] = atmosphere
     write_export_status(writer.filepath, 'Finalizing Blender export')
@@ -5901,11 +5901,20 @@ class LuzActionSettings(PropertyGroup):
     )
 
 
-def export_atmosphere(world):
+def export_atmosphere(world, camera=None):
     settings = getattr(world, 'luz', None)
     atmosphere = {}
     if not settings:
         return atmosphere
+    if settings.align_to_viewport:
+        if camera is None:
+            raise RuntimeError('Set an active scene camera to align the background to the viewport')
+        # The sky uses view axes directly, with no entity-space camera correction.
+        pose = mathutils.Matrix(transformation_matrix).to_4x4() @ camera.matrix_world
+        rotation = pose.to_quaternion()
+        atmosphere['viewportAnchor'] = dict(
+            translation=list(pose.translation), rotation=[rotation.x, rotation.y, rotation.z, rotation.w]
+        )
     if settings.enable_aurora:
         atmosphere['aurora'] = dict(
             color=list(settings.aurora_color),
@@ -5931,6 +5940,10 @@ def export_atmosphere(world):
 
 
 class LuzWorldSettings(PropertyGroup):
+    align_to_viewport: BoolProperty(
+        name='Align background to viewport',
+        description='Keep the sky and fog wisps framed by the active camera at export while the view moves',
+    )
     enable_aurora: BoolProperty(name='Aurora')
     aurora_color: FloatVectorProperty(name='Color', subtype='COLOR', size=3, min=0, max=1, default=(0.025, 0.23, 0.31))
     aurora_secondary_color: FloatVectorProperty(
@@ -6156,6 +6169,7 @@ class WORLD_PT_luz_atmosphere(Panel):
 
     def draw(self, context):
         settings = context.world.luz
+        self.layout.prop(settings, 'align_to_viewport')
         for toggle, fields in (
             (
                 'enable_aurora',
