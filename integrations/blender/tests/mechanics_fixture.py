@@ -407,7 +407,8 @@ paths.update({obj: (obj.name,) for obj in (lower, upper, traveler, bridge)})
 walk.walk_path = lower
 crossing.from_path = lower
 crossing.to_path = upper
-crossing.clearance = 0.25
+crossing.approach_clearance = 0.25
+crossing.departure_clearance = 0.65
 crossing.snap_angle = math.radians(12)
 assert exporter.build_mechanisms(lower, paths, node)['polyline']['settings']['points'] == [[1, 3, -2], [2, 4, -2]]
 lower.data.splines[0].use_cyclic_u = True
@@ -430,7 +431,13 @@ walk.idle_action = None
 animated = exporter.build_mechanisms(traveler, paths, node)['walk']['settings']
 assert animated == dict(walk_settings, walkAction='Stride', isStepAligned=True)
 assert exporter.build_mechanisms(bridge, paths, node)['perspective']['settings'] == dict(
-    type='crossing', subtype='perspective', fromPath='Lower~1Path', toPath='Upper', snapAngle=12, clearance=0.25
+    type='crossing',
+    subtype='perspective',
+    fromPath='Lower~1Path',
+    toPath='Upper',
+    snapAngle=12,
+    approachClearance=0.25,
+    departureClearance=0.65,
 )
 bpy.ops.mesh.primitive_plane_add(size=2, location=(1, 2, 3))
 guide = bpy.context.object

@@ -79,7 +79,7 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["type", "subtype", "fromPath", "toPath", "snapAngle", "clearance"],
+          "required": ["type", "subtype", "fromPath", "toPath", "snapAngle", "approachClearance", "departureClearance"],
           "dependencies": { "revealSurface": ["occluderPath"], "occluderPath": ["revealSurface"] },
           "properties": {
             "type": { "const": "crossing" },
@@ -93,7 +93,8 @@
               "maxItems": 4
             },
             "snapAngle": { "type": "number", "minimum": 0, "maximum": 45 },
-            "clearance": { "type": "number", "minimum": 0 }
+            "approachClearance": { "type": "number", "minimum": 0 },
+            "departureClearance": { "type": "number", "minimum": 0 }
           }
         },
         {

@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 import { Camera } from '@luz/core'
-import type { Model } from '@luz/graphics'
+import { Model } from '@luz/graphics'
 import { Scene } from '@luz/scene'
 import { Matrix4, Quaternion, Vector3 } from '@luz/math'
 import type { CrossingMechanic, InteractionMechanic, MechanismSettings, SignalReference, Tuple3 } from '@luz/formats'
@@ -31,7 +31,8 @@ function createCrossing(fromPath: string, toPath: string, overrides: Partial<Cro
         fromPath,
         toPath,
         snapAngle: 10,
-        clearance: 0,
+        approachClearance: 0,
+        departureClearance: 0,
         ...overrides
       })
     }
@@ -192,6 +193,7 @@ describe('Walk interaction', () => {
 
     const range = (10 * Math.PI) / 180
 
+    expect(pillar).to.be.instanceOf(Model)
     setView(-1.6 * range)
     expect(pillar.revealMask).to.equal(undefined)
     setView(-0.25 * range)
@@ -345,7 +347,7 @@ describe('Walk interaction', () => {
   })
   it('keeps the walker visible on the near side until a crossing is clear', async () => {
     const { camera, mechanics, setView, actor } = await createWalk({
-      crossing: { clearance: 0.7 },
+      crossing: { approachClearance: 0.7, departureClearance: 0.7 },
       upper: [
         [0, 0, 3],
         [2, 0, 3]
@@ -377,6 +379,60 @@ describe('Walk interaction', () => {
     expect(mechanics.isCrossing).to.equal(false)
     expect(actor.translation.z).to.equal(0)
   })
+  it('uses the clearance on each path for stopping, depth and camera holds in both directions', async () => {
+    const { camera, mechanics, actor, scene, setView } = await createWalk({
+      crossing: { approachClearance: 1.2, departureClearance: 0.5 }
+    })
+
+    setView(0)
+    mechanics.walkTo(camera, 2 / 3, 0)
+    mechanics.update(1.1)
+    expect(actor.translation.x).to.be.closeTo(-0.9, 1e-5)
+    expect(mechanics.isCrossing).to.equal(true)
+    mechanics.update(1.2)
+    expect(actor.translation.z).to.equal(0)
+    expect(mechanics.isCrossing).to.equal(true)
+    mechanics.update(0.3)
+    expect(actor.translation.z).to.equal(-3)
+    expect(mechanics.isCrossing).to.equal(false)
+    mechanics.update(2)
+    setView(0.25)
+
+    const start = camera.viewMatrix.transformVector3(new Vector3([-2, 0, 0]))
+
+    mechanics.walkTo(camera, start.x / 3, 0)
+    mechanics.update(3)
+    expect(actor.translation.x).to.be.closeTo(0.5, 1e-5)
+    setView(0)
+    mechanics.walkTo(camera, 0, 0)
+    expect(scene.entities.Marker.translation.x).to.be.closeTo(-1.2, 1e-5)
+    mechanics.update(1.4)
+    expect(mechanics.isCrossing).to.equal(true)
+    mechanics.update(0.4)
+    expect(actor.translation.x).to.be.closeTo(-1.2, 1e-5)
+    expect(mechanics.isCrossing).to.equal(false)
+  })
+  it('lands on the correct path when just one side has zero clearance', async () => {
+    for (const approachClearance of [0, 0.8]) {
+      const departureClearance = 0.8 - approachClearance
+      const { camera, mechanics, actor, setView, scene } = await createWalk({
+        crossing: { approachClearance, departureClearance }
+      })
+
+      setView(0)
+      mechanics.walkTo(camera, (departureClearance - approachClearance) / 6, 0)
+      expect(scene.entities.Marker.translation.z).to.equal(-3)
+      mechanics.update(3)
+      expect(actor.translation.z).to.equal(-3)
+      expect(actor.translation.x).to.be.closeTo(departureClearance, 1e-5)
+      expect(mechanics.isCrossing).to.equal(false)
+      mechanics.walkTo(camera, (departureClearance - approachClearance) / 6, 0)
+      expect(scene.entities.Marker.translation.z).to.equal(0)
+      mechanics.update(3)
+      expect(actor.translation.z).to.equal(0)
+      expect(actor.translation.x).to.be.closeTo(-approachClearance, 1e-5)
+    }
+  })
   it('keeps crossings independent along a reversible chain with different clearances', async () => {
     const scene = await Scene.deserialize({
       entities: {
@@ -392,8 +448,8 @@ describe('Walk interaction', () => {
           [3, 0, 0],
           [5, 0, 0]
         ]),
-        Left: createCrossing('Start', 'Middle', { clearance: 0.25 }),
-        Right: createCrossing('Middle', 'End', { clearance: 0.6 }),
+        Left: createCrossing('Start', 'Middle', { approachClearance: 1.6, departureClearance: 0.25 }),
+        Right: createCrossing('Middle', 'End', { approachClearance: 0.6, departureClearance: 1.6 }),
         Walker: {
           components: {
             walk: createMechanic({
@@ -483,7 +539,8 @@ describe('Walk interaction', () => {
       },
       { crossing: { fromPath: 'Upper' } },
       { crossing: { toPath: 'Unknown' } },
-      { crossing: { clearance: 2 } }
+      { crossing: { approachClearance: 2 } },
+      { crossing: { departureClearance: 2 } }
     ] as RouteOptions[]) {
       let failure: unknown
 

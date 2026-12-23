@@ -174,8 +174,12 @@ export class PerspectiveCrossing implements PathConnection {
     return this.isAligned
   }
 
-  get clearance(): number {
-    return this.settings.clearance
+  get approachClearance(): number {
+    return this.settings.approachClearance
+  }
+
+  get departureClearance(): number {
+    return this.settings.departureClearance
   }
 
   getSnap(yaw: number, pitch: number): number | undefined {

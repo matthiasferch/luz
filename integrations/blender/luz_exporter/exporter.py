@@ -4562,7 +4562,8 @@ def build_mechanisms(obj, paths, node):
                 fromPath=resolve_path_object(settings.from_path, paths),
                 toPath=resolve_path_object(settings.to_path, paths),
                 snapAngle=round5(math.degrees(settings.snap_angle)),
-                clearance=round5(settings.clearance),
+                approachClearance=round5(settings.approach_clearance),
+                departureClearance=round5(settings.departure_clearance),
             )
             if settings.from_path == settings.to_path:
                 raise RuntimeError(f"Crossing '{obj.name}' requires two distinct paths")
@@ -5261,11 +5262,17 @@ class LuzMechanicsSettings(PropertyGroup):
     walk_speed: FloatProperty(name='Speed', default=1.6, min=0.001, unit='VELOCITY')
     step_length: FloatProperty(name='Step length', default=0.48, min=0.001, subtype='DISTANCE')
     pick_radius: FloatProperty(name='Tap radius', default=0.75, min=0.001, subtype='DISTANCE')
-    clearance: FloatProperty(
-        name='Clearance',
+    approach_clearance: FloatProperty(
+        name='Approach clearance',
         min=0,
         subtype='DISTANCE',
-        description='Keep this distance on both sides clear of stops and hold the view while crossing',
+        description='Distance before the join on From path where the walker cannot stop, in either direction',
+    )
+    departure_clearance: FloatProperty(
+        name='Departure clearance',
+        min=0,
+        subtype='DISTANCE',
+        description='Distance after the join on To path where the walker cannot stop, in either direction',
     )
     snap_angle: FloatProperty(name='Snap angle', default=math.radians(10), min=0, max=math.pi / 4, subtype='ANGLE')
     marker: PointerProperty(name='Destination marker', type=bpy.types.Object)
@@ -5563,7 +5570,15 @@ class OBJECT_PT_luz_mechanics(Panel):
                     except RuntimeError as error:
                         box.label(text=str(error), icon='ERROR')
             elif behavior_type == 'crossing':
-                for field in ('from_path', 'to_path', 'snap_angle', 'clearance', 'reveal_surface', 'occluder'):
+                for field in (
+                    'from_path',
+                    'to_path',
+                    'snap_angle',
+                    'approach_clearance',
+                    'departure_clearance',
+                    'reveal_surface',
+                    'occluder',
+                ):
                     box.prop(settings, field)
             elif behavior_subtype == 'walk':
                 for field in (

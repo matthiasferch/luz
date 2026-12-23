@@ -15,6 +15,8 @@ interface WalkSpan extends Span {
 
 interface Junction {
   link: PathConnection
+  approachLimit: number
+  departureLimit: number
   distance: number
   section: number
 }
@@ -30,6 +32,7 @@ export class WalkRoute {
   private length = 0
   private distance = 0
   private destination = 0
+  private destinationSection = 0
   private section = 0
   private travel = 0
   private pace = 0
@@ -70,7 +73,13 @@ export class WalkRoute {
       }
 
       if (path.exit) {
-        this.crossings.push({ link: path.exit, distance: this.length, section })
+        this.crossings.push({
+          link: path.exit,
+          distance: this.length,
+          section,
+          approachLimit: this.length - path.exit.approachClearance,
+          departureLimit: this.length + path.exit.departureClearance
+        })
       }
 
       pathName = path.exit?.toPath
@@ -119,7 +128,8 @@ export class WalkRoute {
   }
 
   reset(): void {
-    this.distance = this.destination = this.section = this.travel = 0
+    this.distance = this.destination = this.travel = 0
+    this.section = this.destinationSection = 0
 
     this.actor.translation.set(this.spans[0].start)
 
@@ -161,12 +171,12 @@ export class WalkRoute {
     this.destination = isStep
       ? target.distance + (distance - target.distance >= target.length / 2 ? target.length : 0)
       : distance
+    this.destinationSection = target.section
 
     this.limitDestination(true)
 
     if (this.marker) {
-      const destinationSection = this.crossings.filter((crossing) => this.destination > crossing.distance).length
-      const span = this.destination === distance ? target : this.getSpan(this.destination, destinationSection)
+      const span = this.getSpan(this.destination, this.destinationSection)
 
       this.marker.translation.set(this.getPosition(span, this.destination))
 
@@ -177,19 +187,34 @@ export class WalkRoute {
   }
 
   private limitDestination(isSelecting = false): void {
-    for (const [index, crossing] of this.crossings.entries()) {
-      const clearance = crossing.link.clearance
+    for (const { link, section, approachLimit, departureLimit } of this.crossings) {
+      const isApproaching = this.section <= section
 
-      if (crossing.link.isOpen) {
-        if (isSelecting && Math.abs(this.destination - crossing.distance) < clearance) {
-          this.destination = crossing.distance + (this.section <= index ? clearance : -clearance)
+      if (link.isOpen) {
+        const isOnApproach = this.destinationSection === section && this.destination > approachLimit
+        const isOnDeparture = this.destinationSection === section + 1 && this.destination < departureLimit
+
+        if (isSelecting && (isOnApproach || isOnDeparture)) {
+          this.destination = isApproaching ? departureLimit : approachLimit
+          this.destinationSection = isApproaching ? section + 1 : section
         }
-      } else if (this.section <= index) {
-        this.destination = Math.min(this.destination, crossing.distance - clearance)
-      } else {
-        this.destination = Math.max(this.destination, crossing.distance + clearance)
+      } else if (isApproaching && (this.destination > approachLimit || this.destinationSection > section)) {
+        this.destination = approachLimit
+        this.destinationSection = section
+      } else if (!isApproaching && (this.destination < departureLimit || this.destinationSection <= section)) {
+        this.destination = departureLimit
+        this.destinationSection = section + 1
       }
     }
+  }
+
+  private shouldHoldView(crossing: Junction, distance: number): boolean {
+    const { stepLength } = this.settings
+
+    return (
+      distance >= Math.min(crossing.approachLimit, crossing.distance - stepLength) &&
+      distance <= Math.max(crossing.departureLimit, crossing.distance + stepLength)
+    )
   }
 
   private getStride(deltaTime: number, direction: number, remaining: number): number {
@@ -231,40 +256,35 @@ export class WalkRoute {
     const previousSection = this.section
     const nextDistance = stride === remaining ? this.destination : this.distance + direction * stride
 
-    for (const [index, crossing] of this.crossings.entries()) {
-      if (!crossing.link.isOpen) {
+    for (const crossing of this.crossings) {
+      const { section, distance } = crossing
+      const isForward = this.section <= section && this.destinationSection > section
+      const isBackward = this.section > section && this.destinationSection <= section
+
+      if (!isForward && !isBackward) {
         continue
       }
 
-      if (
-        direction * (this.destination - crossing.distance) > 0 &&
-        direction * (crossing.distance - this.distance) >= 0 &&
-        Math.abs(nextDistance - crossing.distance) <= Math.max(this.settings.stepLength, crossing.link.clearance)
-      ) {
+      if (this.shouldHoldView(crossing, nextDistance)) {
         this.crossing = crossing
       }
 
-      if (direction > 0 && this.section === index && nextDistance > crossing.distance) {
-        this.section++
-      }
-
-      if (direction < 0 && this.section === index + 1 && nextDistance < crossing.distance) {
-        this.section--
+      if (isForward && nextDistance > distance) {
+        this.section = section + 1
+      } else if (isBackward && nextDistance < distance) {
+        this.section = section
       }
     }
 
     this.distance = nextDistance
 
     if (this.distance === this.destination) {
+      // A zero clearance can put the destination exactly on the shared route distance.
+      this.section = this.destinationSection
       this.pace = 0
     }
 
-    if (
-      this.crossing &&
-      (this.distance === this.destination ||
-        Math.abs(this.distance - this.crossing.distance) >
-          Math.max(this.settings.stepLength, this.crossing.link.clearance))
-    ) {
+    if (this.crossing && (this.distance === this.destination || !this.shouldHoldView(this.crossing, this.distance))) {
       this.crossing = undefined
     }
 
@@ -272,7 +292,7 @@ export class WalkRoute {
 
     this.actor.translation.set(this.getPosition(span, this.distance))
 
-    if (this.crossing && Math.abs(this.distance - this.crossing.distance) < this.crossing.link.clearance) {
+    if (this.crossing && this.distance > this.crossing.approachLimit && this.distance < this.crossing.departureLimit) {
       this.crossing.link.applyPosition(this.actor.translation, this.section > this.crossing.section)
     }
 

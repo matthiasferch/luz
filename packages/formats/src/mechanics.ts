@@ -87,7 +87,8 @@ export interface CrossingMechanic {
   // A convex quad in world space, ordered around its perimeter.
   revealSurface?: [Tuple3, Tuple3, Tuple3, Tuple3]
   snapAngle: number
-  clearance: number
+  approachClearance: number
+  departureClearance: number
 }
 
 interface WalkInteraction {

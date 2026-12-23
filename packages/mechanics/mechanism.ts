@@ -116,7 +116,8 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
       requirePath('fromPath')
       requirePath('toPath')
       requireNumber('snapAngle')
-      requireNumber('clearance')
+      requireNumber('approachClearance')
+      requireNumber('departureClearance')
 
       if ('revealSurface' in data || 'occluderPath' in data) {
         requirePath('occluderPath')

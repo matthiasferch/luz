@@ -287,7 +287,8 @@ describe('JSON schemas', () => {
       subtype: 'perspective',
       fromPath: 'A',
       toPath: 'B',
-      clearance: 1,
+      approachClearance: 1,
+      departureClearance: 0.25,
       snapAngle: 12
     }
     const revealSurface = [
@@ -306,6 +307,11 @@ describe('JSON schemas', () => {
     }
 
     for (const fields of [
+      { approachClearance: -1 },
+      { departureClearance: -1 },
+      { approachClearance: undefined },
+      { departureClearance: undefined },
+      { clearance: 1 },
       { revealSurface },
       { occluderPath },
       { revealSurface: revealSurface.slice(1), occluderPath }

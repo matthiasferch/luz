@@ -3,7 +3,8 @@ import { Vector3 } from '@luz/math'
 
 export interface PathConnection {
   readonly toPath: string
-  readonly clearance: number
+  readonly approachClearance: number
+  readonly departureClearance: number
   readonly isOpen: boolean
   applyPosition(position: Vector3, isNextSection: boolean): void
 }
@@ -40,7 +41,7 @@ export class WalkPath {
   }
 
   validate(): void {
-    if ((this.entry?.clearance ?? 0) + (this.exit?.clearance ?? 0) >= this.length) {
+    if ((this.entry?.departureClearance ?? 0) + (this.exit?.approachClearance ?? 0) >= this.length) {
       throw new Error('Path is too short for crossing clearance')
     }
   }
