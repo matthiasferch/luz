@@ -1,8 +1,10 @@
+import type { CharcoalStyle } from '@luz/formats'
 import type { UniformValue } from '../types/uniform'
 import type { CompiledMaterialGraph } from '../compilers/graph-compiler'
 import type { AlphaMode, Material, MaterialBlendMode } from './material'
 
 export class RenderMaterial {
+  readonly stylization?: CharcoalStyle
   readonly graphSource: string
   readonly graphTopology: string
   readonly graphTextureCount: number
@@ -20,11 +22,21 @@ export class RenderMaterial {
   }
 
   constructor(source: Material, graph: CompiledMaterialGraph) {
-    this.graphSource = graph.source
-    this.graphTopology = graph.topology
+    const style = source.stylization
+
+    this.stylization = style
+    this.graphSource = style ? `#define CHARCOAL_STYLE\n${graph.source}` : graph.source
+    this.graphTopology = style ? `charcoal:${graph.topology}` : graph.topology
     this.graphTextureCount = graph.textureCount
     this.uniforms = {
       ...graph.uniforms,
+      ...(style
+        ? {
+            grainStrength: style.grainStrength,
+            hatchingStrength: style.hatchingStrength,
+            hatchingAngle: style.hatchingAngle
+          }
+        : {}),
       isMaterialAlphaMasked: source.alphaMode === 'mask',
       materialAlphaCutoff: source.alphaCutoff,
       materialTransmissionDepth: source.transmissionDepth,

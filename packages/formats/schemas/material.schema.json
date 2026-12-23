@@ -84,6 +84,66 @@
       },
       "additionalProperties": false
     },
+    "stylization": {
+      "type": "object",
+      "required": [
+        "type",
+        "grainStrength",
+        "hatchingStrength",
+        "hatchingAngle",
+        "contourWidth",
+        "contourIrregularity",
+        "smudgeStrength"
+      ],
+      "properties": {
+        "type": {
+          "const": "charcoal"
+        },
+        "grainStrength": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "hatchingStrength": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "hatchingAngle": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "contourWidth": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 6
+        },
+        "contourIrregularity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "glowStrength": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "sparkleStrength": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "smudgeStrength": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "additionalProperties": false
+    },
     "transmissionDepth": {
       "type": "number",
       "minimum": 0
@@ -107,6 +167,13 @@
     },
     "isDoubleSided": {
       "type": "boolean"
+    }
+  },
+  "if": { "required": ["stylization"] },
+  "then": {
+    "properties": {
+      "alphaMode": { "const": "opaque" },
+      "blendMode": { "const": "none" }
     }
   },
   "definitions": {

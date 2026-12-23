@@ -46,6 +46,7 @@ import {
   createPipelineCompiler,
   createRenderFlow
 } from './shader-catalog'
+import { CharcoalContours } from './charcoal-contours'
 import { TargetManager } from './target-manager'
 import { ShadowRenderer } from './shadow-renderer'
 import { TemporalHistory } from './temporal-history'
@@ -71,6 +72,7 @@ export class SceneRenderer {
   private readonly postProcessing: PostProcessing
   private readonly environment: EnvironmentManager
   private readonly history: TemporalHistory
+  private readonly contours: CharcoalContours
   private readonly screenReflections: ScreenReflections
   private readonly occlusion: AmbientOcclusion
   private readonly motion: MotionBlur
@@ -335,6 +337,7 @@ export class SceneRenderer {
       frameRenderer: this.frameRenderer,
       renderingSettings: this.renderingSettings
     })
+    this.contours = new CharcoalContours(this.backend, this.pipelineCompiler, this.frameRenderer, this.fullscreenModel)
     this.screenReflections = new ScreenReflections(
       this.backend,
       this.pipelineCompiler,
@@ -384,6 +387,7 @@ export class SceneRenderer {
       renderingSettings: this.renderingSettings
     })
     this.postProcessing = new PostProcessing({
+      contours: this.contours,
       frameRenderer: this.frameRenderer,
       fullscreenModel: this.fullscreenModel,
       targets: this.targets,
@@ -446,6 +450,7 @@ export class SceneRenderer {
     this.frameRenderer.clear()
     this.blurEffect.clearCache()
     this.pipelineCompiler.clear()
+    this.contours.destroy()
     this.screenReflections.destroy()
     this.targets.destroy()
     this.environment.destroy()
@@ -679,6 +684,14 @@ export class SceneRenderer {
         reflectionSettings.maximumRoughness > 0 &&
         opaqueBatches.length > 0
     )
+
+    this.contours.beginFrame(
+      this.camera,
+      this.targets.linearSceneTarget,
+      this.targets.depthTexture,
+      isDebugViewActive ? [] : opaqueBatches
+    )
+
     const scenePipelines = {
       ...pipelines,
       ambient: reflections?.pipeline ?? pipelines.ambient,
@@ -1137,7 +1150,12 @@ export class SceneRenderer {
           }
         },
 
-        onOpaqueStageRendered: reflections ? () => this.screenReflections.render() : undefined,
+        onOpaqueStageRendered: () => {
+          if (reflections) {
+            this.screenReflections.render()
+          }
+        },
+
         onTransmissionStagePreparing: () => {
           if (isCompositingEnabled && !isVolumetricLightingEnabled) {
             this.targets.captureTransmissionDepth(intermediateTarget)

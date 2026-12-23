@@ -217,5 +217,9 @@ void main() {
 
   vec3 emissive = isEmissionSuppressed ? vec3(0.0) : materialSample.emission;
 
+#ifdef CHARCOAL_STYLE
+  color = 0.055 * baseColor * normalLightDot * attenuation * shadow * lightColor;
+#endif
+
   outColor = vec4(color + emissive, 1.0);
 }

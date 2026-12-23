@@ -9,6 +9,7 @@ import type { RenderPipeline } from '../renderer/render-pipeline'
 import type { RenderTarget } from '../renderer/render-target'
 import type { AmbientOcclusion } from './ambient-occlusion-effect'
 import type { BloomEffect } from './bloom-effect'
+import type { CharcoalContours } from './charcoal-contours'
 import type { EnvironmentManager } from './environment-manager'
 import type { FocusEffect } from './focus-effect'
 import type { MotionBlur } from './motion-blur-effect'
@@ -19,6 +20,7 @@ import type { TemporalHistory } from './temporal-history'
 import type { VolumetricLighting } from './volumetric-effect'
 
 interface EffectContext {
+  readonly contours: CharcoalContours
   readonly frameRenderer: FrameRenderer
   readonly fullscreenModel: RenderModel
   readonly targets: TargetManager
@@ -222,6 +224,9 @@ export class PostProcessing {
         isBloomEnabled: false
       }
     })
+
+    // The sky is resolved here. Blending earlier replaces uncovered sky pixels with black.
+    this.context.contours.render(this.frame.elapsedTime)
 
     let postProcessTexture = this.context.targets.linearSceneTexture
 

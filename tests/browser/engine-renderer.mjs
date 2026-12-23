@@ -203,6 +203,111 @@ try {
   renderer.setRenderingSetting('bloom', 'isEnabled', false)
 
   const idleEmission = readEmission()
+
+  const makeCharcoal = async (contourWidth, smudgeStrength = 0, glowStrength = 0, sparkleStrength = 0) => {
+    const document = model.serialize()
+    const material = document.materials.rim
+
+    material.graph = createDefaultMaterialGraph()
+    material.graph.outputs.baseColor = { value: [0.03, 0.03, 0.04, 1] }
+    material.stylization = {
+      type: 'charcoal',
+      grainStrength: 0.35,
+      hatchingStrength: 0.65,
+      hatchingAngle: 55,
+      contourWidth,
+      contourIrregularity: 0.6,
+      smudgeStrength,
+      glowStrength,
+      sparkleStrength
+    }
+
+    return Model.deserialize(document)
+  }
+  const drawing = new Entity()
+  const plain = await makeCharcoal(0)
+  const outlined = await makeCharcoal(1.6)
+  const smudged = await makeCharcoal(1.6, 0.82)
+  const luminous = await makeCharcoal(1.6, 0.82, 0.28)
+  const sparkling = await makeCharcoal(1.6, 0.82, 0.28, 0.44)
+
+  scene.entities.drawing = drawing
+  drawing.components.plain = plain
+  drawing.components.outlined = outlined
+  drawing.components.smudged = smudged
+  drawing.components.luminous = luminous
+  drawing.components.sparkling = sparkling
+  drawing.scale.x = drawing.scale.y = 0.54
+  drawing.translation.z = 0.4
+
+  model.materialOverrides.set('rim', { emissionMultiplier: 12 })
+  scene.update(0)
+
+  await resources.prepareScene(scene)
+  renderer.setAntialiasingMode('off')
+
+  const captureDrawing = (drawingModel, time = 0) => {
+    for (const component of [plain, outlined, smudged, luminous, sparkling]) {
+      component.isVisible = component === drawingModel
+    }
+
+    scene.update(0)
+    readEmission(time)
+    assertCondition(gl.getError() === gl.NO_ERROR, 'Charcoal rendering is valid')
+
+    return unlitPixels.slice()
+  }
+  const pigment = captureDrawing(plain)
+  const ink = captureDrawing(outlined)
+  const dust = captureDrawing(smudged)
+
+  assertCondition(
+    dust.some((value, index) => index % 4 === 0 && (index / 4) % 64 < 32 && ink[index] > value + 20),
+    'A small figure leaves a visible smudge on the trailing side'
+  )
+  assertCondition(
+    ink.some((value, index) => index % 4 === 0 && pigment[index] > value + 20),
+    'Visible strokes darken the backing'
+  )
+
+  const glow = captureDrawing(luminous)
+  const flecks = captureDrawing(sparkling)
+
+  assertCondition(
+    glow.some((value, index) => index % 4 === 2 && value > dust[index] + 12),
+    'A visible silhouette glows with bloom off'
+  )
+
+  const laterGlow = captureDrawing(luminous, 1.6)
+  const laterFlecks = captureDrawing(sparkling, 1.6)
+
+  assertCondition(
+    glow.every((value, index) => value === laterGlow[index]),
+    'The halo stays steady'
+  )
+  assertCondition(
+    flecks.some((value, index) => index % 4 === 2 && Math.abs(value - laterFlecks[index]) > 8),
+    'The silver flecks pulse with the frame time'
+  )
+
+  drawing.translation.z = -0.4
+
+  const occluded = captureDrawing(sparkling)
+
+  sparkling.isVisible = false
+
+  readEmission()
+  assertCondition(
+    occluded.every((value, index) => value === unlitPixels[index]),
+    'Hidden charcoal casts no outline, halo or sparkles'
+  )
+
+  delete scene.entities.drawing
+  model.materialOverrides.delete('rim')
+  renderer.setAntialiasingMode('fxaa')
+  scene.update(0)
+  readEmission()
+
   const landing = new Entity()
   const rearModel = await Model.deserialize(model.serialize())
 

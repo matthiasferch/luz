@@ -1,7 +1,7 @@
-import { validateMaterialGraph } from './material-validation'
+import { validateMaterialGraph, validateStylization } from './material-validation'
 import { Serializable, Serialize } from '@luz/serialization'
 import { AlphaMode, MaterialBlendMode } from '@luz/formats'
-import type { MaterialDefinition } from '@luz/formats'
+import type { CharcoalStyle, MaterialDefinition } from '@luz/formats'
 
 export type { AlphaMode, MaterialBlendMode, MaterialDefinition } from '@luz/formats'
 import { createDefaultMaterialGraph, MaterialGraph } from './material-graph'
@@ -13,6 +13,9 @@ export interface MaterialOptions extends Omit<MaterialDefinition, 'graph'> {
 export class Material extends Serializable {
   @Serialize()
   readonly graph: MaterialGraph
+
+  @Serialize()
+  stylization?: CharcoalStyle
 
   @Serialize()
   transmissionDepth: number = 0.05
@@ -34,6 +37,7 @@ export class Material extends Serializable {
 
   constructor({
     graph,
+    stylization,
     alphaMode,
     alphaCutoff,
     blendMode,
@@ -44,6 +48,12 @@ export class Material extends Serializable {
     super()
 
     this.graph = graph ?? createDefaultMaterialGraph()
+
+    if (stylization !== undefined) {
+      validateStylization(stylization, alphaMode, blendMode)
+
+      this.stylization = stylization
+    }
 
     if (alphaMode !== undefined) {
       this.alphaMode = alphaMode
@@ -76,6 +86,14 @@ export class Material extends Serializable {
     }
 
     validateMaterialGraph(data.graph)
+
+    if ('stylization' in data && data.stylization !== undefined) {
+      validateStylization(
+        data.stylization,
+        'alphaMode' in data ? data.alphaMode : undefined,
+        'blendMode' in data ? data.blendMode : undefined
+      )
+    }
 
     return (await super.deserialize(data)) as Material
   }

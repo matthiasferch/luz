@@ -50,6 +50,8 @@ import bloomDownsamplePipeline from './pipelines/bloom-downsample.pipeline.json'
 import bloomExtractPipeline from './pipelines/bloom-extract.pipeline.json'
 import bloomUpsamplePipeline from './pipelines/bloom-upsample.pipeline.json'
 import blurPipeline from './pipelines/blur.pipeline.json'
+import charcoalMaskPipeline from './pipelines/charcoal-mask.pipeline.json'
+import charcoalContourPipeline from './pipelines/charcoal-contour.pipeline.json'
 import compositePipeline from './pipelines/composite.pipeline.json'
 import debugPipeline from '../debug/pipelines/debug.pipeline.json'
 import depthOfFieldBackingAmbientPipeline from './pipelines/depth-of-field-backing-ambient.pipeline.json'
@@ -88,6 +90,8 @@ import bloomExtractFragmentShader from './shaders/bloom-extract.fragment.glsl'
 import bloomUpsampleFragmentShader from './shaders/bloom-upsample.fragment.glsl'
 import blurFragmentShader from './shaders/blur.fragment.glsl'
 import blurVertexShader from './shaders/blur.vertex.glsl'
+import charcoalMaskFragmentShader from './shaders/charcoal-mask.fragment.glsl'
+import charcoalContourFragmentShader from './shaders/charcoal-contour.fragment.glsl'
 import compositeFragmentShader from './shaders/composite.fragment.glsl'
 import compositeVertexShader from './shaders/composite.vertex.glsl'
 import debugFragmentShader from '../debug/shaders/debug.fragment.glsl'
@@ -132,6 +136,8 @@ export const shaderSources: Readonly<Record<string, string>> = {
   './assets/shaders/bloom-upsample.fragment.glsl': bloomUpsampleFragmentShader,
   './assets/shaders/blur.fragment.glsl': blurFragmentShader,
   './assets/shaders/blur.vertex.glsl': blurVertexShader,
+  './assets/shaders/charcoal-mask.fragment.glsl': charcoalMaskFragmentShader,
+  './assets/shaders/charcoal-contour.fragment.glsl': charcoalContourFragmentShader,
   './assets/shaders/composite.fragment.glsl': compositeFragmentShader,
   './assets/shaders/composite.vertex.glsl': compositeVertexShader,
   './assets/shaders/debug.fragment.glsl': debugFragmentShader,
@@ -175,6 +181,8 @@ export const pipelineDefinitions: Readonly<Record<string, unknown>> = {
   'bloom-extract.pipeline.json': bloomExtractPipeline,
   'bloom-upsample.pipeline.json': bloomUpsamplePipeline,
   'blur.pipeline.json': blurPipeline,
+  'charcoal-mask.pipeline.json': charcoalMaskPipeline,
+  'charcoal-contour.pipeline.json': charcoalContourPipeline,
   'composite.pipeline.json': compositePipeline,
   'debug.pipeline.json': debugPipeline,
   'depth-of-field-backing-ambient.pipeline.json': depthOfFieldBackingAmbientPipeline,

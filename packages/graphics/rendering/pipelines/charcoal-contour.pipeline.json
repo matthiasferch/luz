@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../formats/schemas/pipeline.schema.json",
+  "vertexShader": "./assets/shaders/composite.vertex.glsl",
+  "fragmentShader": "./assets/shaders/charcoal-contour.fragment.glsl",
+  "blendMode": "transparent",
+  "depthTest": "always",
+  "depthMask": false
+}

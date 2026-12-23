@@ -21,6 +21,7 @@ export type {
   SoundDefinition,
   CameraDefinition,
   CameraNavigation,
+  CharcoalStyle,
   OrbitNavigation,
   SynchronizationPolicy,
   ColliderDefinition,

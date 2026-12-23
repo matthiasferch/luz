@@ -104,6 +104,10 @@ The highlight travels from U 0 to U 1 on the active UV map. Center V and width u
 unwrapped UV units. Use the same V and U range on adjacent meshes to continue a sweep
 across them. The effect ends at full activation and stays off during release.
 
+## Charcoal materials
+
+Select an opaque material and choose **Material Properties → luz Stylization → Style → Charcoal**. Preview the result in luz after export. **None** leaves the material graph unchanged and omits the optional `stylization` field. Grain and hatching follow the original surface through skeletal animation. The hatching angle is exported in degrees. The contour is a separate depth-tested effect. **Contour Irregularity** breaks up the edge. **Smudge Strength** controls the reach and density of rubbed charcoal. For a trailing effect, point the mesh’s local +X axis forward. Use **Glow Strength** for a soft blue-violet rim and **Sparkle Strength** for silver flecks that brighten and fade over time. Both default to zero and work independently of bloom. Set **Contour Width** to zero to render only the surface shading.
+
 ## Animation
 
 Enable **Export animation** in the export dialog, then choose an **Animation Source**:

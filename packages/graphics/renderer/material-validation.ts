@@ -1,4 +1,4 @@
-import { materialNodeLayouts, type MaterialGraph, type NodeLayout } from '@luz/formats'
+import { type CharcoalStyle, materialNodeLayouts, type MaterialGraph, type NodeLayout } from '@luz/formats'
 import { readDefinition } from '@luz/serialization'
 import { Surface } from './surface'
 
@@ -8,6 +8,47 @@ const validateFields = (data: Record<string, unknown>, fields: readonly string[]
   for (const name of Object.keys(data)) {
     if (!fields.includes(name)) {
       throw new Error(`${context} has unsupported field '${name}'`)
+    }
+  }
+}
+
+const charcoalLimits = {
+  grainStrength: [0, 1],
+  hatchingStrength: [0, 1],
+  hatchingAngle: [-180, 180],
+  contourWidth: [0, 6],
+  contourIrregularity: [0, 1],
+  smudgeStrength: [0, 1],
+  glowStrength: [0, 1],
+  sparkleStrength: [0, 1]
+} satisfies Record<Exclude<keyof CharcoalStyle, 'type'>, [number, number]>
+
+export function validateStylization(
+  value: unknown,
+  alphaMode: unknown,
+  blendMode: unknown
+): asserts value is CharcoalStyle {
+  if ((alphaMode !== undefined && alphaMode !== 'opaque') || (blendMode !== undefined && blendMode !== 'none')) {
+    throw new Error('Charcoal stylization requires an opaque material')
+  }
+
+  const style = readDefinition(value, 'Material stylization')
+
+  if (style.type !== 'charcoal') {
+    throw new Error('Unknown material stylization')
+  }
+
+  validateFields(style, ['type', ...Object.keys(charcoalLimits)], 'Charcoal style')
+
+  for (const [key, [minimum, maximum]] of Object.entries(charcoalLimits)) {
+    const setting = style[key]
+
+    if (setting === undefined && (key === 'glowStrength' || key === 'sparkleStrength')) {
+      continue
+    }
+
+    if (typeof setting !== 'number' || !Number.isFinite(setting) || setting < minimum || setting > maximum) {
+      throw new Error(`Charcoal style '${key}' must be between ${minimum} and ${maximum}`)
     }
   }
 }

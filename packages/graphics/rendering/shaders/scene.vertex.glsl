@@ -9,6 +9,7 @@ out vec3 v_bitangent;
 out vec4 v_worldPosition;
 out vec4 v_cameraPosition;
 out vec3 v_objectPosition;
+out vec3 v_restPosition;
 
 out vec3 v_lightDirection;
 out vec4 v_lightProjection;
@@ -45,6 +46,7 @@ void main() {
 
   v_worldPosition = transform.modelMatrix * position;
   v_objectPosition = position.xyz;
+  v_restPosition = a_position.xyz;
   v_normal = transform.normalMatrix * normal;
   v_tangent = transform.normalMatrix * tangent;
   v_bitangent = transform.normalMatrix * bitangent;

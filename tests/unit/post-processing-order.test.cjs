@@ -7,6 +7,7 @@ const { PostProcessing } = require('../../packages/graphics/rendering/post-proce
 
 const render = function (options) {
   const context = {
+    contours: { render: () => this.onContours() },
     renderingSettings: this.renderingSettings,
     backend: this.backend,
     camera: this.camera,
@@ -61,6 +62,14 @@ for (const mode of ['taa', 'fxaa', 'none', 'debug', 'fxaa-only', 'taa-only']) {
       volumetricLighting: { texture: {}, depthTexture: {} },
       camera: {},
       canvas: { height: 8 },
+
+      onContours() {
+        assert.deepEqual(
+          calls.map((call) => call.pipeline),
+          ['composite']
+        )
+        assert.equal(calls[0].target, this.linearSceneTarget)
+      },
       modelCache: { compiler: { requireCompiledModel: () => ({}) } },
       calculateEnvironmentRotation: () => 0,
 

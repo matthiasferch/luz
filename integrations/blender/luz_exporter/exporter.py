@@ -1710,7 +1710,22 @@ def extract_material(material, base_path, available_attributes=None, active_uv_m
         material, base_path, available_attributes, active_uv_map, textures
     ).build()
     material_data = {'graph': graph}
+    style = getattr(material, 'luz_stylization', None)
+    if style and style.style == 'charcoal':
+        material_data['stylization'] = {
+            'type': 'charcoal',
+            'grainStrength': round5(style.grain_strength),
+            'hatchingStrength': round5(style.hatching_strength),
+            'hatchingAngle': round5(math.degrees(style.hatching_angle)),
+            'contourWidth': round5(style.contour_width),
+            'contourIrregularity': round5(style.contour_irregularity),
+            'smudgeStrength': round5(style.smudge_strength),
+            'glowStrength': round5(style.glow_strength),
+            'sparkleStrength': round5(style.sparkle_strength),
+        }
     alpha_mode = determine_alpha_mode(material, has_alpha, has_transparent_closure)
+    if 'stylization' in material_data and (alpha_mode != 'opaque' or has_transmission):
+        raise RuntimeError(f"Material '{material.name}' needs an opaque surface for charcoal stylization")
     if alpha_mode != 'opaque':
         material_data['alphaMode'] = alpha_mode
     if alpha_mode == 'mask':
@@ -6140,6 +6155,85 @@ class DATA_PT_luz_navigation(Panel):
         layout.prop(settings, 'vertical_pan_limit')
 
 
+class LuzStylization(PropertyGroup):
+    style: EnumProperty(
+        name='Style',
+        items=[
+            ('none', 'None', 'Use the material as authored'),
+            ('charcoal', 'Charcoal', 'Draw an opaque surface in dry charcoal'),
+        ],
+        default='none',
+        options=set(),
+    )
+    grain_strength: FloatProperty(name='Grain Strength', subtype='FACTOR', min=0, max=1, default=0.35, options=set())
+    hatching_strength: FloatProperty(
+        name='Hatching Strength', subtype='FACTOR', min=0, max=1, default=0.65, options=set()
+    )
+    hatching_angle: FloatProperty(
+        name='Hatching Angle', subtype='ANGLE', min=-math.pi, max=math.pi, default=math.radians(55), options=set()
+    )
+    contour_width: FloatProperty(
+        name='Contour Width',
+        description='Width in render pixels. Zero disables the contour pass',
+        subtype='PIXEL',
+        min=0,
+        max=6,
+        default=1.5,
+        options=set(),
+    )
+    contour_irregularity: FloatProperty(
+        name='Contour Irregularity', subtype='FACTOR', min=0, max=1, default=0.6, options=set()
+    )
+    smudge_strength: FloatProperty(name='Smudge Strength', subtype='FACTOR', min=0, max=1, default=0.1, options=set())
+    glow_strength: FloatProperty(
+        name='Glow Strength',
+        description='Soft blue-violet light around the visible silhouette',
+        subtype='FACTOR',
+        min=0,
+        max=1,
+        default=0,
+        options=set(),
+    )
+    sparkle_strength: FloatProperty(
+        name='Sparkle Strength',
+        description='Slowly glinting silver flecks around the visible silhouette',
+        subtype='FACTOR',
+        min=0,
+        max=1,
+        default=0,
+        options=set(),
+    )
+
+
+class MATERIAL_PT_luz_stylization(Panel):
+    bl_label = 'luz Stylization'
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = 'material'
+
+    @classmethod
+    def poll(cls, context):
+        return context.material is not None
+
+    def draw(self, context):
+        style = context.material.luz_stylization
+        layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+        layout.prop(style, 'style')
+        if style.style == 'charcoal':
+            layout.prop(style, 'grain_strength')
+            layout.prop(style, 'hatching_strength')
+            layout.prop(style, 'hatching_angle')
+            layout.prop(style, 'contour_width')
+            contour = layout.column()
+            contour.enabled = style.contour_width > 0
+            contour.prop(style, 'contour_irregularity')
+            contour.prop(style, 'smudge_strength')
+            contour.prop(style, 'glow_strength')
+            contour.prop(style, 'sparkle_strength')
+
+
 class DATA_PT_luz_light(Panel):
     bl_label = 'luz Lighting'
     bl_space_type = 'PROPERTIES'
@@ -6454,6 +6548,8 @@ def menu_func_export(self, context):
 
 classes = (
     LuzExportSettings,
+    LuzStylization,
+    MATERIAL_PT_luz_stylization,
     LuzObjectSettings,
     LuzCameraNavigation,
     LuzSoundSettings,
@@ -6494,6 +6590,7 @@ def register():
 
     for cls in classes:
         register_class(cls)
+    bpy.types.Material.luz_stylization = PointerProperty(type=LuzStylization)
     bpy.types.Scene.luz_export = PointerProperty(type=LuzExportSettings)
     bpy.types.Scene.luz_rigid_body_interaction_enabled = BoolProperty(
         name='Pick up and push rigid bodies',
@@ -6535,5 +6632,6 @@ def unregister():
     del bpy.types.Object.luz
     del bpy.types.Scene.luz_rigid_body_interaction_enabled
     del bpy.types.Scene.luz_export
+    del bpy.types.Material.luz_stylization
     for cls in reversed(classes):
         unregister_class(cls)

@@ -92,6 +92,7 @@ export type {
   BoneDefinition,
   ArmatureDefinition,
   MeshDefinition,
+  CharcoalStyle,
   MaterialDefinition,
   PipelineDefinition,
   PrimitiveTopology,

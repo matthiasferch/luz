@@ -6,7 +6,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const Ajv = require('ajv')
 const { Scene } = require('@luz/scene')
-const { RenderPipeline } = require('@luz/graphics')
+const { RenderPipeline, Material, createDefaultMaterialGraph } = require('@luz/graphics')
 const { Body, Biped, Sphere, Cuboid, Ellipsoid, Cylinder, Plane, Ray, Polygon } = require('@luz/physics')
 const { Camera, Entity } = require('@luz/core')
 const { Vector3 } = require('@luz/math')
@@ -54,6 +54,56 @@ describe('JSON schemas', () => {
       assert.equal(schema.$schema, 'http://json-schema.org/draft-07/schema#', path.basename(file))
       assert.deepEqual(findKeyword(schema, '$defs'), [], `${path.basename(file)} uses the post-Draft-7 $defs keyword`)
       assert.ok(ajv.getSchema(path.basename(file)), `could not compile ${path.basename(file)}`)
+    }
+  })
+  it('round-trips opaque charcoal settings and rejects invalid overrides', async () => {
+    const validate = ajv.getSchema('material.schema.json')
+    const graph = createDefaultMaterialGraph()
+    const stylization = {
+      type: 'charcoal',
+      grainStrength: 0.35,
+      hatchingStrength: 0.65,
+      hatchingAngle: -45,
+      contourWidth: 1.5,
+      contourIrregularity: 0.6,
+      smudgeStrength: 0.1
+    }
+
+    for (const document of [
+      { graph },
+      { graph, stylization },
+      { graph, stylization: { ...stylization, glowStrength: 0.28 } },
+      { graph, stylization: { ...stylization, sparkleStrength: 0.44 } },
+      { graph, stylization: { ...stylization, glowStrength: 0, sparkleStrength: 1 } }
+    ]) {
+      assert.ok(validate(document), ajv.errorsText(validate.errors))
+
+      const material = await Material.deserialize(document)
+
+      assert.deepEqual(material.serialize().stylization, document.stylization)
+      assert.equal(validate(material.serialize()), true, ajv.errorsText(validate.errors))
+    }
+
+    for (const change of [
+      { alphaMode: 'blend' },
+      { blendMode: 'transmissive' },
+      ...[
+        { type: 'paint' },
+        { grainStrength: -0.1 },
+        { hatchingAngle: 181 },
+        { contourWidth: 7 },
+        { glowStrength: -0.1 },
+        { sparkleStrength: 1.1 },
+        { glowStrength: null },
+        { excess: 0 }
+      ].map((values) => ({ stylization: { ...stylization, ...values } })),
+      { stylization: { type: 'charcoal' } }
+    ]) {
+      const document = { graph, stylization, ...change }
+
+      assert.equal(validate(document), false)
+
+      await assert.rejects(Material.deserialize(document))
     }
   })
   it('round-trips independent atmosphere layers and rejects invalid settings', async () => {

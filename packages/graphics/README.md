@@ -90,6 +90,10 @@ The independent browser fixture is run after `npm run build:engine` with
 `npm run test:gpu:smoke` from the repository
 root; it imports only the engine bundle and rejects external built-in asset requests.
 
+## Charcoal stylization
+
+An opaque material can opt into a `CharcoalStyle` through `MaterialDefinition.stylization`. The regular graph supplies base color and emission. The shader uses rest positions for the pigment and reduces fine detail as the projected surface gets smaller. The main camera blends a dry edge and a directional smudge into the linear scene after the sky and fog are resolved, before antialiasing and optical effects. A depth tile cropped to the projected pose rejects hidden source fragments. Each stroke sample also tests the receiver depth without changing the scene depth. The smudge trails opposite the projected local +X axis and shortens as the mesh turns toward the camera. At small projected sizes, broader hatching, brighter flecks and a proportionally wider smudge preserve the charcoal texture. Optional `glowStrength` and `sparkleStrength` values range from 0 to 1 and default to 0. They use the same depth tile to add a soft rim and slowly pulsing silver flecks to the visible silhouette before bloom. The renderer shares one tile across visible stylized meshes, from 64 to 1024 pixels per side. Set `contourWidth` to zero to skip both passes. Shadow maps use the original geometry.
+
 ## Screen-space reflections
 
 Enable the effect with `renderer.setRenderingSetting('screenReflections', 'isEnabled', true)`.

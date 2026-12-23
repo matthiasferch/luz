@@ -34,6 +34,90 @@ uniform sampler2D ambientOcclusionTexture;
 uniform bool isScreenOcclusionEnabled;
 uniform bool isAmbientOcclusionVisualized;
 
+#ifdef CHARCOAL_STYLE
+in vec3 v_restPosition;
+
+uniform float grainStrength;
+uniform float hatchingStrength;
+uniform float hatchingAngle;
+
+float calculateCarbonGrain(vec3 cell) {
+  vec3 seed = fract(cell * vec3(0.1031, 0.1030, 0.0973));
+
+  seed += dot(seed, seed.yzx + 33.33);
+
+  return fract((seed.x + seed.y) * seed.z);
+}
+
+float sampleHatching(vec2 paper, float density, float lengthScale) {
+  vec2 coordinate = paper * vec2(density, lengthScale);
+  float column = floor(coordinate.x);
+  float shift = calculateCarbonGrain(vec3(column, 8.0, 3.0));
+  float along = coordinate.y + shift;
+  vec2 cell = vec2(column, floor(along));
+  float pressure = calculateCarbonGrain(vec3(cell, 2.0));
+  float tilt = calculateCarbonGrain(vec3(cell, 5.0)) - 0.5;
+  float distanceAlong = fract(along) - 0.5;
+  float taper = max(0.0, 1.0 - 4.0 * distanceAlong * distanceAlong);
+  float center = 0.5 + 0.44 * (shift - 0.5) + tilt * distanceAlong * 0.92;
+  float distanceAcross = abs(fract(coordinate.x) - center);
+  float footprint = max(0.02, 0.52 * fwidth(coordinate.x));
+  float width = (0.045 + 0.15 * pressure) * taper;
+  float coverage = 1.0 - smoothstep(max(0.0, width - footprint), width + footprint, distanceAcross);
+
+  return pressure * coverage * min(1.0, width / footprint) * (1.0 - smoothstep(0.4, 0.95, footprint));
+}
+
+vec3 calculateCharcoal(vec3 baseColor, vec3 normal) {
+  vec3 extent = abs(generatedCoordinateExtent);
+  float size = max(max(extent.x, extent.y), max(extent.z, 1e-5));
+  vec3 paper = (v_restPosition - generatedCoordinateMinimum) / size;
+  vec3 surface = abs(cross(dFdx(paper), dFdy(paper)));
+  float sideWeight = smoothstep(0.21, 0.79, surface.x / max(1e-10, surface.x + surface.z));
+  float footprint = length(fwidth(paper));
+  float grain = calculateCarbonGrain(floor(paper * 520.0));
+  float powder = calculateCarbonGrain(floor(paper * 177.0));
+  float detail = 1.0 - smoothstep(0.003, 0.019, footprint);
+  float grainValue = grainStrength * detail * (grain + 0.39 * powder - 0.695);
+  float angle = radians(hatchingAngle);
+  mat2 rotation = mat2(sin(angle), cos(angle), -cos(angle), sin(angle));
+  vec2 front = rotation * paper.xy;
+  vec2 side = rotation * paper.zy;
+  float bend = 0.0023 * sin(34.0 * paper.y + 2.8 * sin(16.0 * (paper.x + paper.z)));
+  float tooth = 0.00065 * sin(151.0 * paper.y + 28.0 * paper.x);
+
+  front.x += bend + tooth;
+  side.x += bend + tooth;
+
+  float strokes = mix(sampleHatching(front, 138.0, 8.0), sampleHatching(side, 138.0, 8.0), sideWeight);
+  float cuts = mix(
+    sampleHatching(vec2(front.x + front.y * 0.29, front.y), 218.0, 13.0),
+    sampleHatching(vec2(side.x + side.y * 0.29, side.y), 218.0, 13.0),
+    sideWeight
+  );
+  float scratches = sampleHatching(vec2(paper.x - 0.22 * paper.y + bend, paper.y + paper.z * 0.3), 96.0, 5.0);
+  vec3 viewNormal = normalize(mat3(camera.viewMatrix) * normal);
+  vec3 viewDirection = camera.projectionMatrix[3][3] > 0.5 ? vec3(0.0, 0.0, 1.0) : normalize(-v_cameraPosition.xyz);
+  vec3 axis = mat3(camera.viewMatrix) * transform.modelMatrix[0].xyz;
+  float direction = axis.x / max(length(axis), 1e-6);
+  float light = max(0.0, dot(viewNormal, normalize(vec3(0.72 * direction, 0.69, 0.08))));
+  float chalk = smoothstep(0.006, 0.038, footprint);
+
+  // Broad strokes take over when several fine hatch lines fall within a pixel.
+  float streak = mix(sampleHatching(front, 11.0, 2.5), sampleHatching(side, 11.0, 2.5), sideWeight);
+  float marks = hatchingStrength * (0.13 * strokes + 0.083 * cuts + 0.04 * scratches + 1.35 * chalk * streak);
+  float rub = smoothstep(-0.21, 0.42, grainValue);
+  float highlight = 1.0 - clamp(abs(dot(viewNormal, viewDirection)), 0.0, 1.0);
+  float rim = pow(highlight, 2.3);
+  float lift = 0.17 + 0.83 * light;
+  float pigment = 0.015 * grainValue + 0.007 * light + 0.006 * powder * detail * grainStrength;
+  float silver = (0.4 + 0.60 * light) * (marks * (0.5 + rub) + pigment);
+  float edge = lift * (rim * (0.085 + 0.31 * rub) + chalk * highlight * 0.23);
+
+  return max(vec3(0.0), 0.077 * baseColor + vec3(0.73, 0.76, 1.0) * (silver + edge));
+}
+#endif
+
 void main() {
   if (v_clipDistance < 0.0) {
     discard;
@@ -52,6 +136,17 @@ void main() {
 
     return;
   }
+
+#ifdef CHARCOAL_STYLE
+#ifdef SCREEN_REFLECTIONS
+  outSurface = vec4(0.5, 0.5, 1.0, 1.0);
+  outResponse = vec4(0.0);
+#endif
+
+  outColor = vec4(calculateCharcoal(materialSample.baseColor, v_normal) + materialSample.emission, 1.0);
+
+  return;
+#endif
 
   vec3 baseColor = materialSample.baseColor;
   vec2 screenCoordinates = gl_FragCoord.xy / vec2(textureSize(ambientOcclusionTexture, 0));

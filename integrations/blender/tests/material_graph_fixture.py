@@ -88,8 +88,42 @@ def test_obsolete_model_cleanup(asset_dir):
     assert os.path.exists(guarded_path)
 
 
+def test_charcoal(asset_dir):
+    exporter.register()
+    try:
+        material, shader = make_material('CharcoalFixture')
+        assert 'stylization' not in exporter.extract_material(material, asset_dir)
+        style = material.luz_stylization
+        style.style = 'charcoal'
+        assert style.glow_strength == style.sparkle_strength == 0
+        style.glow_strength = 0.28
+        style.sparkle_strength = 0.44
+        style.contour_width = 0
+        style.hatching_strength = 0.8
+        assert exporter.extract_material(material, asset_dir)['stylization'] == {
+            'type': 'charcoal',
+            'grainStrength': 0.35,
+            'hatchingStrength': 0.8,
+            'hatchingAngle': 55.0,
+            'contourWidth': 0,
+            'contourIrregularity': 0.6,
+            'smudgeStrength': 0.1,
+            'glowStrength': 0.28,
+            'sparkleStrength': 0.44,
+        }
+        shader.inputs['Alpha'].default_value = 0.4
+        try:
+            exporter.extract_material(material, asset_dir)
+            raise AssertionError('Blended charcoal was accepted')
+        except RuntimeError as error:
+            assert 'opaque surface' in str(error)
+    finally:
+        exporter.unregister()
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix='luz-material-graph-') as asset_dir:
+        test_charcoal(asset_dir)
         test_obsolete_model_cleanup(asset_dir)
         status_scene_path = os.path.join(asset_dir, 'scenes', 'pier.scene.json')
         assert exporter.export_status_path(status_scene_path).endswith(os.path.join('scenes', 'pier.export.json'))

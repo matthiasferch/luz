@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../formats/schemas/pipeline.schema.json",
+  "vertexShader": "./assets/shaders/depth.vertex.glsl",
+  "fragmentShader": "./assets/shaders/charcoal-mask.fragment.glsl",
+  "depthTest": "less",
+  "depthMask": true,
+  "colorMask": [false, false, false, false]
+}

@@ -41,7 +41,7 @@ export type {
 } from './render-state'
 export type { Tuple2, Tuple3, Tuple4, Tuple16, ColorTuple } from './tuples'
 export type { BoneWeight, BoneDefinition, ArmatureDefinition, MeshDefinition, ModelDefinition } from './model'
-export type { MaterialDefinition } from './material'
+export type { CharcoalStyle, MaterialDefinition } from './material'
 export type {
   MaterialGraphValue,
   MaterialGraphInput,
