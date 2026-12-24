@@ -1,4 +1,4 @@
-import type { Camera, Entity } from '@luz/core'
+import type { Camera, Component, Entity, RevealMask } from '@luz/core'
 import type { InteractionMechanic } from '@luz/formats'
 import { Quaternion, Vector3 } from '@luz/math'
 import { WalkCycle } from './walk-cycle'
@@ -21,6 +21,38 @@ interface Junction {
   section: number
 }
 
+type DepthModel = Component & { revealMask?: RevealMask }
+
+function isModel(component: Component): component is DepthModel {
+  return component.type === 'model'
+}
+
+class WalkDepth {
+  private readonly models: DepthModel[] = []
+
+  private mask?: RevealMask
+
+  constructor(entity: Entity) {
+    for (const [, part] of entity.iterateEntries()) {
+      this.models.push(...Object.values(part.components).filter(isModel))
+    }
+  }
+
+  apply(mask?: RevealMask): void {
+    if (mask === this.mask) {
+      return
+    }
+
+    for (const model of this.models) {
+      if (model.revealMask === this.mask) {
+        model.revealMask = mask
+      }
+    }
+
+    this.mask = mask
+  }
+}
+
 export class WalkRoute {
   private readonly spans: WalkSpan[] = []
   private readonly crossings: Junction[] = []
@@ -28,6 +60,9 @@ export class WalkRoute {
   private readonly cycle?: WalkCycle
   private readonly marker?: Entity
   private readonly markerScale?: Vector3
+  private readonly surfaces: (DepthModel | undefined)[] = []
+  private readonly actorDepth?: WalkDepth
+  private readonly markerDepth?: WalkDepth
 
   private length = 0
   private distance = 0
@@ -61,7 +96,10 @@ export class WalkRoute {
 
       visited.add(pathName)
 
+      const parent = entities.get(pathName)?.parent
       const section = this.crossings.length
+
+      this.surfaces.push(parent && Object.values(parent.components).find(isModel))
 
       for (const segment of path.segments) {
         const stepCount = Math.max(1, Math.round(segment.length / settings.stepLength))
@@ -99,6 +137,11 @@ export class WalkRoute {
       this.markerScale = this.marker.scale.clone()
     }
 
+    if (this.surfaces.some(Boolean)) {
+      this.actorDepth = new WalkDepth(actor)
+      this.markerDepth = this.marker && new WalkDepth(this.marker)
+    }
+
     const addLimb = (path: string | undefined, amplitude: number) => {
       if (!path) {
         return
@@ -127,7 +170,26 @@ export class WalkRoute {
     return this.distance === this.length
   }
 
+  private get isBetweenLandings(): boolean {
+    return (
+      !!this.crossing && this.distance > this.crossing.approachLimit && this.distance < this.crossing.departureLimit
+    )
+  }
+
+  updateDepth(): void {
+    // On a crossing, applyPosition already places the walker on the nearer landing.
+    this.actorDepth?.apply(this.isBetweenLandings ? undefined : this.surfaces[this.section]?.revealMask)
+    this.markerDepth?.apply(this.surfaces[this.destinationSection]?.revealMask)
+  }
+
+  clearDepth(): void {
+    this.actorDepth?.apply()
+    this.markerDepth?.apply()
+  }
+
   reset(): void {
+    this.clearDepth()
+
     this.distance = this.destination = this.travel = 0
     this.section = this.destinationSection = 0
 
@@ -179,6 +241,7 @@ export class WalkRoute {
       const span = this.getSpan(this.destination, this.destinationSection)
 
       this.marker.translation.set(this.getPosition(span, this.destination))
+      this.markerDepth?.apply(this.surfaces[this.destinationSection]?.revealMask)
 
       this.markerAge = 0
     }
@@ -292,9 +355,11 @@ export class WalkRoute {
 
     this.actor.translation.set(this.getPosition(span, this.distance))
 
-    if (this.crossing && this.distance > this.crossing.approachLimit && this.distance < this.crossing.departureLimit) {
+    if (this.crossing && this.isBetweenLandings) {
       this.crossing.link.applyPosition(this.actor.translation, this.section > this.crossing.section)
     }
+
+    this.updateDepth()
 
     if (stride > 0) {
       const difference = Vector3.subtract(span.end, span.start).scale(direction)

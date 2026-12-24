@@ -1,7 +1,7 @@
 import { expect } from 'chai'
 import { AudioRuntime, type AudioBackend } from '@luz/audio'
 import { Scene } from '@luz/scene'
-import { Sound } from '@luz/core'
+import { Camera, Sound } from '@luz/core'
 import type { AudioActuator, SignalReference } from '@luz/formats'
 
 const mechanism = (settings: unknown) => ({ type: 'mechanism', schemaVersion: 4, settings })
@@ -131,6 +131,84 @@ describe('Signal-driven scene audio', () => {
     runtime.dispose()
     expect(mechanics.onAudioChange).to.equal(undefined)
     expect(events.at(-1)).to.equal('dispose')
+  })
+  it('plays loops on initial alignment and reserves one-shot cues for subsequent changes', async () => {
+    const source = { entityPath: 'Bridge', mechanic: 'link', output: 'aligned' } as const
+    const scene = await Scene.deserialize({
+      entities: {
+        Approach: {
+          components: {
+            route: mechanism({
+              type: 'path',
+              subtype: 'polyline',
+              points: [
+                [-1, 0, 0],
+                [0, 0, 0]
+              ]
+            })
+          }
+        },
+        Landing: {
+          components: {
+            route: mechanism({
+              type: 'path',
+              subtype: 'polyline',
+              points: [
+                [0, 0, 1],
+                [1, 0, 1]
+              ]
+            })
+          }
+        },
+        Bridge: {
+          components: {
+            link: mechanism({
+              type: 'crossing',
+              subtype: 'perspective',
+              fromPath: 'Approach',
+              toPath: 'Landing',
+              snapAngle: 10,
+              approachClearance: 0,
+              departureClearance: 0
+            }),
+            clip: { type: 'sound', clip: 'shared.wav' },
+            join: audio(source, 'onActivate'),
+            separate: audio(source, 'onDeactivate'),
+            hum: audio(source, 'whileActive')
+          }
+        }
+      }
+    })
+    const { events, backend } = fixture()
+    const runtime = AudioRuntime.create(scene, () => backend, read)!
+    const camera = new Camera()
+    const { mechanics } = scene
+    const updateView = (height: number) => {
+      camera.orthographicHeight = height
+
+      mechanics.updateCrossingView(camera)
+      mechanics.update(1 / 60)
+    }
+
+    runtime.setEnabled(true)
+
+    await runtime.resume()
+
+    await flush()
+    updateView(6)
+    updateView(6)
+    expect(events).to.deep.equal(['decode', 'whileActive aligned'])
+    updateView(0)
+    updateView(6)
+    updateView(6)
+    expect(events.filter((event) => event.startsWith('on'))).to.deep.equal([
+      'onDeactivate aligned',
+      'onActivate aligned'
+    ])
+    mechanics.reset()
+    updateView(6)
+    expect(events.filter((event) => event.startsWith('on'))).to.have.length(2)
+    runtime.dispose()
   })
   it('does not replay stale edges after mute, reset, cancellation or dispose', async () => {
     const scene = await Scene.deserialize(definition())

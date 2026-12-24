@@ -271,6 +271,9 @@ export class MechanicsRuntime {
   private optics?: OpticalSystem
 
   private readonly walks: WalkRoute[] = []
+
+  private hasCrossingView = false
+
   private readonly crossings: PerspectiveCrossing[] = []
 
   get isCrossing(): boolean {
@@ -292,6 +295,12 @@ export class MechanicsRuntime {
   }
 
   releaseCrossings(next?: MechanicsRuntime): void {
+    for (const walk of this.walks) {
+      if (!next?.walks.includes(walk)) {
+        walk.clearDepth()
+      }
+    }
+
     // A local crossing may be masking a model shared by subsequent sets.
     for (const crossing of this.crossings) {
       if (!next?.crossings.includes(crossing)) {
@@ -303,6 +312,27 @@ export class MechanicsRuntime {
   updateCrossingView(camera: Camera): void {
     for (const crossing of this.crossings) {
       crossing.updateView(camera)
+    }
+
+    for (const walk of this.walks) {
+      walk.updateDepth()
+    }
+
+    // The initial view establishes alignment. Only later changes are audio cues.
+    if (!this.hasCrossingView) {
+      this.hasCrossingView = true
+
+      for (const binding of this.audioBindings) {
+        const { settings } = binding
+
+        if (
+          settings.subtype === 'audio' &&
+          settings.source.output === 'aligned' &&
+          settings.playback !== 'whileActive'
+        ) {
+          this.updateAudio(binding, 'reset')
+        }
+      }
     }
   }
 
@@ -963,6 +993,7 @@ export class MechanicsRuntime {
 
     this.tick = 0
     this.time = 0
+    this.hasCrossingView = false
 
     this.blockedReasons.clear()
     this.supports.clear()

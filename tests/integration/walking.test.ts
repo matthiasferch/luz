@@ -224,6 +224,78 @@ describe('Walk interaction', () => {
     setView(0)
     expect(pillar.revealMask).to.equal(undefined)
   })
+  it('keeps the walker and marker on their respective path surfaces except during the crossing', async () => {
+    const path = 'Tower/Approach'
+    const scene = await Scene.deserialize({
+      entities: {
+        Tower: {
+          components: { mesh: { type: 'model' } },
+          children: {
+            Approach: createPath([
+              [-2, 0, 0],
+              [0, 0, 0]
+            ])
+          }
+        },
+        Landing: createPath([
+          [0, 0, 3],
+          [2, 0, 3]
+        ]),
+        Bridge: createCrossing(path, 'Landing', {
+          occluderPath: 'Tower',
+          approachClearance: 0.5,
+          departureClearance: 0.5,
+          revealSurface: [
+            [0, -1, 0],
+            [-2, -1, 0],
+            [-2, 1, 0],
+            [0, 1, 0]
+          ]
+        }),
+        Walker: {
+          components: {
+            walk: createMechanic({
+              type: 'interaction',
+              subtype: 'walk',
+              path,
+              markerPath: 'Marker',
+              speed: 1,
+              stepLength: 0.4,
+              pickRadius: 0.25
+            })
+          },
+          children: { Figure: { components: { mesh: { type: 'model' } } } }
+        },
+        Marker: { components: { mesh: { type: 'model' } } }
+      }
+    })
+    const camera = new Camera()
+    const { mechanics, entities } = scene
+    const tower = entities.Tower.components.mesh as Model
+    const figure = entities.Walker.children.Figure.components.mesh as Model
+    const marker = entities.Marker.components.mesh as Model
+
+    camera.orthographicHeight = 6
+
+    mechanics.updateCrossingView(camera)
+    expect(tower.revealMask?.camera).to.equal(camera)
+    expect(figure.revealMask).to.equal(tower.revealMask)
+    expect(mechanics.walkTo(camera, 2 / 3, 0)).to.equal(true)
+    expect(marker.revealMask).to.equal(undefined)
+    mechanics.update(1.8)
+    mechanics.updateCrossingView(camera)
+    expect(figure.revealMask).to.equal(undefined)
+    expect(entities.Walker.translation.z).to.equal(3)
+    mechanics.update(3)
+    expect(figure.revealMask).to.equal(undefined)
+    expect(mechanics.walkTo(camera, -2 / 3, 0)).to.equal(true)
+    expect(marker.revealMask).to.equal(tower.revealMask)
+    mechanics.update(4)
+    expect(figure.revealMask).to.equal(tower.revealMask)
+    mechanics.reset()
+    expect(figure.revealMask).to.equal(undefined)
+    expect(marker.revealMask).to.equal(undefined)
+  })
   it('clears a local crossing from a shared occluder only when the set switch succeeds', async () => {
     const scene = await Scene.deserialize({
       entities: { Pillar: { components: { mesh: { type: 'model' } } } },
