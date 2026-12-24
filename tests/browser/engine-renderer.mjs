@@ -359,6 +359,22 @@ try {
     'Height fog covers geometry below the authored level'
   )
 
+  scene.atmosphere.heightFog.height = 0
+  scene.atmosphere.heightFog.depth = 4
+
+  readEmission()
+
+  const fogPixels = unlitPixels.slice()
+  const readFogBlue = (x, y) => fogPixels[(y * 64 + x) * 4 + 2]
+
+  assertCondition(readFogBlue(4, 8) > readFogBlue(4, 54) + 50, 'Height fog fades toward the top of the sky')
+  assertCondition(Math.abs(readFogBlue(4, 16) - readFogBlue(59, 16)) <= 1, 'Fog is uniform at equal sky heights')
+  readEmission(30)
+  assertCondition(
+    fogPixels.every((value, index) => value === unlitPixels[index]),
+    'Height fog stays still as frame time advances'
+  )
+
   scene.atmosphere = {
     aurora: {
       color: [0.1, 0.5, 1],

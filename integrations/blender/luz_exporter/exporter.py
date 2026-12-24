@@ -5972,7 +5972,7 @@ def export_atmosphere(world, camera=None):
 class LuzWorldSettings(PropertyGroup):
     align_to_viewport: BoolProperty(
         name='Align background to viewport',
-        description='Keep the sky and fog wisps framed by the active camera at export while the view moves',
+        description='Keep the sky and its height fog framed by the camera pose saved at export',
     )
     enable_aurora: BoolProperty(name='Aurora')
     aurora_color: FloatVectorProperty(name='Color', subtype='COLOR', size=3, min=0, max=1, default=(0.025, 0.23, 0.31))

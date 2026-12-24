@@ -133,22 +133,21 @@ vec3 sampleScene(vec2 textureCoordinates) {
   vec3 color = isSky ? sampleSky(textureCoordinates) : sceneSample.rgb;
 
   if (isAtmosphereEnabled && heightFogColor.a > 0.0) {
-    // A common background plane keeps wisps continuous across sky and column silhouettes.
-    vec3 nearPoint = reconstructPosition(backgroundReconstructionMatrix, textureCoordinates, 0.0).xyz;
-    vec3 farPoint = reconstructPosition(backgroundReconstructionMatrix, textureCoordinates, 1.0).xyz;
-    float fraction = (heightFogSettings.z - camera.clipPlanes.x) / (camera.clipPlanes.y - camera.clipPlanes.x);
-    vec3 backdrop = mix(nearPoint, farPoint, clamp(fraction, 0.0, 1.0));
-    float height = isSky ? backdrop.y : reconstructPosition(camera.reconstructionMatrix, textureCoordinates, depth).y;
+    float height;
+
+    if (isSky) {
+      float nearHeight = reconstructPosition(backgroundReconstructionMatrix, textureCoordinates, 0.0).y;
+      float farHeight = reconstructPosition(backgroundReconstructionMatrix, textureCoordinates, 1.0).y;
+      float fraction = (heightFogSettings.z - camera.clipPlanes.x) / (camera.clipPlanes.y - camera.clipPlanes.x);
+
+      height = mix(nearHeight, farHeight, clamp(fraction, 0.0, 1.0));
+    } else {
+      height = reconstructPosition(camera.reconstructionMatrix, textureCoordinates, depth).y;
+    }
+
     float fog = smoothstep(0.0, heightFogSettings.y, heightFogSettings.x - height);
 
-    if (fog > 0.0) {
-      float phase = dot(backdrop.xz, vec2(1.2, 2.7)) / heightFogSettings.y + elapsedTime * 0.04;
-      float level = (heightFogSettings.x - backdrop.y) / heightFogSettings.y;
-      float wisp = level - 0.78 - 0.12 * sin(phase) - 0.024 * sin(phase * 3.0);
-      float light = 0.78 + 0.32 * exp2(-abs(wisp) * 16.0) + 0.12 * sin(phase - level * 5.0);
-
-      color = mix(color, heightFogColor.rgb * light, fog * heightFogColor.a);
-    }
+    color = mix(color, heightFogColor.rgb, fog * heightFogColor.a);
   }
 
   return color;

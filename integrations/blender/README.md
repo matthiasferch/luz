@@ -92,11 +92,11 @@ coordinates. Speed zero freezes a layer. Height fog begins at the specified worl
 and increases over the vertical depth below it. Background distance locates the sky
 for fog blending. These effects render in luz and leave the lighting maps untouched.
 
-Enable **Align background to viewport** to frame the sky, aurora, stardust and fog
-wisps from the active scene camera at export. The view adapts to the viewport aspect
-ratio while you orbit. The layers still animate, fog on objects uses their world
-height, and reflections continue to follow the live camera. Leave this off for
-a sky that rotates with the world.
+Enable **Align background to viewport** to frame the sky and its height fog using
+the active scene camera at export. The view adapts to the viewport aspect ratio
+while you orbit. The aurora and stardust still animate. Fog on objects uses their
+world height, and reflections follow the live camera. Leave this off for a sky
+that rotates with the world.
 
 On a mesh, add **Object Properties → luz Mechanics → Actuator → Material**. Select a
 material, connect a signal, set a positive activation duration and enable **Emission sweep**.
