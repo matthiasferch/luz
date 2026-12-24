@@ -5204,7 +5204,11 @@ class LuzMechanicsSettings(PropertyGroup):
         name='Trigger',
         items=[
             ('signal', 'Signal', 'Show when the connected signal becomes active'),
-            ('sceneStart', 'Scene Start', 'Show once on the first simulation step of a newly loaded scene'),
+            (
+                'sceneStart',
+                'Scene Start',
+                'Show once on the first simulation step after loading or restarting the scene',
+            ),
         ],
         default='signal',
     )

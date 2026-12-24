@@ -462,7 +462,7 @@ export class Scene extends Serializable {
       await this.activateSet(this.initialSet)
     }
 
-    this.resetSimulation()
+    this.restoreSimulation(true)
   }
 
   private async switchSet(key: string): Promise<void> {
@@ -646,6 +646,10 @@ export class Scene extends Serializable {
   }
 
   resetSimulation() {
+    this.restoreSimulation(false)
+  }
+
+  private restoreSimulation(isSceneRestart: boolean) {
     if (this.isLoadingSet) {
       return
     }
@@ -657,7 +661,7 @@ export class Scene extends Serializable {
     this.previousPhysicsPoses.clear()
     this.poseEntities.clear()
     this.physics.reset()
-    this.mechanics.reset()
+    this.mechanics.reset(isSceneRestart)
     this.simulationState.forEach(({ entity, translation, rotation, scale }) => {
       entity.translation.set(translation)
       entity.rotation.set(rotation)

@@ -51,6 +51,49 @@ it('loads only the selected set, resolves relative URLs, and creates fresh local
   assert.notEqual(scene.entities.Box, Box)
   assert.equal(scene.entities.Box.translation.x, 1)
 })
+it('replays shared scene start messages only after a successful game restart', async () => {
+  const data = rooms()
+
+  data.entities.Deck.components = {
+    greeting: {
+      type: 'mechanism',
+      schemaVersion: 4,
+      settings: { type: 'actuator', subtype: 'message', source: 'sceneStart', text: 'Welcome' }
+    }
+  }
+
+  const scene = await Scene.deserialize(data)
+  const messages = []
+
+  scene.onMessage = ({ text }) => messages.push(text)
+
+  scene.stepSimulation()
+
+  await scene.resetSet()
+  scene.stepSimulation()
+
+  await scene.activateSet('b')
+  scene.stepSimulation()
+
+  scene.onPrepareSet = async () => {
+    throw new Error('Missing stage')
+  }
+
+  await assert.rejects(scene.restart(), /Missing stage/)
+  scene.stepSimulation()
+  assert.deepEqual(messages, ['Welcome'])
+
+  scene.onPrepareSet = undefined
+
+  for (const count of [2, 3]) {
+    await scene.restart()
+    assert.equal(scene.activeSet, 'a')
+    assert.equal(messages.length, count - 1)
+    scene.stepSimulation()
+    scene.stepSimulation()
+    assert.equal(messages.length, count)
+  }
+})
 it('keeps the current set and its resources on a failed or concurrent switch', async () => {
   const scene = await Scene.deserialize(rooms())
   const releases = []

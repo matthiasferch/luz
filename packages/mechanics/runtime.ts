@@ -159,6 +159,7 @@ interface Binding {
   lightTargets?: LightTarget[]
   materialTargets?: MaterialTarget[]
   materialOverrides?: MaterialOverrides
+  isSweepSuppressed?: boolean
 }
 
 function advanceActivation(
@@ -318,19 +319,21 @@ export class MechanicsRuntime {
       walk.updateDepth()
     }
 
-    // The initial view establishes alignment. Only later changes are audio cues.
+    // The first camera view establishes alignment without triggering one-shot cues.
     if (!this.hasCrossingView) {
       this.hasCrossingView = true
 
-      for (const binding of this.audioBindings) {
+      for (const binding of this.bindings) {
         const { settings } = binding
 
-        if (
-          settings.subtype === 'audio' &&
-          settings.source.output === 'aligned' &&
-          settings.playback !== 'whileActive'
-        ) {
+        if ((settings.subtype !== 'audio' && settings.subtype !== 'material') || settings.source.output !== 'aligned') {
+          continue
+        }
+
+        if (settings.subtype === 'audio' && settings.playback !== 'whileActive') {
           this.updateAudio(binding, 'reset')
+        } else if (settings.subtype === 'material' && settings.emissionSweep) {
+          binding.isSweepSuppressed = this.getOutput(settings.source)
         }
       }
     }
@@ -984,7 +987,11 @@ export class MechanicsRuntime {
     }
   }
 
-  reset(): void {
+  reset(isSceneRestart = false): void {
+    if (isSceneRestart) {
+      this.hasStarted = false
+    }
+
     this.initialize()
   }
 
@@ -1872,8 +1879,12 @@ export class MechanicsRuntime {
           materialOverrides.blendWeight = weight
 
           if (materialOverrides.emissionSweep && settings.emissionSweep) {
-            // A sweep is a rising-edge cue. Never play it in reverse on release.
-            materialOverrides.emissionSweep[3] = binding.isDesired && weight < 1 ? settings.emissionSweep.width : 0
+            if (!binding.isDesired) {
+              binding.isSweepSuppressed = false
+            }
+
+            materialOverrides.emissionSweep[3] =
+              binding.isDesired && !binding.isSweepSuppressed && weight < 1 ? settings.emissionSweep.width : 0
           }
 
           materialOverrides.emissionMultiplier = interpolate(1, settings.activeEmissionMultiplier ?? 1, weight)

@@ -103,7 +103,7 @@ const advance = (scene: Scene, seconds: number) => {
 }
 
 describe('Mechanics', () => {
-  it('presents a scene start message on the first simulation step without a signal or a repeated reset prompt', async () => {
+  it('presents scene start messages on the first step after load and restart, but skips simulation resets', async () => {
     const intro = createMechanism({ type: 'actuator', subtype: 'message', source: 'sceneStart', text: 'Welcome' })
     const scene = await Scene.deserialize({ entities: { Intro: { components: { intro } } } })
     const messages: string[] = []
@@ -120,6 +120,12 @@ describe('Mechanics', () => {
     scene.resetSimulation()
     advance(scene, 0.2)
     expect(messages).to.deep.equal(['Welcome'])
+
+    await scene.restart()
+    scene.update(0)
+    expect(messages).to.deep.equal(['Welcome'])
+    advance(scene, 0.2)
+    expect(messages).to.deep.equal(['Welcome', 'Welcome'])
   })
   it('sends messages once per rising edge and rearms on reset', async () => {
     const source = signal('Button', 'tap')

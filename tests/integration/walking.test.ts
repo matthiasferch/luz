@@ -1,6 +1,7 @@
 import { expect } from 'chai'
 import { Camera } from '@luz/core'
-import { Model } from '@luz/graphics'
+import { Material, Model } from '@luz/graphics'
+import { Mechanism } from '@luz/mechanics'
 import { Scene } from '@luz/scene'
 import { Matrix4, Quaternion, Vector3 } from '@luz/math'
 import type { CrossingMechanic, InteractionMechanic, MechanismSettings, SignalReference, Tuple3 } from '@luz/formats'
@@ -380,6 +381,45 @@ describe('Walk interaction', () => {
     expect(mechanics.walkTo(camera, 0, 0)).to.equal(true)
     mechanics.update(6)
     expect(read('active')).to.equal(false)
+  })
+  it('omits the opening alignment sweep while preserving the material transition and later sweeps', async () => {
+    const { scene, mechanics, setView, read } = await createWalk()
+    const model = new Model({ materials: { Silver: new Material() } })
+    const components = scene.entities.Pillar.components
+
+    components.mesh = model
+    components.highlight = new Mechanism({
+      type: 'actuator',
+      subtype: 'material',
+      material: 'Silver',
+      source: { entityPath: 'Bridge', mechanic: 'link', output: 'aligned' },
+      activationDuration: 1,
+      activeEmissionMultiplier: 3,
+      emissionSweep: { color: [1, 1, 1], intensity: 4, center: 0, width: 0.125 }
+    })
+
+    scene.captureSimulationState()
+
+    const getSweepWidth = () => model.materialOverrides.get('Silver')?.emissionSweep?.[3]
+
+    setView(0)
+    mechanics.update(0.25)
+    expect(read('aligned')).to.equal(true)
+    expect(model.materialOverrides.get('Silver')).to.include({ blendWeight: 0.25, emissionMultiplier: 1.5 })
+    expect(getSweepWidth()).to.equal(0)
+    setView(0)
+    mechanics.update(0.25)
+    expect(getSweepWidth()).to.equal(0)
+    setView(0.5)
+    mechanics.update(0.25)
+    expect(getSweepWidth()).to.equal(0)
+    setView(0)
+    mechanics.update(0.25)
+    expect(getSweepWidth()).to.equal(0.125)
+    scene.resetSimulation()
+    setView(0)
+    mechanics.update(0.25)
+    expect(getSweepWidth()).to.equal(0)
   })
   it('stops at a broken edge, crosses without projected displacement, and can return and reset', async () => {
     const { camera, setView, read, mechanics, actor, scene } = await createWalk()
