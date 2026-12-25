@@ -100,6 +100,35 @@ const createWalk = async (options: RouteOptions = {}) => {
 }
 
 describe('Walk interaction', () => {
+  it('uses the slope speed in either direction and carries time across landings', async () => {
+    const { camera, mechanics, actor, setView } = await createWalk({
+      crossing: false,
+      walk: { speed: 2, slopeSpeed: 1 },
+      lower: [
+        [-2, 0, 0],
+        [-1, 0, 0],
+        [0.5, 2, 0],
+        [2, 2, 0]
+      ]
+    })
+
+    setView(0)
+    expect(mechanics.walkTo(camera, 2 / 3, 2 / 3)).to.equal(true)
+    mechanics.update(1)
+    expect(actor.translation.x).to.be.closeTo(-0.7, 1e-6)
+    expect(actor.translation.y).to.be.closeTo(0.4, 1e-6)
+    mechanics.update(2.25)
+    expect(actor.translation.xyz).to.deep.equal([1, 2, 0])
+    mechanics.update(0.5)
+    expect(actor.translation.xyz).to.deep.equal([2, 2, 0])
+    expect(mechanics.walkTo(camera, -2 / 3, 0)).to.equal(true)
+    mechanics.update(0.75)
+    expect(actor.translation.xyz).to.deep.equal([0.5, 2, 0])
+    mechanics.update(1.25)
+    expect(actor.translation.xyz).to.deep.equal([-0.25, 1, 0])
+    mechanics.update(1.75)
+    expect(actor.translation.xyz).to.deep.equal([-2, 0, 0])
+  })
   it('walks an ordinary path in either projection without crossing controls', async () => {
     const { camera, mechanics, actor, read, setView } = await createWalk({
       crossing: false,
@@ -623,6 +652,8 @@ describe('Walk interaction', () => {
       { walk: { idleAction: 'Idle' } },
       { walk: { walkAction: '' } },
       { walk: { isStepAligned: true } },
+      { walk: { slopeSpeed: 0 } },
+      { walk: { slopeSpeed: -1 } },
       { walk: { markerPath: 'Unknown' } },
       { walk: { path: 'Marker' } },
       { crossing: { snapAngle: 90 } },

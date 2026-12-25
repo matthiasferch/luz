@@ -119,6 +119,10 @@
               "type": "number",
               "exclusiveMinimum": 0
             },
+            "slopeSpeed": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
             "stepLength": {
               "type": "number",
               "exclusiveMinimum": 0

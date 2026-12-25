@@ -280,11 +280,11 @@ export class WalkRoute {
     )
   }
 
-  private getStride(deltaTime: number, direction: number, remaining: number): number {
+  private getPace(deltaTime: number, direction: number, remaining: number): number {
     const { speed, stepLength } = this.settings
 
     if (!this.cycle) {
-      return Math.min(remaining, deltaTime * speed)
+      return speed
     }
 
     // Accelerate over part of a step and brake early enough to settle at the destination.
@@ -298,7 +298,43 @@ export class WalkRoute {
       direction *
       Math.min(speed, Math.abs(this.pace) + acceleration * deltaTime, Math.sqrt(2 * acceleration * remaining))
 
-    return Math.min(remaining, deltaTime * Math.abs(this.pace))
+    return Math.abs(this.pace)
+  }
+
+  private getStride(deltaTime: number, direction: number, remaining: number): number {
+    const { speed, slopeSpeed } = this.settings
+    const pace = this.getPace(deltaTime, direction, remaining)
+
+    if (slopeSpeed === undefined || !direction) {
+      return Math.min(remaining, deltaTime * pace)
+    }
+
+    // Spend any time left at a landing at the speed of the next span.
+    let time = deltaTime * (pace / speed)
+    let stride = 0
+    let index = this.spans.findIndex((span) => this.distance <= span.distance + span.length)
+
+    while (index >= 0 && index < this.spans.length) {
+      const span = this.spans[index]
+      const spanSpeed = Math.abs(span.end.y - span.start.y) > 1e-5 ? slopeSpeed : speed
+      const boundary = direction > 0 ? span.distance + span.length : span.distance
+      const limit = Math.min(remaining, Math.abs(boundary - this.distance))
+      const duration = (limit - stride) / spanSpeed
+
+      if (time < duration) {
+        return stride + time * spanSpeed
+      }
+
+      if (limit === remaining) {
+        return remaining
+      }
+
+      time -= duration
+      stride = limit
+      index += direction
+    }
+
+    return remaining
   }
 
   advance(deltaTime: number): void {

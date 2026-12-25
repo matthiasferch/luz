@@ -50,6 +50,7 @@ export class WebGL2RenderBackend implements RenderBackend {
   private lastMaterialByProgram: WeakMap<Program, RenderMaterial>
   private currentTarget: RenderTarget | null = null
   private currentAttachments: Set<Texture> = new Set()
+  private identityBoneTexture?: Texture
   private boneTexture?: Texture
   private previousBoneTexture?: Texture
 
@@ -469,22 +470,14 @@ export class WebGL2RenderBackend implements RenderBackend {
     }
 
     if (hasUniform('boneTexture')) {
-      const matrices = model.boneMatrices ?? this.identityBones
-      const previousMatrices =
-        (additionalUniforms as { previousBoneMatrices?: Float32Array } | undefined)?.previousBoneMatrices ?? matrices
-
-      this.boneTexture = this.uploadBonePalette(this.boneTexture, matrices, program.textureSlots.boneTexture)
-
-      setUniformValue(this.boneTexture, 'boneTexture')
+      setUniformValue(this.getBoneTexture(program, 'boneTexture', model.boneMatrices), 'boneTexture')
 
       if (hasUniform('previousBoneTexture')) {
-        this.previousBoneTexture = this.uploadBonePalette(
-          this.previousBoneTexture,
-          previousMatrices,
-          program.textureSlots.previousBoneTexture
-        )
+        const previousMatrices =
+          (additionalUniforms as { previousBoneMatrices?: Float32Array } | undefined)?.previousBoneMatrices ??
+          model.boneMatrices
 
-        setUniformValue(this.previousBoneTexture, 'previousBoneTexture')
+        setUniformValue(this.getBoneTexture(program, 'previousBoneTexture', previousMatrices), 'previousBoneTexture')
       }
     }
 
@@ -613,10 +606,29 @@ export class WebGL2RenderBackend implements RenderBackend {
     this.textures.destroyAll()
     this.currentAttachments.clear()
 
+    this.identityBoneTexture = undefined
     this.boneTexture = undefined
     this.previousBoneTexture = undefined
     this.currentTarget = null
     this.lastMaterialByProgram = new WeakMap()
+  }
+
+  private getBoneTexture(
+    program: Program,
+    name: 'boneTexture' | 'previousBoneTexture',
+    matrices?: Float32Array
+  ): Texture {
+    const slot = program.textureSlots[name]
+
+    if (!matrices) {
+      this.identityBoneTexture ??= this.uploadBonePalette(undefined, this.identityBones, slot)
+
+      return this.identityBoneTexture
+    }
+
+    this[name] = this.uploadBonePalette(this[name], matrices, slot)
+
+    return this[name]
   }
 
   private uploadBonePalette(texture: Texture | undefined, matrices: Float32Array, slot: number): Texture {

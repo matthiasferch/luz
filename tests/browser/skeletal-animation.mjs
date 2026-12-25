@@ -140,6 +140,20 @@ try {
     'PASS bone 64, explicit shuffled vertex references, surface/shadow deformation, previous-pose motion vectors'
   )
 
+  const rigidModel = { ...renderModel, source: new Model() }
+
+  for (const pass of ['scene', 'depth', 'motion-vectors']) {
+    const values = draw(pass, rigidModel, null)
+
+    assert(
+      pass === 'motion-vectors' ? Math.abs(sample(values, 32, 64)) < 0.001 : sample(values, 32, 64) > 0.4,
+      `${pass}: rigid draws ignore the previous skeleton`
+    )
+  }
+
+  assert(sample(draw('scene'), 96, 64) > 0.9, 'Skinned draws still deform after rigid draws')
+  messages.push('PASS alternating rigid and skeletal draws')
+
   const zeroModel = await Model.deserialize({
     ...definition,
     meshes: { Triangle: { topology: 'triangles', vertices: triangle } }

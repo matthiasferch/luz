@@ -236,6 +236,10 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
 
         requirePath('path')
 
+        if ('slopeSpeed' in data) {
+          requireNumber('slopeSpeed', 0, true)
+        }
+
         if ('isStepAligned' in data) {
           requireBoolean('isStepAligned')
         }

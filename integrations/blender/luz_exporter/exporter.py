@@ -4600,6 +4600,8 @@ def build_mechanisms(obj, paths, node):
                 stepLength=settings.step_length,
                 pickRadius=settings.pick_radius,
             )
+            if settings.slope_speed > 0:
+                behavior['slopeSpeed'] = settings.slope_speed
             if settings.walk_action and settings.is_step_aligned:
                 behavior['isStepAligned'] = True
             for field, key in WALK_ACTIONS.items():
@@ -5279,6 +5281,13 @@ class LuzMechanicsSettings(PropertyGroup):
         description='Draw this mesh behind the starting landing during the overlap, without changing its shadows',
     )
     walk_speed: FloatProperty(name='Speed', default=1.6, min=0.001, unit='VELOCITY')
+    slope_speed: FloatProperty(
+        name='Slope Speed',
+        description='Speed on ascending and descending path segments. Zero uses Speed',
+        default=0.0,
+        min=0.0,
+        unit='VELOCITY',
+    )
     step_length: FloatProperty(name='Step length', default=0.48, min=0.001, subtype='DISTANCE')
     pick_radius: FloatProperty(name='Tap radius', default=0.75, min=0.001, subtype='DISTANCE')
     approach_clearance: FloatProperty(
@@ -5603,6 +5612,7 @@ class OBJECT_PT_luz_mechanics(Panel):
                 for field in (
                     'walk_path',
                     'walk_speed',
+                    'slope_speed',
                     'step_length',
                     'pick_radius',
                     'marker',

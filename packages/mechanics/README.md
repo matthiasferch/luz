@@ -79,7 +79,7 @@ Give a Blender curve a **Path · Polyline** mechanic. Each path contains one ope
 
 For a skinned walker, set `walkAction` and optionally `idleAction`, `ascendAction` and `descendAction` to clips on one animated model on the walker. Author each moving clip as one in-place cycle with two footfalls. Distance traveled drives the cycle and the step signal. Idle runs on the animation clock. Missing slope clips fall back to the walk cycle.
 
-A skinned walker eases into motion, turns toward the path, and slows down near a stop.
+A skinned walker eases into motion, turns toward the path, and slows down near a stop. By default, `speed` applies to every segment. Set `slopeSpeed` to override the speed on ascents and descents. Both values measure distance along the path per second. In Blender, set **Slope Speed** to zero to inherit **Speed**.
 
 For stairs, set `isStepAligned` and place a path point at each tread center. The walker fits a whole number of steps to each segment and stops at the nearest point on an incline. Level segments still accept intermediate destinations.
 

@@ -416,7 +416,8 @@ assert_invalid(lambda: exporter.build_mechanisms(lower, paths, node), 'open poly
 lower.data.splines[0].use_cyclic_u = False
 walk_settings = exporter.build_mechanisms(traveler, paths, node)['walk']['settings']
 assert walk_settings['path'] == 'Lower~1Path' and 'snapAngle' not in walk_settings and 'routes' not in walk_settings
-assert 'walkAction' not in walk_settings
+assert 'walkAction' not in walk_settings and 'slopeSpeed' not in walk_settings
+walk.slope_speed = 1.25
 rig = bpy.data.objects.new('Walker Rig', bpy.data.armatures.new('Walker Bones'))
 bpy.context.collection.objects.link(rig)
 traveler.modifiers.new('Skin', 'ARMATURE').object = rig
@@ -429,7 +430,7 @@ assert not exporter.is_walk_action(walk, walk.idle_action)
 assert_invalid(lambda: exporter.build_mechanisms(traveler, paths, node), 'from its own armature')
 walk.idle_action = None
 animated = exporter.build_mechanisms(traveler, paths, node)['walk']['settings']
-assert animated == dict(walk_settings, walkAction='Stride', isStepAligned=True)
+assert animated == dict(walk_settings, walkAction='Stride', isStepAligned=True, slopeSpeed=1.25)
 assert exporter.build_mechanisms(bridge, paths, node)['perspective']['settings'] == dict(
     type='crossing',
     subtype='perspective',

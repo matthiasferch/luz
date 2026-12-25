@@ -1,4 +1,5 @@
 import { expect } from 'chai'
+import { Transform } from '@luz/core'
 import type { KTXContainer } from '@luz/formats'
 import {
   createDefaultMaterialGraph,
@@ -587,6 +588,43 @@ describe('GPU resource ownership', () => {
     expect(frameBuffer.attachments).to.deep.equal({})
     expect(liveResources.size).to.equal(1)
     textures.destroyAll()
+  })
+  it('shares a single identity palette across rigid draws without querying WebGL again', () => {
+    const { gl, calls, liveResources } = createContext()
+    const backend = new WebGL2RenderBackend(gl)
+    const model = new Model()
+    const renderModel = { source: model, materials: {}, primitives: {} }
+    const transform = new Transform()
+    const createSampler = (name: string) => ({ name, size: 1, type: gl.SAMPLER_2D, location: {} })
+    const program = {
+      attributes: {},
+      uniforms: {
+        boneTexture: createSampler('boneTexture'),
+        previousBoneTexture: createSampler('previousBoneTexture')
+      },
+      uniformBlocks: {},
+      textureSlots: { boneTexture: 0, previousBoneTexture: 1 }
+    }
+
+    calls.length = 0
+
+    backend.render(renderModel, program, transform)
+    expect(calls.filter((call) => call.name === 'texSubImage2D')).to.have.length(1)
+    expect(calls.filter((call) => call.name === 'createTexture')).to.have.length(1)
+
+    calls.length = 0
+
+    backend.render(renderModel, program, transform)
+    expect(
+      calls.filter((call) => ['getParameter', 'texSubImage2D', 'createTexture'].includes(call.name))
+    ).to.have.length(0)
+
+    const bindings = calls.filter((call) => call.name === 'bindTexture')
+
+    expect(bindings).to.have.length(2)
+    expect(bindings[0].parameters[1]).to.equal(bindings[1].parameters[1])
+    backend.destroy()
+    expect(liveResources.size).to.equal(0)
   })
   it('releases every backend resource on repeated destruction', () => {
     const { gl, liveResources } = createContext()

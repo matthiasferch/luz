@@ -96,6 +96,7 @@ interface WalkInteraction {
   subtype: 'walk'
   path: string
   speed: number
+  slopeSpeed?: number
   stepLength: number
   pickRadius: number
   markerPath?: string
