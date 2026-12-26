@@ -1372,7 +1372,7 @@ describe('latched signal inspection', () => {
     const scene = await createScene()
     const settings = (scene.entities.Plate.components.power as Mechanism).settings
 
-    if (settings.type !== 'condition') {
+    if (settings.subtype !== 'signal') {
       throw new Error('Expected signal condition')
     }
 
@@ -1466,7 +1466,7 @@ describe('signal history', () => {
 
     const condition = (scene.entities.Plate.components.power as Mechanism).settings
 
-    if (condition.type !== 'condition') {
+    if (condition.subtype !== 'signal') {
       throw new Error('Expected condition mechanic')
     }
 
@@ -1822,5 +1822,209 @@ describe('Material actuators', () => {
     components.other = createGlow('Panel')
 
     scene.captureSimulationState()
+  })
+})
+describe('Sequenced mechanisms', () => {
+  const button = (x: number) => ({
+    translation: [x, 0, 5],
+    components: {
+      body: createMovable(0, 0).components.body,
+      tap: createMechanism({ type: 'interaction', subtype: 'tap' })
+    }
+  })
+
+  const at = (entityPath: string, mechanic: string, output: SignalReference['output']): SignalReference => ({
+    entityPath,
+    mechanic,
+    output
+  })
+
+  const target = (name: string, yawOffset: number) => ({
+    name,
+    yawOffset,
+    offset: [0, 0, 0] as [number, number, number],
+    source: signal(name, 'tap')
+  })
+
+  const arm = () =>
+    createMechanism({
+      type: 'actuator',
+      subtype: 'transform',
+      activationDuration: 0.5,
+      targets: [target('Left', 90), target('Right', -90)]
+    })
+
+  it('holds a selected pose on conflicting inputs and times a half turn as two quarter turns', async () => {
+    const scene = await Scene.deserialize({
+      entities: { Left: button(-2), Right: button(2), Pivot: { components: { arm: arm() } } }
+    })
+    const state = (output: SignalReference['output']) => scene.mechanics.readSignal(at('Pivot', 'arm', output))
+
+    expect(state('inactive')).to.equal(true)
+    expect(state('atTarget')).to.equal(true)
+    scene.mechanics.tap('Left')
+    advance(scene, 0.25)
+    expect(state('transition')).to.equal(true)
+    scene.mechanics.tap('Right')
+    advance(scene, 0.25)
+    expect(state('target:Left')).to.equal(true)
+    scene.mechanics.tap('Left')
+    advance(scene, 0.5)
+    expect(state('atTarget')).to.equal(false)
+    expect(scene.entities.Pivot.rotation.y).to.be.closeTo(0, 0.001)
+    advance(scene, 0.5)
+    expect(state('target:Right')).to.equal(true)
+    scene.mechanics.tap('Right')
+    advance(scene, 0.5)
+    expect(state('inactive')).to.equal(true)
+  })
+  it('publishes actuator feedback one step later regardless of declaration order, including reset', async () => {
+    const start = signal('Button', 'tap')
+    const go = at('Control', 'cycle', 'step:Go')
+    const done = at('Control', 'cycle', 'completed')
+
+    for (const isReverse of [true, false]) {
+      const components = {
+        Control: {
+          components: {
+            cycle: createMechanism({
+              type: 'condition',
+              subtype: 'sequence',
+              initialStep: 'Idle',
+              steps: [
+                { name: 'Idle', transitions: [{ target: 'Go', source: start }] },
+                { name: 'Go', transitions: [{ target: 'Done', source: at('Platform', 'move', 'target:Up') }] },
+                { name: 'Done', transitions: [] }
+              ]
+            })
+          }
+        },
+        Platform: {
+          components: {
+            move: createMechanism({
+              type: 'actuator',
+              subtype: 'transform',
+              targets: [{ name: 'Up', source: go, offset: [0, 1, 0] }]
+            })
+          }
+        }
+      }
+      const entries = Object.entries(components)
+      const scene = await Scene.deserialize({
+        entities: { Button: button(0), ...Object.fromEntries(isReverse ? entries.reverse() : entries) }
+      })
+      const m = scene.mechanics
+
+      m.tap('Button')
+      m.update(1 / 60)
+      expect(m.readSignal(go)).to.equal(false)
+      m.update(0)
+      expect(m.readSignal(go)).to.equal(false)
+      m.update(1 / 60)
+      expect(m.readSignal(go)).to.equal(true)
+      expect(scene.entities.Platform.translation.y).to.equal(1)
+      expect(m.readSignal(done)).to.equal(false)
+      m.update(1 / 60)
+      expect(m.readSignal(done)).to.equal(true)
+      expect(scene.entities.Platform.translation.y).to.equal(0)
+      scene.resetSimulation()
+      m.tap('Button')
+      m.update(1 / 60)
+      scene.resetSimulation()
+      m.update(1 / 60)
+      expect(m.readSignal(at('Control', 'cycle', 'step:Idle'))).to.equal(true)
+    }
+  })
+  it('captures only the nearest eligible body, follows a moving parent and releases in place', async () => {
+    const load = (x: number) => ({ translation: [x, 0, 0], components: { body: createMovable(0, 0).components.body } })
+    const scene = await Scene.deserialize({
+      entities: {
+        Power: button(-2),
+        Move: button(2),
+        A: load(0.05),
+        B: load(0.9),
+        Crane: {
+          components: {
+            move: createMechanism({
+              type: 'actuator',
+              subtype: 'transform',
+              source: signal('Move', 'tap'),
+              offset: [0, 2, 0]
+            })
+          },
+          children: {
+            Anchor: {
+              components: {
+                magnet: createMechanism({
+                  type: 'actuator',
+                  subtype: 'magnet',
+                  source: signal('Power', 'tap'),
+                  acceptedPaths: ['B', 'A'],
+                  captureDistance: 1
+                })
+              }
+            }
+          }
+        }
+      }
+    })
+    const m = scene.mechanics
+
+    m.tap('Power')
+    m.update(1 / 60)
+    expect(m.readSignal(signal('Crane/Anchor', 'magnet'))).to.equal(true)
+    m.tap('Move')
+    m.update(1 / 60)
+    expect(scene.entities.A.translation.y).to.equal(2)
+    expect(scene.entities.B.translation.y).to.equal(0)
+    m.tap('Power')
+    m.update(1 / 60)
+    m.tap('Move')
+    m.update(1 / 60)
+    expect(scene.entities.A.translation.y).to.equal(2)
+    scene.resetSimulation()
+    expect(scene.entities.A.translation.y).to.equal(0)
+  })
+  it('rejects immediate cycles, unknown steps and missing named outputs at bind time', async () => {
+    for (const [settings, pattern] of [
+      [
+        {
+          type: 'actuator',
+          subtype: 'transform',
+          targets: [{ ...target('A', 90), source: signal('Object', 'control') }]
+        },
+        /cycle/
+      ],
+      [
+        {
+          type: 'condition',
+          subtype: 'sequence',
+          initialStep: 'Idle',
+          steps: [{ name: 'Idle', transitions: [{ target: 'Missing', source: signal('Object', 'control') }] }]
+        },
+        /transition target/
+      ],
+      [
+        {
+          type: 'condition',
+          subtype: 'sequence',
+          initialStep: 'Idle',
+          steps: [{ name: 'Idle', transitions: [{ target: 'Idle', source: at('Object', 'control', 'step:Missing') }] }]
+        },
+        /Missing step:Missing/
+      ]
+    ] as const) {
+      let failure: unknown
+
+      try {
+        await Scene.deserialize({
+          entities: { Object: { components: { control: { type: 'mechanism', schemaVersion: 4, settings } } } }
+        })
+      } catch (caught) {
+        failure = caught
+      }
+
+      expect(String(failure)).to.match(pattern)
+    }
   })
 })

@@ -181,6 +181,16 @@ For a dialog, add **Object Properties → luz Mechanics → Actuator → Message
 
 A set can use shared objects and its own objects. Shared mechanics can reference other shared objects. Named signals inherit the scope of their source. Sets can reuse signal names as long as they do not conflict with shared names. Keep transitions explicit. Leaving out a set actuator keeps the current set open for interaction.
 
+### Transform targets and sequences
+
+On a **Transform** actuator, use the single source for a two-pose movement or **Add Target** for named poses. Each target has an independent signal, translation and yaw relative to the starting pose. The target list replaces the single source. No active inputs return to rest. Multiple active inputs keep the last target. Pure rotations use **Activation duration** per 90°. Use each target's named output to detect arrival, or **At Target** for any settled pose including rest. Moving parts without rigid bodies may be parented. A physical actuator needs an unparented animated box or cylinder.
+
+For coordinated movements, add **Condition → Sequence**. Name the steps, choose **Initial step** and add transitions under each step. Choose the source entity, mechanic and output, then select **Go to**. Use the arrows to order guards by priority. A step with no transitions is terminal. Connect the named step outputs to actuators and use their end signals as transition guards. The first true guard schedules one change for the next simulation tick. Update connections and destinations if you rename a step or target.
+
+### Magnetic pickup
+
+Add **Actuator → Magnet** to an Empty at the capture point. Parent it to the moving part, set **Capture distance** and select a collection of independent **Active → Animated** box bodies. The nearest accepted origin within that distance attaches while powered. Cutting power releases it in place. Use **Active** to detect a held load and **Inactive** to detect an empty magnet. Place presence sensors at destinations to prevent occupied drops in your sequence.
+
 ### Perspective crossing visibility
 
 Use **Object Properties → luz Mechanics → Crossing → Perspective**. Measure **Approach clearance** back from the end of **From path** and **Departure clearance** forward from the start of **To path** along the curves. The distances stay on those sides in both directions. A closed crossing stops the walker at the near limit. Tapping inside an aligned crossing sends the walker to the opposite limit. On a path shared by two crossings, leave space between the two limits.

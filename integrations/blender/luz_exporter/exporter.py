@@ -6,6 +6,7 @@ import shutil
 import struct
 import tempfile
 import time
+import zlib
 from collections import Counter
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -4465,7 +4466,11 @@ def build_mechanisms(obj, paths, node):
     if not settings_list:
         return {}
     for item in settings_list:
+        if item.subtype == 'transform' and not obj.rigid_body:
+            continue
         if item.type in ('path', 'crossing') or item.subtype in (
+            'magnet',
+            'sequence',
             'material',
             'light',
             'audio',
@@ -4523,7 +4528,7 @@ def build_mechanisms(obj, paths, node):
                         index=route.index(returning[0]),
                         returnRoute=returning,
                     )
-        if (behavior_type, behavior_subtype) in (
+        if (behavior_subtype != 'transform' or obj.rigid_body) and (behavior_type, behavior_subtype) in (
             ('interaction', 'drag'),
             ('interaction', 'tap'),
             ('actuator', 'transform'),
@@ -4671,6 +4676,19 @@ def build_mechanisms(obj, paths, node):
                 activationDelay=settings.activation_delay,
                 releaseDelay=settings.release_delay,
             )
+        elif behavior_subtype == 'sequence':
+            names = validate_mechanic_names(settings.steps)
+            if settings.initial_step not in names:
+                raise RuntimeError(f"Sequence '{obj.name}' needs an initial step")
+            steps = []
+            for step in settings.steps:
+                transitions = []
+                for edge in step.transitions:
+                    if edge.target not in names:
+                        raise RuntimeError(f"Unknown step '{edge.target}' in sequence '{obj.name}'")
+                    transitions.append(dict(source=build_signal_reference(edge.source, paths), target=edge.target))
+                steps.append(dict(name=step.name, transitions=transitions))
+            behavior.update(initialStep=settings.initial_step, steps=steps)
         elif behavior_type == 'condition':
             if not settings.inputs or (settings.operation == 'not' and len(settings.inputs) != 1):
                 raise RuntimeError('Signal condition needs inputs; NOT needs exactly one input')
@@ -4682,11 +4700,44 @@ def build_mechanisms(obj, paths, node):
                 releaseDelay=settings.release_delay,
             )
         elif behavior_type == 'actuator':
+            has_targets = behavior_subtype == 'transform' and bool(settings.targets)
             if behavior_subtype == 'message' and settings.message_trigger == 'sceneStart':
                 behavior['source'] = 'sceneStart'
-            else:
+            elif not has_targets:
                 behavior['source'] = build_signal_reference(settings.source, paths)
-            if behavior_subtype == 'transform':
+            if behavior_subtype == 'magnet':
+                loads = list(settings.accepted.all_objects) if settings.accepted else []
+                if not loads:
+                    raise RuntimeError('Choose a collection of magnetic loads')
+                for load in loads:
+                    body = load.rigid_body
+                    if (
+                        load.parent
+                        or not body
+                        or body.type != 'ACTIVE'
+                        or not body.kinematic
+                        or body.collision_shape != 'BOX'
+                        or any(item.subtype in ('drag', 'transform', 'walk') for item in load.luz_mechanisms)
+                    ):
+                        raise RuntimeError(f"Magnet load '{load.name}' must be an independent Animated box")
+                behavior.update(
+                    acceptedPaths=sorted(resolve_mechanism_path(load, paths) for load in loads),
+                    captureDistance=settings.capture_distance,
+                )
+            elif has_targets:
+                if any(item.subtype == 'drag' for item in settings_list):
+                    raise RuntimeError('Named transform targets cannot drive a draggable')
+                validate_mechanic_names(settings.targets)
+                behavior['targets'] = [
+                    dict(
+                        name=target.name,
+                        source=build_signal_reference(target.source, paths),
+                        offset=list(transform_vector(transformation_matrix, target.offset)),
+                        yawOffset=round(math.degrees(target.yaw_offset), 5),
+                    )
+                    for target in settings.targets
+                ]
+            elif behavior_subtype == 'transform':
                 if any(item.subtype == 'drag' for item in settings_list) and (
                     not settings.yaw_offset or any(settings.offset)
                 ):
@@ -4740,7 +4791,7 @@ def build_mechanisms(obj, paths, node):
                     if falloff > angle:
                         raise RuntimeError(f"Light actuator '{obj.name}': cone falloff exceeds cone angle")
             if (
-                behavior_subtype != 'message'
+                behavior_subtype not in ('message', 'magnet')
                 and settings.activation_duration > 0
                 and (behavior_subtype != 'set' or settings.set_transition == 'fade')
             ):
@@ -4783,9 +4834,13 @@ MECHANISM_SUBTYPES = {
         ('receiver', 'Receiver', 'Detect a beam hitting the front of a circular aperture', 15),
         ('impact', 'Impact', 'Pulse when this dynamic body hits another surface', 10),
     ],
-    'condition': [('signal', 'Signal', 'Combine, delay, invert, or latch signals', 3)],
+    'condition': [
+        ('signal', 'Signal', 'Combine, delay, invert, or latch signals', 3),
+        ('sequence', 'Sequence', 'Advance through named steps using ordered signal transitions', 21),
+    ],
     'actuator': [
-        ('transform', 'Transform', 'Translate between two positions from a signal', 4),
+        ('magnet', 'Magnet', 'Capture the nearest accepted load and carry it with this object', 20),
+        ('transform', 'Transform', 'Move to a pose using one or more signals', 4),
         ('light', 'Light', 'Set light intensity from a signal', 5),
         ('material', 'Material', 'Set mesh material properties from a signal', 6),
         ('audio', 'Audio', 'Play a sound on a signal edge or while active', 7),
@@ -4811,6 +4866,29 @@ SIGNAL_OUTPUTS = [
     ('inactive', 'Inactive', 'At the original endpoint', 1),
     ('transition', 'Transition', 'Between endpoints in either direction', 2),
 ]
+MAGNET_OUTPUTS = [
+    ('active', 'Active', 'Holding a load', 0),
+    ('inactive', 'Inactive', 'Empty magnet', 1),
+]
+# Retain dynamic enum strings for Blender. Stable values keep references intact when lists are reordered.
+NAMED_OUTPUTS = {}
+
+
+def named_output(prefix, name):
+    key = prefix + ':' + name
+    if key not in NAMED_OUTPUTS:
+        identifier = 100 + (zlib.crc32(key.encode()) & 0x3FFFFFFF)
+        NAMED_OUTPUTS[key] = (key, name, prefix.title() + ' ' + name, identifier)
+    return NAMED_OUTPUTS[key]
+
+
+def validate_mechanic_names(entries):
+    names = {entry.name for entry in entries}
+    if not names or len(names) != len(entries) or any(not name.strip() for name in names):
+        raise RuntimeError('Give each step or target a unique, nonempty name')
+    return names
+
+
 ACTIVE_OUTPUT = SIGNAL_OUTPUTS[:1]
 
 
@@ -4831,6 +4909,20 @@ def signal_outputs(item):
         return CROSSING_OUTPUTS
     if item.subtype == 'walk':
         return WALK_OUTPUTS
+    if item.subtype == 'magnet':
+        return MAGNET_OUTPUTS
+    if item.subtype == 'sequence':
+        return (
+            ACTIVE_OUTPUT
+            + [('completed', 'Completed', 'Reached a terminal step', 7)]
+            + [named_output('step', step.name) for step in item.steps if step.name]
+        )
+    if item.subtype == 'transform' and item.targets:
+        return (
+            SIGNAL_OUTPUTS
+            + [('atTarget', 'At Target', 'Reached the requested pose, including rest', 8)]
+            + [named_output('target', target.name) for target in item.targets if target.name]
+        )
     if item.type == 'actuator' and item.subtype in ('transform', 'light', 'material'):
         return SIGNAL_OUTPUTS
     if item.type in ('interaction', 'sensor', 'condition') or item.subtype in ('conveyor', 'ray', 'splitter'):
@@ -5031,6 +5123,23 @@ class LuzSignalReference(PropertyGroup):
     source: PointerProperty(name='Entity', type=bpy.types.Object, update=update_signal_entity)
     mechanic: StringProperty(name='Mechanic', search=search_mechanics, search_options={'SORT'}, update=reset_output)
     output: EnumProperty(name='Output', items=get_signal_outputs)
+
+
+class LuzTransformTarget(PropertyGroup):
+    name: StringProperty(name='Target')
+    source: PointerProperty(type=LuzSignalReference)
+    offset: FloatVectorProperty(name='Offset', size=3, subtype='TRANSLATION', unit='LENGTH')
+    yaw_offset: FloatProperty(name='Yaw offset', subtype='ANGLE')
+
+
+class LuzSequenceTransition(PropertyGroup):
+    source: PointerProperty(type=LuzSignalReference)
+    target: StringProperty(name='Go to')
+
+
+class LuzSequenceStep(PropertyGroup):
+    name: StringProperty(name='Step')
+    transitions: CollectionProperty(type=LuzSequenceTransition)
 
 
 def redraw_mechanic_views(_settings, context):
@@ -5361,6 +5470,16 @@ class LuzMechanicsSettings(PropertyGroup):
         unit='LENGTH',
         description='World-space grid spacing from the initial object position; zero disables snapping',
     )
+    targets: CollectionProperty(type=LuzTransformTarget)
+    steps: CollectionProperty(type=LuzSequenceStep)
+    initial_step: StringProperty(name='Initial step')
+    capture_distance: FloatProperty(
+        name='Capture distance',
+        min=0.0001,
+        default=0.1,
+        unit='LENGTH',
+        description='Maximum distance from this origin to the load origin',
+    )
     accepted: PointerProperty(name='Accepted objects', type=bpy.types.Collection)
     source: PointerProperty(type=LuzSignalReference)
     inputs: CollectionProperty(type=LuzSignalReference)
@@ -5539,6 +5658,75 @@ def draw_signal_reference(layout, reference):
     row.prop(reference, 'output')
 
 
+class OBJECT_OT_luz_edit_mechanic_list(Operator):
+    bl_idname = 'object.luz_edit_mechanic_list'
+    bl_label = 'Edit Mechanic List'
+    bl_options = {'REGISTER', 'UNDO'}
+    mechanic: IntProperty()
+    step: IntProperty(default=-1)
+    index: IntProperty(default=-1)
+    move: IntProperty(default=0)
+
+    def execute(self, context):
+        settings = context.object.luz_mechanisms[self.mechanic]
+        if self.step >= 0:
+            entries = settings.steps[self.step].transitions
+        else:
+            entries = settings.steps if settings.subtype == 'sequence' else settings.targets
+        if self.move:
+            entries.move(self.index, self.index + self.move)
+        elif self.index >= 0:
+            entries.remove(self.index)
+        else:
+            entry = entries.add()
+            if self.step < 0:
+                label = 'Step' if settings.subtype == 'sequence' else 'Target'
+                number = len(entries)
+                while f'{label} {number}' in entries:
+                    number += 1
+                entry.name = f'{label} {number}'
+                if settings.subtype == 'sequence' and len(entries) == 1:
+                    settings.initial_step = entry.name
+        return {'FINISHED'}
+
+
+def draw_mechanic_list(box, settings, index):
+    def button(layout, text, icon, item=-1, step=-1, move=0):
+        op = layout.operator('object.luz_edit_mechanic_list', text=text, icon=icon)
+        op.mechanic, op.index, op.step, op.move = index, item, step, move
+
+    if settings.subtype == 'transform':
+        for i, target in enumerate(settings.targets):
+            group = box.box()
+            row = group.row(align=True)
+            row.prop(target, 'name')
+            button(row, '', 'REMOVE', i)
+            draw_signal_reference(group, target.source)
+            group.prop(target, 'offset')
+            group.prop(target, 'yaw_offset')
+        button(box, 'Add Target', 'ADD')
+        return
+    box.prop_search(settings, 'initial_step', settings, 'steps')
+    for i, step in enumerate(settings.steps):
+        group = box.box()
+        row = group.row(align=True)
+        row.prop(step, 'name')
+        button(row, '', 'REMOVE', i)
+        for j, transition in enumerate(step.transitions):
+            edge = group.box()
+            row = edge.row(align=True)
+            row.label(text=f'When {j + 1}')
+            if j:
+                button(row, '', 'TRIA_UP', j, i, -1)
+            if j + 1 < len(step.transitions):
+                button(row, '', 'TRIA_DOWN', j, i, 1)
+            button(row, '', 'REMOVE', j, i)
+            draw_signal_reference(edge, transition.source)
+            edge.prop_search(transition, 'target', settings, 'steps')
+        button(group, 'Add Transition', 'ADD', step=i)
+    button(box, 'Add Step', 'ADD')
+
+
 class OBJECT_PT_luz_mechanics(Panel):
     bl_label = 'luz Mechanics'
     bl_idname = 'OBJECT_PT_luz_mechanics'
@@ -5655,6 +5843,8 @@ class OBJECT_PT_luz_mechanics(Panel):
                     'is_support_required',
                 ):
                     box.prop(settings, field)
+            elif behavior_subtype == 'sequence':
+                draw_mechanic_list(box, settings, index)
             elif behavior_type == 'condition':
                 box.prop(settings, 'operation')
                 box.prop(settings, 'is_latched')
@@ -5668,13 +5858,20 @@ class OBJECT_PT_luz_mechanics(Panel):
             elif behavior_type == 'actuator':
                 if behavior_subtype == 'message':
                     box.prop(settings, 'message_trigger')
-                if behavior_subtype != 'message' or settings.message_trigger == 'signal':
+                if (behavior_subtype != 'message' or settings.message_trigger == 'signal') and not (
+                    behavior_subtype == 'transform' and settings.targets
+                ):
                     draw_signal_reference(box, settings.source)
-                if behavior_subtype == 'transform':
-                    box.prop(settings, 'offset')
-                    box.prop(settings, 'yaw_offset')
-                    if settings.yaw_offset:
-                        box.prop(settings, 'is_yaw_incremental')
+                if behavior_subtype == 'magnet':
+                    box.prop(settings, 'accepted')
+                    box.prop(settings, 'capture_distance')
+                elif behavior_subtype == 'transform':
+                    if not settings.targets:
+                        box.prop(settings, 'offset')
+                        box.prop(settings, 'yaw_offset')
+                        if settings.yaw_offset:
+                            box.prop(settings, 'is_yaw_incremental')
+                    draw_mechanic_list(box, settings, index)
                 elif behavior_subtype == 'audio':
                     box.prop_search(settings, 'sound', context.object, 'luz_sounds')
                     box.prop(settings, 'playback')
@@ -5687,10 +5884,11 @@ class OBJECT_PT_luz_mechanics(Panel):
                     box.prop(settings, 'set_transition')
                     if settings.set_transition == 'instant':
                         continue
-                box.prop(settings, 'activation_duration')
-                row = box.row()
-                row.enabled = settings.activation_duration > 0
-                row.prop(settings, 'easing')
+                if behavior_subtype != 'magnet':
+                    box.prop(settings, 'activation_duration')
+                    row = box.row()
+                    row.enabled = settings.activation_duration > 0
+                    row.prop(settings, 'easing')
                 if behavior_subtype in ('light', 'material'):
                     if behavior_subtype == 'material':
                         box.prop(settings, 'material')
@@ -5718,7 +5916,7 @@ class OBJECT_PT_luz_mechanics(Panel):
                 box.prop(settings, 'release_delay')
             if signal_outputs(settings):
                 box.label(text='Outputs: ' + ', '.join(item[1] for item in signal_outputs(settings)))
-            if (behavior_type, behavior_subtype) in (
+            if (behavior_subtype != 'transform' or context.object.rigid_body) and (behavior_type, behavior_subtype) in (
                 ('interaction', 'drag'),
                 ('interaction', 'tap'),
                 ('actuator', 'transform'),
@@ -6572,6 +6770,10 @@ classes = (
     OBJECT_OT_luz_preview_sound,
     OBJECT_PT_luz_sounds,
     LuzSignalReference,
+    LuzTransformTarget,
+    LuzSequenceTransition,
+    LuzSequenceStep,
+    OBJECT_OT_luz_edit_mechanic_list,
     LuzSceneSet,
     LuzMechanicsSettings,
     SCENE_OT_luz_edit_set,

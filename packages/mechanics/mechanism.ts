@@ -12,7 +12,10 @@ export function validateSignalReference(value: unknown): asserts value is Signal
     typeof reference.mechanic !== 'string' ||
     !reference.mechanic ||
     typeof reference.output !== 'string' ||
-    !['active', 'inactive', 'transition', 'aligned', 'crossing', 'step'].includes(reference.output) ||
+    (!['active', 'inactive', 'transition', 'aligned', 'crossing', 'step', 'atTarget', 'completed'].includes(
+      reference.output
+    ) &&
+      !/^(step|target):.+$/.test(reference.output)) ||
     Object.keys(reference).some((key) => !['entityPath', 'mechanic', 'output'].includes(key))
   ) {
     throw new Error('Signal reference requires entityPath, mechanic, and a valid output')
@@ -94,6 +97,50 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
     if (typeof data[key] !== 'string' || !data[key]) {
       throw new Error(`Invalid mechanism ${key}`)
     }
+  }
+
+  const requireAcceptedPaths = (): string[] => {
+    const paths = data.acceptedPaths
+
+    if (
+      !Array.isArray(paths) ||
+      !paths.length ||
+      paths.some((path) => typeof path !== 'string' || !path) ||
+      new Set(paths).size !== paths.length
+    ) {
+      throw new Error('Invalid acceptedPaths')
+    }
+
+    return paths
+  }
+
+  const requireNamedItems = (key: string, allowed: string[]) => {
+    fields.add(key)
+
+    const items = data[key]
+
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new Error('Expected at least one ' + key + ' entry')
+    }
+
+    const names = new Set<string>()
+
+    return items.map((value) => {
+      const item = readDefinition(value, key)
+
+      if (
+        typeof item.name !== 'string' ||
+        !item.name.trim() ||
+        names.has(item.name) ||
+        Object.keys(item).some((field) => field !== 'name' && !allowed.includes(field))
+      ) {
+        throw new Error('Invalid or duplicate ' + key + ' entry')
+      }
+
+      names.add(item.name)
+
+      return item
+    })
   }
 
   switch (data.type) {
@@ -327,17 +374,7 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
         throw new Error('Invalid sensor box')
       }
 
-      const paths = data.acceptedPaths
-
-      if (
-        !Array.isArray(paths) ||
-        !paths.length ||
-        paths.some((path) => typeof path !== 'string' || !path) ||
-        new Set(paths).size !== paths.length
-      ) {
-        throw new Error('Invalid acceptedPaths')
-      }
-
+      requireAcceptedPaths()
       requireVector('offset', 3)
       requireChoice('test', ['center', 'footPoint', 'overlap', 'contained'])
       requireNumber('minimumCount', 1)
@@ -353,7 +390,40 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
       break
     }
     case 'condition':
-      requireChoice('subtype', ['signal'])
+      requireChoice('subtype', ['signal', 'sequence'])
+
+      if (data.subtype === 'sequence') {
+        requirePath('initialStep')
+
+        const steps = requireNamedItems('steps', ['transitions'])
+        const names = new Set(steps.map((step) => step.name))
+
+        if (!names.has(data.initialStep)) {
+          throw new Error('Unknown initial step')
+        }
+
+        for (const step of steps) {
+          if (!Array.isArray(step.transitions)) {
+            throw new Error('Expected sequence transitions')
+          }
+
+          for (const value of step.transitions) {
+            const transition = readDefinition(value, 'Sequence transition')
+
+            if (
+              !names.has(transition.target) ||
+              Object.keys(transition).some((key) => key !== 'target' && key !== 'source')
+            ) {
+              throw new Error('Invalid sequence transition target')
+            }
+
+            validateSignalReference(transition.source)
+          }
+        }
+
+        break
+      }
+
       requireChoice('operation', ['all', 'any', 'not'])
       fields.add('inputs')
 
@@ -371,11 +441,21 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
       requireNumber('releaseDelay')
       break
     case 'actuator':
-      requireChoice('subtype', ['transform', 'light', 'material', 'audio', 'message', 'set'])
-      fields.add('source')
+      requireChoice('subtype', ['magnet', 'transform', 'light', 'material', 'audio', 'message', 'set'])
 
-      if (data.subtype !== 'message' || data.source !== 'sceneStart') {
-        validateSignalReference(data.source)
+      if (data.subtype !== 'transform' || !('targets' in data)) {
+        fields.add('source')
+
+        if (data.subtype !== 'message' || data.source !== 'sceneStart') {
+          validateSignalReference(data.source)
+        }
+      }
+
+      if (data.subtype === 'magnet') {
+        fields.add('acceptedPaths')
+        requireAcceptedPaths()
+        requireNumber('captureDistance', 0, true)
+        break
       }
 
       if (data.subtype === 'message') {
@@ -401,7 +481,20 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
         requireChoice('easing', ['linear', 'easeIn', 'easeOut', 'easeInOut'])
       }
 
-      if (data.subtype === 'transform') {
+      if (data.subtype === 'transform' && 'targets' in data) {
+        for (const target of requireNamedItems('targets', ['source', 'offset', 'yawOffset'])) {
+          validateSignalReference(target.source)
+
+          if (
+            !Array.isArray(target.offset) ||
+            target.offset.length !== 3 ||
+            !target.offset.every(Number.isFinite) ||
+            ('yawOffset' in target && !Number.isFinite(target.yawOffset))
+          ) {
+            throw new Error('Invalid transform target pose')
+          }
+        }
+      } else if (data.subtype === 'transform') {
         requireVector('offset', 3)
 
         if ('yawOffset' in data) {

@@ -1,3 +1,7 @@
+import { Magnet } from './magnet'
+import { TargetMotion } from './target-motion'
+import { Sequence } from './sequence'
+import { easeProgress } from './easing'
 import { PerspectiveCrossing } from './perspective-crossing'
 import type { Occluder } from './perspective-crossing'
 import { WalkPath } from './walk-path'
@@ -10,6 +14,7 @@ import type { MechanicInspection, MechanicsInspection, SensorEvaluation } from '
 import type {
   AudioActuator,
   MessageActuator,
+  MagnetActuator,
   SetActuator,
   ActuatorMechanic,
   InteractionMechanic,
@@ -153,6 +158,10 @@ interface Binding {
   weight: number
   sensor?: SensorEvaluation
   impactBody?: Body
+  magnet?: Magnet
+  sequence?: Sequence
+  outputs: SignalReference['output'][]
+  motion?: TargetMotion
   walk?: WalkRoute
   crossing?: PerspectiveCrossing
   impactCooldown?: number
@@ -162,9 +171,18 @@ interface Binding {
   isSweepSuppressed?: boolean
 }
 
+function refreshBody(entity: Entity): void {
+  entity.updateTransform()
+
+  for (const body of Object.values(entity.components).filter(isBody)) {
+    body.resetMotion()
+    body.applyTransform(entity)
+  }
+}
+
 function advanceActivation(
   binding: Binding,
-  settings: Exclude<ActuatorMechanic, MessageActuator>,
+  settings: Exclude<ActuatorMechanic, MessageActuator | MagnetActuator>,
   isActive: boolean,
   deltaTime: number
 ): number {
@@ -179,18 +197,7 @@ function advanceActivation(
 
   binding.elapsed = elapsed <= tolerance ? 0 : elapsed >= duration - tolerance ? duration : elapsed
 
-  const progress = binding.elapsed / duration
-
-  switch (settings.easing) {
-    case 'easeIn':
-      return progress * progress
-    case 'easeOut':
-      return progress * (2 - progress)
-    case 'easeInOut':
-      return progress * progress * (3 - 2 * progress)
-    default:
-      return progress
-  }
+  return easeProgress(binding.elapsed / duration, settings.easing)
 }
 
 function createOverrides(settings: MaterialActuator): MaterialOverrides {
@@ -231,9 +238,7 @@ function getSurfaceFrame(entity: Entity, settings: SupportMechanic) {
   }
 }
 
-function getOutputs(binding: Binding): SignalReference['output'][] {
-  const settings = binding.settings
-
+function getOutputs(settings: MechanismSettings): SignalReference['output'][] {
   if (
     settings.type === 'path' ||
     settings.subtype === 'mirror' ||
@@ -243,6 +248,24 @@ function getOutputs(binding: Binding): SignalReference['output'][] {
     settings.subtype === 'set'
   ) {
     return []
+  }
+
+  if (settings.subtype === 'magnet') {
+    return ['active', 'inactive']
+  }
+
+  if (settings.subtype === 'sequence') {
+    return ['active', 'completed', ...settings.steps.map((step) => `step:${step.name}` as const)]
+  }
+
+  if (settings.subtype === 'transform' && settings.targets) {
+    return [
+      'active',
+      'inactive',
+      'transition',
+      'atTarget',
+      ...settings.targets.map((target) => `target:${target.name}` as const)
+    ]
   }
 
   if (settings.subtype === 'walk') {
@@ -430,6 +453,28 @@ export class MechanicsRuntime {
       return binding.walk!.hasStepped
     }
 
+    if (binding.sequence) {
+      return binding.sequence.read(reference.output)
+    }
+
+    if (binding.motion) {
+      const isSettled = binding.motion.progress === 1
+
+      if (reference.output === 'transition') {
+        return !isSettled
+      }
+
+      if (reference.output === 'atTarget') {
+        return isSettled
+      }
+
+      if (reference.output.startsWith('target:')) {
+        return isSettled && !!binding.motion.target && reference.output === 'target:' + binding.motion.target.name
+      }
+
+      return isSettled && (reference.output === 'inactive' ? !binding.motion.target : !!binding.motion.target)
+    }
+
     if (reference.output === 'transition') {
       return binding.weight > 0 && binding.weight < 1
     }
@@ -456,7 +501,7 @@ export class MechanicsRuntime {
         blockedReason: this.blockedReasons.get(path)
       }
 
-      const outputs = getOutputs(binding)
+      const outputs = binding.outputs
 
       if (outputs.length) {
         inspection.outputs = Object.fromEntries(
@@ -497,6 +542,25 @@ export class MechanicsRuntime {
         inspection.sensor = binding.sensor ? structuredClone(binding.sensor) : undefined
       } else if (settings.subtype === 'drag') {
         inspection.supportPath = this.supports.get(path)
+      } else if (settings.subtype === 'sequence') {
+        inspection.inputs = settings.steps.flatMap((step) =>
+          step.transitions.map(({ source }) => ({ reference: { ...source }, isActive: this.getOutput(source) }))
+        )
+      } else if (settings.subtype === 'transform' && settings.targets) {
+        inspection.inputs = settings.targets.map(({ source }) => ({
+          reference: { ...source },
+          isActive: this.getOutput(source)
+        }))
+
+        const motion = binding.motion!
+        const target = Vector3.add(binding.initialPosition, new Vector3(motion.target?.offset ?? [0, 0, 0]))
+
+        inspection.motion = {
+          inactivePosition: toTuple(binding.initialPosition),
+          activePosition: toTuple(target),
+          target: toTuple(target),
+          progress: motion.progress
+        }
       } else if (settings.type === 'condition') {
         inspection.inputs = settings.inputs.map((reference) => ({
           reference: { ...reference },
@@ -526,8 +590,8 @@ export class MechanicsRuntime {
         }
       }
 
-      if (settings.type === 'sensor' || settings.type === 'condition') {
-        const isLatched = settings.type === 'condition' && settings.isLatched && binding.isActive
+      if (settings.type === 'sensor' || settings.subtype === 'signal') {
+        const isLatched = settings.subtype === 'signal' && settings.isLatched && binding.isActive
         const delay =
           settings.subtype === 'impact' || settings.subtype === 'receiver'
             ? 0
@@ -579,7 +643,7 @@ export class MechanicsRuntime {
     const signals = this.bindings.flatMap((binding) => {
       const { path, name, settings } = binding
 
-      return getOutputs(binding).map((output) => {
+      return binding.outputs.map((output) => {
         const isActive = this.getOutput({ entityPath: path, mechanic: name, output })
 
         return {
@@ -587,8 +651,8 @@ export class MechanicsRuntime {
           name,
           output,
           isActive,
-          isDesired: settings.type === 'sensor' || settings.type === 'condition' ? binding.isDesired : isActive,
-          isLatched: settings.type === 'condition' && settings.isLatched && isActive
+          isDesired: settings.type === 'sensor' || settings.subtype === 'signal' ? binding.isDesired : isActive,
+          isLatched: settings.subtype === 'signal' && settings.isLatched && isActive
         }
       })
     })
@@ -599,7 +663,7 @@ export class MechanicsRuntime {
   private resolveSignal(reference: SignalReference): Binding {
     const binding = this.signalBindings.get(reference.entityPath)?.get(reference.mechanic)
 
-    if (!binding || !getOutputs(binding).includes(reference.output)) {
+    if (!binding || !binding.outputs.includes(reference.output)) {
       throw new Error(`Missing ${reference.output} output: ${reference.entityPath}/${reference.mechanic}`)
     }
 
@@ -753,6 +817,9 @@ export class MechanicsRuntime {
           settings.type === 'crossing' ||
           settings.type === 'path' ||
           settings.subtype === 'impact' ||
+          settings.subtype === 'magnet' ||
+          settings.subtype === 'sequence' ||
+          (settings.subtype === 'transform' && !Object.values(entity.components).some(isBody)) ||
           isMaterial ||
           settings.subtype === 'light' ||
           settings.subtype === 'message' ||
@@ -789,7 +856,10 @@ export class MechanicsRuntime {
           }
         }
 
-        if (!isTransformIndependent && entity.animationMixer?.hasActiveAnimations) {
+        if (
+          (!isTransformIndependent || settings.subtype === 'transform') &&
+          entity.animationMixer?.hasActiveAnimations
+        ) {
           throw new Error(`Mechanism '${path}' cannot also play transform animations`)
         }
 
@@ -802,6 +872,7 @@ export class MechanicsRuntime {
                 name,
                 entity,
                 settings,
+                outputs: getOutputs(settings),
                 initialPosition: entity.translation.clone(),
                 initialRotation: entity.rotation.clone(),
                 weight: 0,
@@ -812,7 +883,7 @@ export class MechanicsRuntime {
 
         this.bindings.push(binding)
 
-        if (getOutputs(binding).length) {
+        if (binding.outputs.length) {
           const signals = this.signalBindings.get(path) ?? new Map<string, Binding>()
 
           signals.set(name, binding)
@@ -828,6 +899,7 @@ export class MechanicsRuntime {
     }
 
     const paths = this.connectPaths()
+    const loads = new Set<string>()
 
     for (const binding of this.bindings) {
       const { path, settings, entity } = binding
@@ -848,16 +920,51 @@ export class MechanicsRuntime {
         this.getBody(path, settings.subtype === 'tap')
       }
 
-      if (settings.type === 'actuator' && settings.source !== 'sceneStart') {
-        this.resolveSignal(settings.source)
+      if (settings.subtype === 'sequence') {
+        binding.sequence ??= new Sequence(settings)
 
-        if (settings.type === 'actuator' && settings.subtype === 'transform') {
-          if (this.getBody(path, true).motionType !== 'kinematic') {
+        for (const step of settings.steps) {
+          for (const transition of step.transitions) {
+            this.resolveSignal(transition.source)
+          }
+        }
+      }
+
+      if (settings.type === 'actuator' && settings.source !== 'sceneStart') {
+        if (settings.subtype === 'magnet') {
+          const cargo = settings.acceptedPaths.map((target) => {
+            const item = this.entities.get(target)
+
+            if (
+              !item ||
+              item.parent ||
+              item.animationMixer?.hasActiveAnimations ||
+              loads.has(target) ||
+              this.getBody(target).motionType !== 'kinematic' ||
+              this.bindings.some(
+                (other) => other.entity === item && ['drag', 'transform', 'walk'].includes(other.settings.subtype)
+              )
+            ) {
+              throw new Error('Magnet loads must be independent kinematic cuboids without other motion')
+            }
+
+            loads.add(target)
+
+            return item
+          })
+
+          binding.magnet ??= new Magnet(entity, cargo, settings.captureDistance, refreshBody)
+        } else if (settings.subtype === 'transform') {
+          if (settings.targets) {
+            binding.motion ??= new TargetMotion()
+          }
+
+          if (Object.values(entity.components).some(isBody) && this.getBody(path, true).motionType !== 'kinematic') {
             throw new Error(`Transform actuator '${path}' requires a kinematic cuboid or cylinder body`)
           }
 
           if (
-            (!settings.yawOffset || settings.offset.some((value) => value !== 0)) &&
+            (settings.targets || !settings.yawOffset || settings.offset.some((value) => value !== 0)) &&
             Object.values(entity.components).some(
               (component) => component instanceof Mechanism && component.settings.subtype === 'drag'
             )
@@ -932,11 +1039,16 @@ export class MechanicsRuntime {
         visit(this.resolveSignal(binding.settings.diverter.source))
       }
 
-      if (binding.settings.type === 'condition') {
+      // Sequence outputs are fixed for the whole tick. Their transition guards are sampled after movement.
+      if (binding.settings.subtype === 'signal') {
         binding.settings.inputs.forEach((input) => visit(this.resolveSignal(input)))
         this.signalOrder.push(binding)
       } else if (binding.settings.type === 'actuator') {
-        if (binding.settings.source !== 'sceneStart') {
+        if (binding.settings.subtype === 'transform' && binding.settings.targets) {
+          for (const target of binding.settings.targets) {
+            visit(this.resolveSignal(target.source))
+          }
+        } else if (binding.settings.source !== 'sceneStart') {
           visit(this.resolveSignal(binding.settings.source))
         }
 
@@ -1031,6 +1143,10 @@ export class MechanicsRuntime {
       binding.sensor = undefined
       binding.weight = 0
 
+      binding.magnet?.reset()
+      binding.sequence?.reset()
+      binding.motion?.reset()
+
       if (binding.settings.type === 'actuator' && binding.settings.subtype !== 'transform') {
         continue
       }
@@ -1047,7 +1163,7 @@ export class MechanicsRuntime {
         this.supports.set(binding.path, binding.settings.surfacePath)
       }
 
-      this.refreshBody(binding.entity)
+      refreshBody(binding.entity)
     }
 
     for (const binding of this.audioBindings) {
@@ -1059,19 +1175,12 @@ export class MechanicsRuntime {
     this.clearSignalHistory()
   }
 
-  private refreshBody(entity: Entity): void {
-    entity.updateTransform()
-
-    for (const body of Object.values(entity.components).filter(isBody)) {
-      body.resetMotion()
-      body.applyTransform(entity)
-    }
-  }
-
   private isTurning(path: string | undefined): boolean {
     return this.bindings.some(
-      ({ path: target, settings, weight }) =>
-        target === path && settings.subtype === 'transform' && !!settings.yawOffset && weight > 0 && weight < 1
+      ({ path: target, settings, weight, motion }) =>
+        target === path &&
+        settings.subtype === 'transform' &&
+        (motion ? motion.isTurning : !!settings.yawOffset && weight > 0 && weight < 1)
     )
   }
 
@@ -1209,7 +1318,7 @@ export class MechanicsRuntime {
       }
 
       this.dragOrigins.set(path, start)
-      this.refreshBody(entity)
+      refreshBody(entity)
 
       if (!this.shipments.has(path)) {
         const volume = this.getBody(path).volume
@@ -1777,7 +1886,7 @@ export class MechanicsRuntime {
 
     this.blockedReasons.delete(path)
     entity.translation.set(target)
-    this.refreshBody(entity)
+    refreshBody(entity)
     this.supports.set(path, surface.path)
 
     return true
@@ -1910,6 +2019,14 @@ export class MechanicsRuntime {
       throw new Error('Mechanics delta time must be finite and nonnegative')
     }
 
+    const read = (reference: SignalReference) => this.getOutput(reference)
+
+    if (deltaTime > 0) {
+      for (const binding of this.bindings) {
+        binding.sequence?.publish()
+      }
+    }
+
     const isSceneStart = !this.hasStarted
 
     this.hasStarted = true
@@ -1956,6 +2073,11 @@ export class MechanicsRuntime {
       if (settings.type === 'actuator') {
         if (settings.subtype === 'audio') {
           this.updateAudio(binding, 'signal')
+        } else if (settings.subtype === 'magnet') {
+          binding.isActive = binding.magnet!.setPower(read(settings.source))
+          binding.weight = Number(binding.isActive)
+        } else if (settings.subtype === 'transform' && settings.targets) {
+          binding.motion!.advance(settings, deltaTime, read)
         } else if (settings.subtype === 'set' || settings.subtype === 'message') {
           const wasActive = binding.isActive
 
@@ -1985,7 +2107,7 @@ export class MechanicsRuntime {
         continue
       }
 
-      if (settings.type !== 'condition') {
+      if (settings.subtype !== 'signal') {
         continue
       }
 
@@ -2017,13 +2139,15 @@ export class MechanicsRuntime {
       ).clone()
       const weight = binding.weight
 
-      if (weight > 0) {
+      if (binding.motion) {
+        target.add(binding.motion.offset)
+      } else if (weight > 0 && settings.offset) {
         target.add(new Vector3(settings.offset).scale(weight))
       }
 
       const displacement = Vector3.subtract(target, binding.entity.translation)
       const yawWeight = settings.isYawIncremental ? (binding.yawTravel ?? 0) : weight
-      const yaw = (((settings.yawOffset ?? 0) * Math.PI) / 180) * yawWeight
+      const yaw = ((binding.motion?.yaw ?? (settings.yawOffset ?? 0) * yawWeight) * Math.PI) / 180
       const deltaYaw = yaw - (binding.appliedYaw ?? 0)
 
       if (displacement.magnitude < 1e-8 && !deltaYaw) {
@@ -2039,7 +2163,7 @@ export class MechanicsRuntime {
       }
 
       binding.entity.translation.set(target)
-      this.refreshBody(binding.entity)
+      refreshBody(binding.entity)
 
       for (const [path, surfacePath] of this.supports) {
         if (surfacePath === binding.path && !this.getBody(path).isDynamic) {
@@ -2064,12 +2188,20 @@ export class MechanicsRuntime {
             entity.translation.add(displacement)
           }
 
-          this.refreshBody(entity)
+          refreshBody(entity)
         }
       }
     }
 
+    for (const binding of this.bindings) {
+      binding.magnet?.follow()
+    }
+
     if (deltaTime > 0) {
+      for (const binding of this.bindings) {
+        binding.sequence?.schedule(read)
+      }
+
       this.advanceConveyors(deltaTime)
 
       for (const path of this.interactions.keys()) {

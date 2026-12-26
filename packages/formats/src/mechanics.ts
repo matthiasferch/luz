@@ -3,7 +3,17 @@ import type { Tuple2, Tuple3 } from './tuples'
 export interface SignalReference {
   entityPath: string
   mechanic: string
-  output: 'active' | 'inactive' | 'transition' | 'aligned' | 'crossing' | 'step'
+  output:
+    | 'active'
+    | 'inactive'
+    | 'transition'
+    | 'aligned'
+    | 'crossing'
+    | 'step'
+    | 'atTarget'
+    | 'completed'
+    | `step:${string}`
+    | `target:${string}`
 }
 
 interface SupportBounds {
@@ -160,7 +170,26 @@ interface PresenceSensor {
   releaseDelay: number
 }
 
-export interface ConditionMechanic {
+export interface SequenceTransition {
+  source: SignalReference
+  target: string
+}
+
+export interface SequenceStep {
+  name: string
+  transitions: SequenceTransition[]
+}
+
+export interface SequenceCondition {
+  type: 'condition'
+  subtype: 'sequence'
+  initialStep: string
+  steps: SequenceStep[]
+}
+
+export type ConditionMechanic = SignalCondition | SequenceCondition
+
+interface SignalCondition {
   type: 'condition'
   subtype: 'signal'
   operation: 'all' | 'any' | 'not'
@@ -179,10 +208,36 @@ interface ActuatorSettings {
   easing?: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut'
 }
 
-export interface TransformActuator extends ActuatorSettings {
-  subtype: 'transform'
+export interface MagnetActuator {
+  type: 'actuator'
+  subtype: 'magnet'
+  source: SignalReference
+  acceptedPaths: string[]
+  captureDistance: number
+}
+
+export interface TransformTarget {
+  name: string
+  source: SignalReference
   offset: Tuple3
-  // Degrees around the vertical axis through the entity origin.
+  yawOffset?: number
+}
+
+export type TransformActuator = SingleTransform | TargetTransform
+
+interface TargetTransform extends Omit<ActuatorSettings, 'source'> {
+  subtype: 'transform'
+  targets: TransformTarget[]
+  source?: never
+  offset?: never
+  yawOffset?: never
+  isYawIncremental?: never
+}
+
+interface SingleTransform extends ActuatorSettings {
+  subtype: 'transform'
+  targets?: never
+  offset: Tuple3
   yawOffset?: number
   // Advance in the same direction on both activation and deactivation.
   isYawIncremental?: boolean
@@ -230,7 +285,7 @@ export interface SetActuator extends ActuatorSettings {
 }
 
 export type ActuatorMechanic =
-  SetActuator | TransformActuator | LightActuator | MaterialActuator | AudioActuator | MessageActuator
+  SetActuator | MagnetActuator | TransformActuator | LightActuator | MaterialActuator | AudioActuator | MessageActuator
 
 export type MechanismSettings =
   | PathMechanic

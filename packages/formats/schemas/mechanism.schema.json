@@ -17,7 +17,11 @@
           "minLength": 1
         },
         "output": {
-          "enum": ["active", "inactive", "transition", "aligned", "crossing", "step"]
+          "type": "string",
+          "anyOf": [
+            { "enum": ["active", "inactive", "transition", "aligned", "crossing", "step", "atTarget", "completed"] },
+            { "pattern": "^(step|target):.+$" }
+          ]
         }
       }
     },
@@ -451,6 +455,84 @@
               }
             }
           ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "subtype", "initialStep", "steps"],
+          "properties": {
+            "type": { "const": "condition" },
+            "subtype": { "const": "sequence" },
+            "initialStep": { "type": "string", "pattern": "\\S" },
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "transitions"],
+                "properties": {
+                  "name": { "type": "string", "pattern": "\\S" },
+                  "transitions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["source", "target"],
+                      "properties": {
+                        "source": { "$ref": "#/definitions/signalReference" },
+                        "target": { "type": "string", "pattern": "\\S" }
+                      }
+                    },
+                    "minItems": 0
+                  }
+                }
+              },
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "subtype", "source", "acceptedPaths", "captureDistance"],
+          "properties": {
+            "type": { "const": "actuator" },
+            "subtype": { "const": "magnet" },
+            "source": { "$ref": "#/definitions/signalReference" },
+            "acceptedPaths": {
+              "type": "array",
+              "items": { "type": "string", "pattern": "\\S" },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "captureDistance": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "subtype", "targets"],
+          "properties": {
+            "type": { "const": "actuator" },
+            "subtype": { "const": "transform" },
+            "targets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "source", "offset"],
+                "properties": {
+                  "name": { "type": "string", "pattern": "\\S" },
+                  "source": { "$ref": "#/definitions/signalReference" },
+                  "offset": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                  "yawOffset": { "type": "number" }
+                }
+              },
+              "minItems": 1
+            },
+            "activationDuration": { "$ref": "#/definitions/activationDuration" },
+            "easing": { "$ref": "#/definitions/easing" }
+          }
         },
         {
           "type": "object",

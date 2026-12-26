@@ -27,6 +27,8 @@ transient and do not serialize.
 | `SensorMechanic` / `sensor` + `presence`        | Owns a box volume and counts accepted bodies using center, foot-point, overlap, or containment tests. Emits `active`.       |
 | `SensorMechanic` / `sensor` + `impact`          | Pulses `active` for one step when a dynamic body hits a surface at or above `minimumSpeed` (m/s). `cooldown` is in seconds. |
 | `ConditionMechanic` / `condition` + `signal`    | ALL, ANY, or NOT of referenced signals, with activation/release delays and optional latch until reset. Emits `active`.      |
+| `SequenceCondition` / `condition` + `sequence`  | Publishes a named step and schedules one ordered transition per tick.                                                       |
+| `MagnetActuator` / `actuator` + `magnet`        | Attaches a nearby kinematic load to a moving capture point and releases it in place.                                        |
 | `TransformActuator` / `actuator` + `transform`  | Translates and turns a body, carrying supported kinematic objects.                                                          |
 | `LightActuator` / `actuator` + `light`          | Controls intensity, color, range and spotlight cones from a signal.                                                         |
 | `MaterialActuator` / `actuator` + `material`    | Overrides color, emission, roughness and metallic on a named material.                                                      |
@@ -113,7 +115,7 @@ For manual navigation, await `scene.activateSet(key)`, `scene.resetSet()` or `sc
 
 A drag interaction emits `active` from pickup until release, including while the object is stationary. Transform, light and material actuators expose three mutually exclusive outputs. `inactive` means the original endpoint, `transition` means between endpoints in either direction, and `active` means the fully activated endpoint. An instantaneous switch skips `transition`. Audio and set actuators have no outputs.
 
-Sensors evaluate first. Conditions and actuators then evaluate in dependency order. Cycles and missing or non-signal references fail at
+Sensors evaluate first. Conditions and actuators then evaluate in dependency order. Immediate cycles and missing or non-signal references fail at
 binding. Movement into a sensor is detected on the following simulation step.
 NOT requires exactly one input; ALL and ANY require at least one. Delays require
 the desired state to remain continuous, and a latch clears only on reset.
@@ -161,7 +163,7 @@ fit inside the box. A sensor needs no physical collider of its own.
    Enable **Latch until reset** for persistent conditions.
 5. Add **Actuator → Transform**, **Light** or **Material**, choose its source signal,
    and set motion, light or material properties. Lift decks can combine a
-   support and transform actuator. Transform actuators require kinematic boxes or cylinders.
+   support and transform actuator. Physical transform actuators require kinematic boxes or cylinders. Bodyless parts can move locally under a parent.
 6. Under **Scene Properties → luz Signals**, expose any named signals the
    application needs. Export the whole scene and play it in the studio.
 
@@ -181,6 +183,18 @@ scene paths (`~0` for `~`, `~1` for `/`). Behaviors run in luz, not Blender play
 Beam meshes are sorted by name at export and traced breadth first. Each branch inherits the remaining range. Each span consumes one mesh, so a splitter followed by two mirrors needs five meshes. Empty spans are hidden and tracing stops when the pool runs out, even if two mirrors face each other.
 
 Input hosts can pick from `tappablePaths` and `draggablePaths`. Call `tap(path)` on release for a completed tap. On a dual-purpose target, wait for movement beyond the tap threshold before calling `beginDrag`. Cancelled gestures should never call `tap`. Reset clears all toggles.
+
+## Named transforms and sequences
+
+A transform can use a single `source` and `offset` or a nonempty `targets` array. Each target defines `name`, `source`, `offset` and optional `yawOffset` in degrees. Targets are relative to the authored local pose. No selected target returns to rest. Conflicting signals keep the current destination. A new request interpolates from the current pose. A pure rotation takes `activationDuration` seconds per 90°. Other named motions use that duration for each move. The original single-source form retains its timing and incremental yaw.
+
+A named transform emits `target:<name>` at its requested endpoint and `atTarget` whenever settled. `inactive` means resting, `active` means at a named endpoint and `transition` means in motion.
+
+A `sequence` condition has an `initialStep` and named `steps`. Each step has ordered `transitions` with a `source` reference and a destination step named by `target`. The current `step:<name>` output stays fixed for the tick. The first true transition schedules the next step after ordinary signals and actuator movement. All sequences publish together on the next nonzero tick. This permits feedback through a sequence while direct signal cycles remain invalid. `active` identifies noninitial, nonterminal steps. `completed` identifies a step without outgoing transitions. Reset clears pending steps and restores the initial output.
+
+## Magnetic attachment
+
+The `magnet` actuator takes a `source`, `acceptedPaths` and a positive `captureDistance`. When powered it captures the nearest eligible kinematic box within that distance of its origin. It follows parent motion while preserving the load's orientation and world-space offset. Switching off releases the load in place. `active` means holding and `inactive` means empty. Loads must be independent scene roots without another motion controller. The author supplies the path, clearance and any drop interlocks.
 
 ## Conveyor supports
 
@@ -254,7 +268,7 @@ are independent of object scale. Support and collision tolerances remain interna
 
 ## Current limits
 
-Material, light and audio actuators can run on rotated, animated or parented objects.
+Material, light and audio actuators can run on rotated, animated or parented objects. Magnets may follow a parent, and bodyless transform actuators can drive unanimated children.
 Other mechanics require unparented entities without active transform animations.
 Drag bodies may rotate about the vertical axis. Other physical mechanics start
 axis-aligned. Support surfaces are horizontal rectangles. Surface dragging preserves
