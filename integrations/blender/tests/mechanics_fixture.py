@@ -266,6 +266,7 @@ node['components']['body']['motionType'] = 'static'
 assert_invalid(lambda: exporter.build_mechanisms(cell, paths, node), 'Active rigid body')
 node['components']['body']['motionType'] = 'dynamic'
 assert exporter.build_mechanisms(cell, paths, node)['drag']['settings']['surfacePath'] == 'Deck'
+assert exporter.build_mechanisms(lift, paths, dict(node, components={}))['motion']['settings'] == timed
 assert_invalid(lambda: exporter.build_mechanisms(lift, paths, node), 'Animated enabled')
 yaw = dict(node, rotation=[0, math.sin(0.1), 0, math.cos(0.1)])
 assert exporter.build_mechanisms(cell, paths, yaw)['drag']['settings']['surfacePath'] == 'Deck'

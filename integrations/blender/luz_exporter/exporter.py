@@ -4465,8 +4465,10 @@ def build_mechanisms(obj, paths, node):
     settings_list = getattr(obj, 'luz_mechanisms', ())
     if not settings_list:
         return {}
+    node_body = next((c for c in node['components'].values() if isinstance(c, dict) and c.get('type') == 'body'), None)
+    has_body = node_body is not None or obj.rigid_body is not None
     for item in settings_list:
-        if item.subtype == 'transform' and not obj.rigid_body:
+        if item.subtype == 'transform' and not has_body:
             continue
         if item.type in ('path', 'crossing') or item.subtype in (
             'magnet',
@@ -4528,19 +4530,20 @@ def build_mechanisms(obj, paths, node):
                         index=route.index(returning[0]),
                         returnRoute=returning,
                     )
-        if (behavior_subtype != 'transform' or obj.rigid_body) and (behavior_type, behavior_subtype) in (
+        if (behavior_subtype != 'transform' or has_body) and (behavior_type, behavior_subtype) in (
             ('interaction', 'drag'),
             ('interaction', 'tap'),
             ('actuator', 'transform'),
         ):
-            body = next(
-                (c for c in node['components'].values() if isinstance(c, dict) and c.get('type') == 'body'), None
-            )
             shapes = ('cuboid',) if behavior_subtype == 'drag' else ('cuboid', 'cylinder')
-            if not body or body['motionType'] not in ('dynamic', 'kinematic') or body['volume']['type'] not in shapes:
+            if (
+                not node_body
+                or node_body['motionType'] not in ('dynamic', 'kinematic')
+                or node_body['volume']['type'] not in shapes
+            ):
                 shape = 'Box' if behavior_subtype == 'drag' else 'Box or Cylinder'
                 raise RuntimeError(f"Mechanism '{obj.name}' needs an Active rigid body with {shape} collision")
-            if behavior_type == 'actuator' and body['motionType'] != 'kinematic':
+            if behavior_type == 'actuator' and node_body['motionType'] != 'kinematic':
                 raise RuntimeError(f"Transform actuator '{obj.name}' needs Animated enabled")
         if behavior_subtype in ('ray', 'mirror', 'splitter', 'receiver'):
 
@@ -4839,8 +4842,8 @@ MECHANISM_SUBTYPES = {
         ('sequence', 'Sequence', 'Advance through named steps using ordered signal transitions', 21),
     ],
     'actuator': [
-        ('magnet', 'Magnet', 'Capture the nearest accepted load and carry it with this object', 20),
         ('transform', 'Transform', 'Move to a pose using one or more signals', 4),
+        ('magnet', 'Magnet', 'Capture the nearest accepted load and carry it with this object', 20),
         ('light', 'Light', 'Set light intensity from a signal', 5),
         ('material', 'Material', 'Set mesh material properties from a signal', 6),
         ('audio', 'Audio', 'Play a sound on a signal edge or while active', 7),
