@@ -1,5 +1,3 @@
-uniform float viewFadeAmount;
-
 in vec2 v_coordinates;
 in vec3 v_normal;
 in vec3 v_tangent;
@@ -134,7 +132,7 @@ void main() {
   }
 
   if (isAmbientOcclusionVisualized) {
-    outColor = vec4(vec3(materialSample.occlusion), 1.0 - viewFadeAmount);
+    outColor = vec4(vec3(materialSample.occlusion), 1.0);
 
     return;
   }
@@ -145,7 +143,7 @@ void main() {
   outResponse = vec4(0.0);
 #endif
 
-  outColor = vec4(calculateCharcoal(materialSample.baseColor, v_normal) + materialSample.emission, 1.0 - viewFadeAmount);
+  outColor = vec4(calculateCharcoal(materialSample.baseColor, v_normal) + materialSample.emission, 1.0);
 
   return;
 #endif
@@ -335,5 +333,5 @@ void main() {
 
   vec3 emissive = materialSample.emission;
 
-  outColor = vec4(base + emissive, 1.0 - viewFadeAmount);
+  outColor = vec4(base + emissive, 1.0);
 }

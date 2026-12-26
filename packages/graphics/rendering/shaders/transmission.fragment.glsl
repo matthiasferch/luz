@@ -1,5 +1,3 @@
-uniform float viewFadeAmount;
-
 in vec2 v_coordinates;
 in vec3 v_normal;
 in vec3 v_tangent;
@@ -287,6 +285,6 @@ void main() {
   // blending. Fade the complete surface result into the captured background
   // so tint, reflection, refraction, and emission all disappear cleanly at
   // shallow intersections.
-  color = mix(undistortedBackground, color, intersectionFade * (1.0 - viewFadeAmount));
+  color = mix(undistortedBackground, color, intersectionFade);
   outColor = vec4(color, 1.0);
 }

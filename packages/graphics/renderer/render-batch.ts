@@ -6,7 +6,6 @@ export interface RenderBatch {
   model: RenderModel
 
   depth?: number
-  viewOpacity?: number
   uniforms?: object
   meshes?: string[]
 }
