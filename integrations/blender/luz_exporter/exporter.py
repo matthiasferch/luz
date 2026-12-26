@@ -2227,6 +2227,21 @@ def build_model_from_object(obj, depsgraph, apply_modifiers, base_path, skeleton
     if not obj.visible_shadow:
         model_data['isShadowCaster'] = False
 
+    settings = getattr(obj, 'luz', None)
+    if settings and settings.view_fade:
+        start = round5(math.degrees(settings.fade_start_angle))
+        end = round5(math.degrees(settings.fade_end_angle))
+        if start >= end:
+            raise RuntimeError(f"View fade on '{obj.name}' must end at a larger angle than it starts")
+        direction = [0, 0, 0]
+        direction['XYZ'.index(settings.fade_axis[-1])] = -1 if settings.fade_axis.startswith('-') else 1
+        model_data['viewFade'] = {
+            'direction': [direction[0], direction[2], -direction[1]],
+            'startAngle': start,
+            'endAngle': end,
+            'isHorizontal': settings.fade_horizontal,
+        }
+
     return model_data
 
 
@@ -5884,6 +5899,38 @@ class LuzCameraNavigation(PropertyGroup):
 
 
 class LuzObjectSettings(PropertyGroup):
+    view_fade: BoolProperty(
+        name='View angle fade', description='Fade the mesh as the camera turns away from its front', options=set()
+    )
+    fade_axis: EnumProperty(
+        name='Front axis',
+        description='Local axis pointing out of the front of the mesh',
+        items=[(axis, axis, '') for axis in ('+X', '-X', '+Y', '-Y', '+Z', '-Z')],
+        default='+Z',
+        options=set(),
+    )
+    fade_horizontal: BoolProperty(
+        name='Horizontal only', description='Ignore elevation when measuring the camera angle', options=set()
+    )
+    fade_start_angle: FloatProperty(
+        name='Fade start',
+        description='Fully visible up to this angle',
+        subtype='ANGLE',
+        min=0,
+        max=math.pi,
+        default=math.radians(15),
+        options=set(),
+    )
+    fade_end_angle: FloatProperty(
+        name='Fade end',
+        description='Hidden from this angle onward',
+        subtype='ANGLE',
+        min=0,
+        max=math.pi,
+        default=math.radians(60),
+        options=set(),
+    )
+
     preview_only: BoolProperty(
         name='Exclude from export', get=get_property('luz_preview_only', False), set=set_property('luz_preview_only')
     )
@@ -6127,6 +6174,16 @@ class OBJECT_PT_luz_export(Panel):
     def draw(self, context):
         obj = context.object
         self.layout.prop(obj.luz, 'preview_only')
+        if obj.type == 'MESH':
+            self.layout.prop(obj.luz, 'view_fade')
+            if obj.luz.view_fade:
+                column = self.layout.column(align=True)
+                column.prop(obj.luz, 'fade_axis')
+                column.prop(obj.luz, 'fade_horizontal')
+                column.prop(obj.luz, 'fade_start_angle')
+                column.prop(obj.luz, 'fade_end_angle')
+                if obj.luz.fade_start_angle >= obj.luz.fade_end_angle:
+                    column.label(text='Fade end must exceed fade start', icon='ERROR')
         if obj.rigid_body:
             self.layout.prop(obj.luz, 'continuous_collision')
         self.layout.prop_search(obj.luz, 'initial_animation', bpy.data, 'actions')

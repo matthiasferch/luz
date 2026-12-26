@@ -36,6 +36,12 @@ export interface ModelDefinition {
   type: 'model'
   isVisible?: boolean
   isShadowCaster?: boolean
+  viewFade?: {
+    direction: Tuple3
+    startAngle: number
+    endAngle: number
+    isHorizontal?: boolean
+  }
   meshes: Record<string, MeshDefinition>
   materials?: Record<string, MaterialDefinition>
   armatures?: Record<string, ArmatureDefinition>

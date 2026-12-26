@@ -1,8 +1,8 @@
 // Avoid the graphics barrel: loaders import core, and decorators need these classes immediately.
-import type { MaterialOverrides, RevealMask } from '@luz/core'
+import type { Camera, MaterialOverrides, RevealMask } from '@luz/core'
 import { Component, Transform } from '@luz/core'
 import { GeometryReference } from '@luz/formats'
-import type { AnimationReferences, SkeletalDocument } from '@luz/formats'
+import type { AnimationReferences, ModelDefinition, SkeletalDocument } from '@luz/formats'
 import { Serialize, Uniform, Register } from '@luz/serialization'
 import { SkeletalAnimation } from './renderer/skeletal-animation'
 import { SkeletalMixer } from './skeletal-mixer'
@@ -12,7 +12,45 @@ import { Mesh } from './renderer/mesh'
 
 export type { ModelDefinition } from '@luz/formats'
 
+type ViewFade = ModelDefinition['viewFade']
+
+function validateViewFade(settings: unknown): asserts settings is ViewFade {
+  if (settings === undefined) {
+    return
+  }
+
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+    throw new Error('Model viewFade requires an object')
+  }
+
+  const { direction, startAngle, endAngle, isHorizontal } = settings as NonNullable<ViewFade>
+
+  if (
+    !Array.isArray(direction) ||
+    direction.length !== 3 ||
+    !direction.every(Number.isFinite) ||
+    !Math.hypot(...direction)
+  ) {
+    throw new Error('Model viewFade requires a nonzero local direction')
+  }
+
+  if (
+    !Number.isFinite(startAngle) ||
+    !Number.isFinite(endAngle) ||
+    startAngle < 0 ||
+    endAngle > 180 ||
+    startAngle >= endAngle
+  ) {
+    throw new Error('Model viewFade requires 0 <= startAngle < endAngle <= 180 degrees')
+  }
+
+  if (isHorizontal !== undefined && typeof isHorizontal !== 'boolean') {
+    throw new Error('Model viewFade isHorizontal must be a boolean')
+  }
+}
+
 export interface ModelOptions {
+  viewFade?: ViewFade
   isShadowCaster?: boolean
   meshes?: Readonly<Record<string, Mesh>>
   materials?: Readonly<Record<string, Material>>
@@ -31,6 +69,9 @@ export class Model extends Component {
 
   @Serialize()
   isShadowCaster: boolean
+
+  @Serialize()
+  viewFade?: ViewFade
 
   @Serialize(Material)
   readonly materials: Record<string, Material> = {}
@@ -59,12 +100,56 @@ export class Model extends Component {
   @Uniform()
   isAnimated: boolean = false
 
-  constructor({ meshes, materials, isShadowCaster = true }: ModelOptions = {}) {
+  constructor({ meshes, materials, isShadowCaster = true, viewFade }: ModelOptions = {}) {
     super()
+    validateViewFade(viewFade)
 
+    this.viewFade = viewFade
     this.isShadowCaster = isShadowCaster
     this.meshes = { ...meshes }
     this.materials = { ...materials }
+  }
+
+  getViewOpacity(transform: Transform, camera: Camera): number {
+    if (!this.viewFade) {
+      return 1
+    }
+
+    const {
+      direction: [x, y, z],
+      startAngle,
+      endAngle,
+      isHorizontal
+    } = this.viewFade
+    const normal = transform.normalMatrix
+    const view = camera.viewMatrix
+    const normalX = normal[0] * x + normal[3] * y + normal[6] * z
+    const normalY = normal[1] * x + normal[4] * y + normal[7] * z
+    const normalZ = normal[2] * x + normal[5] * y + normal[8] * z
+    const horizontalLength = Math.hypot(normalX, normalZ) * Math.hypot(view[2], view[10])
+    const usesHorizontal = isHorizontal && horizontalLength > 1e-8
+    const length = usesHorizontal
+      ? horizontalLength
+      : Math.hypot(normalX, normalY, normalZ) * Math.hypot(view[2], view[6], view[10])
+
+    if (length === 0) {
+      return 1
+    }
+
+    const dot = normalX * view[2] + normalZ * view[10] + (usesHorizontal ? 0 : normalY * view[6])
+    const angle = (Math.acos(Math.min(1, Math.max(-1, dot / length))) * 180) / Math.PI
+    const fraction = (angle - startAngle) / (endAngle - startAngle)
+
+    // Snap float32 matrix roundoff at the endpoints to the opaque and culled paths.
+    if (fraction <= 1e-6) {
+      return 1
+    }
+
+    if (fraction >= 1 - 1e-6) {
+      return 0
+    }
+
+    return 1 - fraction * fraction * (3 - 2 * fraction)
   }
 
   setMesh(name: string, mesh: Mesh): void {
@@ -109,6 +194,7 @@ export class Model extends Component {
 
     const references = 'animations' in data ? data.animations : undefined
 
+    validateViewFade('viewFade' in data ? data.viewFade : undefined)
     Model.validateAnimationReferences(references)
 
     const model = (await super.deserialize(data)) as Model

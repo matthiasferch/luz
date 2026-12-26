@@ -53,7 +53,7 @@ describe('Transmission integration', () => {
       shader,
       /mix\(\s*screenTextureCoordinates,\s*refractedTextureCoordinates,\s*intersectionFade \* refractionValidity\s*\)/
     )
-    assert.match(shader, /mix\(undistortedBackground, color, intersectionFade\)/)
+    assert.match(shader, /mix\(undistortedBackground, color, intersectionFade \* \(1\.0 - viewFadeAmount\)\)/)
     assert.match(shader, /outColor = vec4\(color, 1\.0\)/)
   })
 })

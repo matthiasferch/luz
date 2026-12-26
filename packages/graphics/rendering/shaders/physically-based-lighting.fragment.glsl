@@ -1,5 +1,7 @@
 #define SHADOWS
 
+uniform float viewFadeAmount;
+
 in vec2 v_coordinates;
 in vec3 v_normal;
 in vec3 v_tangent;
@@ -180,37 +182,37 @@ void main() {
   if (areWorldNormalsVisualized) {
     vec3 nWorld = normalize(v_normal);
 
-    outColor = vec4(nWorld * 0.5 + 0.5, 1.0);
+    outColor = vec4(nWorld * 0.5 + 0.5, 1.0 - viewFadeAmount);
 
     return;
   }
 
   if (areCameraNormalsVisualized) {
-    outColor = vec4(cameraNormal * 0.5 + 0.5, 1.0);
+    outColor = vec4(cameraNormal * 0.5 + 0.5, 1.0 - viewFadeAmount);
 
     return;
   }
 
   if (isRoughnessVisualized) {
-    outColor = vec4(vec3(roughness), 1.0);
+    outColor = vec4(vec3(roughness), 1.0 - viewFadeAmount);
 
     return;
   }
 
   if (isMetallicVisualized) {
-    outColor = vec4(vec3(metallic), 1.0);
+    outColor = vec4(vec3(metallic), 1.0 - viewFadeAmount);
 
     return;
   }
 
   if (isNormalLightDotVisualized) {
-    outColor = vec4(vec3(normalLightDot), 1.0);
+    outColor = vec4(vec3(normalLightDot), 1.0 - viewFadeAmount);
 
     return;
   }
 
   if (areShadowsVisualized) {
-    outColor = vec4(shadow, 1.0);
+    outColor = vec4(shadow, 1.0 - viewFadeAmount);
 
     return;
   }
@@ -221,5 +223,5 @@ void main() {
   color = 0.055 * baseColor * normalLightDot * attenuation * shadow * lightColor;
 #endif
 
-  outColor = vec4(color + emissive, 1.0);
+  outColor = vec4(color + emissive, 1.0 - viewFadeAmount);
 }

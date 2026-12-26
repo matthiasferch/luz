@@ -5,7 +5,15 @@ const assert = require('node:assert/strict')
 const { Camera, Entity, Light, Transform } = require('@luz/core')
 const { Matrix4 } = require('@luz/math')
 const { Scene } = require('@luz/scene')
-const { FrameRenderer, Model, Mesh, RenderPipeline, SceneRenderer, createRenderingSettings } = require('@luz/graphics')
+const {
+  Culling,
+  FrameRenderer,
+  Model,
+  Mesh,
+  RenderPipeline,
+  SceneRenderer,
+  createRenderingSettings
+} = require('@luz/graphics')
 const { ShadowRenderer } = require('../../packages/graphics/rendering/shadow-renderer.ts')
 const { FocusEffect } = require('../../packages/graphics/rendering/focus-effect.ts')
 const { createBackend } = require('../fixtures/renderer-backend.cjs')
@@ -23,6 +31,78 @@ function createModel(depth = 3) {
   return { model, compiledModel, entity, batch: { transform: entity, model: compiledModel, meshes: ['surface'] } }
 }
 
+it('fades a local model axis per view and culls only fully faded surfaces', async () => {
+  const { entity, model, compiledModel } = createModel()
+  const scene = new Scene()
+  const camera = new Camera()
+  const viewFade = { direction: [0, 0, 1], startAngle: 12, endAngle: 52, isHorizontal: true }
+  const getOpacity = (yaw, pitch) => {
+    const azimuth = (yaw * Math.PI) / 180
+    const elevation = (pitch * Math.PI) / 180
+
+    camera.viewMatrix[2] = Math.sin(azimuth) * Math.cos(elevation)
+    camera.viewMatrix[6] = Math.sin(elevation)
+    camera.viewMatrix[10] = Math.cos(azimuth) * Math.cos(elevation)
+
+    return model.getViewOpacity(entity, camera)
+  }
+
+  assert.equal(getOpacity(180, 0), 1)
+  assert.equal(model.serialize().viewFade, undefined)
+
+  model.viewFade = viewFade
+
+  const restored = await Model.deserialize({ type: 'model', meshes: {}, viewFade })
+
+  assert.deepEqual(restored.serialize().viewFade, viewFade)
+
+  for (const sign of [-1, 1]) {
+    assert.equal(getOpacity(sign * 12, 45), 1)
+    assert.ok(Math.abs(getOpacity(sign * 22, 0) - 0.84375) < 1e-6)
+    assert.ok(Math.abs(getOpacity(sign * 32, 60) - 0.5) < 1e-6)
+    assert.equal(getOpacity(sign * 52, 60), 0)
+    assert.equal(getOpacity(sign * 180, 0), 0)
+  }
+
+  model.viewFade = { ...viewFade, isHorizontal: false }
+
+  assert.equal(getOpacity(0, 60), 0)
+
+  scene.entities.surface = entity
+
+  camera.updateFromMatrix(Matrix4.createIdentity())
+
+  const cull = () => Culling.cullScene(scene, camera, { requireCompiledModel: () => compiledModel })
+
+  model.viewFade = { direction: [1, 0, 1], startAngle: 0, endAngle: 90 }
+
+  assert.ok(Math.abs(cull().opaqueBatches[0].viewOpacity - 0.5) < 1e-6)
+
+  entity.scale.z = -1
+
+  entity.refreshWorldTransform()
+  assert.equal(cull().opaqueBatches.length, 0)
+  assert.equal(model.isVisible, true)
+  assert.equal(model.isShadowCaster, true)
+})
+it('rejects invalid view fades on construction and load', async () => {
+  const valid = { direction: [0, 0, 1], startAngle: 0, endAngle: 90 }
+
+  for (const invalid of [
+    { direction: [0, 0, 0] },
+    { direction: [0, 1] },
+    { startAngle: -1 },
+    { startAngle: 90 },
+    { endAngle: 181 },
+    { isHorizontal: 1 }
+  ]) {
+    const viewFade = { ...valid, ...invalid }
+
+    assert.throws(() => new Model({ viewFade }), /viewFade/)
+
+    await assert.rejects(Model.deserialize({ type: 'model', meshes: {}, viewFade }), /viewFade/)
+  }
+})
 it('reuses each light shadow map across views, refreshes every frame, and releases removed lights', () => {
   const backend = createBackend()
   const { compiledModel, entity } = createModel()

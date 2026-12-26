@@ -7,7 +7,7 @@ import type { PipelineCompiler } from '../compilers/pipeline-compiler'
 import type { Environment } from '../loaders/environment-loader'
 import type { ImageDecoder } from '../loaders/image-loader'
 import { isModel, Model } from '../model'
-import { FrameRenderer, type FrameContext } from '../renderer/frame-renderer'
+import { FrameRenderer, type FrameContext, type RenderOptions } from '../renderer/frame-renderer'
 import type { LightBatch } from '../renderer/light-batch'
 import { Mesh } from '../renderer/mesh'
 import type { RenderBackend } from '../renderer/render-backend'
@@ -69,6 +69,8 @@ export interface RendererOptions {
   environmentSettings?: Partial<EnvironmentSettings>
 }
 export class SceneRenderer {
+  private fadeRenderer?: FrameRenderer
+
   private readonly postProcessing: PostProcessing
   private readonly environment: EnvironmentManager
   private readonly history: TemporalHistory
@@ -593,6 +595,48 @@ export class SceneRenderer {
     }
   }
 
+  private renderFades(
+    batches: RenderBatch[],
+    camera: Camera,
+    target: RenderTarget,
+    lights: LightBatch[],
+    options: RenderOptions
+  ): void {
+    const { depth, ambient, lighting } = this.renderFlow.pipelines
+    const uniforms = options.additionalUniforms
+    const renderer = (this.fadeRenderer ??= new FrameRenderer(this.backend, (model) =>
+      this.models.requireCompiledModel(model)
+    ))
+
+    // Resolve each mesh group against its own nearest surface, then blend far to near.
+    batches.sort((first, second) => (second.depth ?? 0) - (first.depth ?? 0))
+
+    for (const batch of batches) {
+      renderer.clear()
+      renderer.renderFrame(
+        { depth, ambient, lighting },
+        { camera, target, time: this.elapsedTime },
+        lights,
+        [batch],
+        [],
+        {
+          resolveShadowTexture: options.resolveShadowTexture,
+          additionalUniforms: {
+            depth: uniforms?.depth,
+            ambient: { ...uniforms?.ambient, isScreenOcclusionEnabled: false },
+            lighting: { ...uniforms?.lighting, isScreenOcclusionEnabled: false }
+          },
+          overrideStates: {
+            ...options.overrideStates,
+            ambient: { ...options.overrideStates?.ambient, blendMode: 'transparent' }
+          }
+        }
+      )
+    }
+
+    renderer.clear()
+  }
+
   private renderScene(): Pick<FrameResult, 'lightBatches' | 'depthJitter'> {
     const isCompositingEnabled = true
     const areShadowsEnabled = this.renderingSettings.shadows.isEnabled
@@ -630,17 +674,22 @@ export class SceneRenderer {
 
     const intermediateTarget = isCompositingEnabled ? this.targets.sceneTarget : this.canvasTarget
 
-    const { opaqueBatches, transparentBatches, allLights, visibleLights } = Culling.cullScene(
-      this.scene,
-      this.camera,
-      this.models
-    )
+    const {
+      opaqueBatches: solidBatches,
+      transparentBatches,
+      allLights,
+      visibleLights
+    } = Culling.cullScene(this.scene, this.camera, this.models)
 
+    const fadingBatches = solidBatches.filter((batch) => (batch.viewOpacity ?? 1) < 1)
+    const opaqueBatches = fadingBatches.length
+      ? solidBatches.filter((batch) => (batch.viewOpacity ?? 1) === 1)
+      : solidBatches
     const entities = this.scene.collectEntities()
 
     this.culling = {
-      visibleBodyCount: opaqueBatches.length + transparentBatches.length,
-      culledBodyCount: entities.length - (opaqueBatches.length + transparentBatches.length),
+      visibleBodyCount: solidBatches.length + transparentBatches.length,
+      culledBodyCount: entities.length - (solidBatches.length + transparentBatches.length),
       visibleLightCount: visibleLights.length,
       culledLightCount: allLights.length - visibleLights.length
     }
@@ -709,7 +758,7 @@ export class SceneRenderer {
     const areVolumesEnabled =
       isCompositingEnabled && isVolumeEnabled && this.renderingSettings.volumetricLighting.intensityMultiplier > 0
 
-    for (const batch of [...opaqueBatches, ...transparentBatches]) {
+    for (const batch of [...solidBatches, ...transparentBatches]) {
       batch.uniforms = {
         ...(batch.uniforms ?? {}),
         isPlanarReflectionEnabled: false
@@ -735,6 +784,7 @@ export class SceneRenderer {
 
       const reflectionClipPlane = this.reflection.updateReflectorCamera(reflector)
       const reflectionOpaqueBatches: RenderBatch[] = []
+      const reflectionFades: RenderBatch[] = []
 
       for (const entity of entities) {
         if (entity === reflectorEntity) {
@@ -743,13 +793,27 @@ export class SceneRenderer {
 
         for (const component of Object.values(entity.components)) {
           if (isModel(component) && component.isVisible) {
+            const viewOpacity = component.viewFade
+              ? component.getViewOpacity(entity, this.reflection.reflectionCamera)
+              : 1
+
+            if (viewOpacity <= 0) {
+              continue
+            }
+
             const renderModel = this.models.requireCompiledModel(component)
             const meshes = Object.entries(renderModel.primitives)
               .filter(([, primitive]) => primitive.material.isOpaque)
               .map(([name]) => name)
 
             if (meshes.length > 0) {
-              reflectionOpaqueBatches.push({ transform: entity, model: renderModel, meshes })
+              if (viewOpacity < 1) {
+                const depth = -this.reflection.reflectionCamera.viewMatrix.transformVector3(entity.worldTranslation).z
+
+                reflectionFades.push({ transform: entity, model: renderModel, meshes, depth, viewOpacity })
+              } else {
+                reflectionOpaqueBatches.push({ transform: entity, model: renderModel, meshes })
+              }
             }
           }
         }
@@ -783,6 +847,80 @@ export class SceneRenderer {
       }
 
       this.frameRenderer.clear()
+
+      const reflectionOptions: RenderOptions = {
+        resolveShadowTexture,
+        clear: {
+          depth: { color: emptyVector, depth: 1 },
+          ambient: { color: emptyVector },
+          shadowMapping: { depth: 1 }
+        },
+        volumetricBatches: areReflectionVolumesEnabled ? [{ transform: origin, model: this.fullscreenModel }] : [],
+        overrideTargets: {
+          volumetricLighting: resources.volumetricTarget
+        },
+        additionalUniforms: {
+          depth: {
+            clipPlane: reflectionClipPlane
+          },
+          volumetricLighting: {
+            depthTexture: resources.volumetricDepthTexture,
+            shadowTexture: this.backend.defaultTexture,
+            noiseTexture: this.targets.noiseTexture,
+            volumetricResolution: new Vector2([resources.volumetricTarget.width, resources.volumetricTarget.height]),
+            elapsedTime: this.elapsedTime,
+            volumetricIntensityMultiplier: this.renderingSettings.volumetricLighting.intensityMultiplier,
+            volumetricSampleCount: volumeProfile.sampleCount,
+            clipPlane: reflectionClipPlane,
+            areShadowsEnabled: areShadowsEnabled
+          },
+          ambient: {
+            ambientBrightness: this.environmentSettings.ambientBrightness,
+            environmentDiffuseTexture: this.environment.environmentDiffuseTexture,
+            environmentDiffuseStrength: this.environmentSettings.diffuseStrength,
+            ...specularUniforms,
+            reflectanceLookupTexture: this.targets.reflectanceLookupTexture,
+            ...(this.environment.environmentDiffuseCubeTexture
+              ? { environmentDiffuseCube: this.environment.environmentDiffuseCubeTexture }
+              : {}),
+            clipPlane: reflectionClipPlane,
+            isFrontFaceReversed: true,
+            isPlanarReflectionEnabled: false,
+            ambientOcclusionTexture: this.backend.defaultTexture,
+            isScreenOcclusionEnabled: false,
+            isAmbientOcclusionVisualized: false
+          },
+          lighting: {
+            shadowTexture: this.backend.defaultTexture,
+            ambientOcclusionTexture: this.backend.defaultTexture,
+            areShadowsEnabled: areShadowsEnabled,
+            isScreenOcclusionEnabled: false,
+            isSubsurfaceLightingEnabled: this.renderingSettings.lighting.isSubsurfaceLightingEnabled,
+            isEmissionSuppressed: false,
+            isFrontFaceReversed: true,
+            shadowGrain: this.renderingSettings.shadows.grain,
+            clipPlane: reflectionClipPlane,
+            areWorldNormalsVisualized: this.renderingSettings.debug.areWorldNormalsVisualized,
+            areCameraNormalsVisualized: this.renderingSettings.debug.areCameraNormalsVisualized,
+            isRoughnessVisualized: this.renderingSettings.debug.isRoughnessVisualized,
+            isMetallicVisualized: this.renderingSettings.debug.isMetallicVisualized,
+            isAmbientOcclusionVisualized: this.renderingSettings.debug.isAmbientOcclusionVisualized,
+            isNormalLightDotVisualized: this.renderingSettings.debug.isNormalLightDotVisualized,
+            areShadowsVisualized: this.renderingSettings.debug.areShadowsVisualized
+          }
+        },
+        overrideStates: {
+          depth: { cullMode: 'front' },
+          ambient: { cullMode: 'front' },
+          lighting: { cullMode: 'front' }
+        },
+        onStageRendered: (stage) => {
+          if (stage === 'depth' && areReflectionVolumesEnabled) {
+            this.volume.captureVolumetricDepth(resources.depthTexture, resources.volumetricDepthTarget)
+          }
+        }
+      }
+
       this.frameRenderer.renderFrame(
         {
           depth: pipelines.depth,
@@ -798,78 +936,7 @@ export class SceneRenderer {
         reflectionLightBatches,
         reflectionOpaqueBatches,
         [],
-        {
-          resolveShadowTexture,
-          clear: {
-            depth: { color: emptyVector, depth: 1 },
-            ambient: { color: emptyVector },
-            shadowMapping: { depth: 1 }
-          },
-          volumetricBatches: areReflectionVolumesEnabled ? [{ transform: origin, model: this.fullscreenModel }] : [],
-          overrideTargets: {
-            volumetricLighting: resources.volumetricTarget
-          },
-          additionalUniforms: {
-            depth: {
-              clipPlane: reflectionClipPlane
-            },
-            volumetricLighting: {
-              depthTexture: resources.volumetricDepthTexture,
-              shadowTexture: this.backend.defaultTexture,
-              noiseTexture: this.targets.noiseTexture,
-              volumetricResolution: new Vector2([resources.volumetricTarget.width, resources.volumetricTarget.height]),
-              elapsedTime: this.elapsedTime,
-              volumetricIntensityMultiplier: this.renderingSettings.volumetricLighting.intensityMultiplier,
-              volumetricSampleCount: volumeProfile.sampleCount,
-              clipPlane: reflectionClipPlane,
-              areShadowsEnabled: areShadowsEnabled
-            },
-            ambient: {
-              ambientBrightness: this.environmentSettings.ambientBrightness,
-              environmentDiffuseTexture: this.environment.environmentDiffuseTexture,
-              environmentDiffuseStrength: this.environmentSettings.diffuseStrength,
-              ...specularUniforms,
-              reflectanceLookupTexture: this.targets.reflectanceLookupTexture,
-              ...(this.environment.environmentDiffuseCubeTexture
-                ? { environmentDiffuseCube: this.environment.environmentDiffuseCubeTexture }
-                : {}),
-              clipPlane: reflectionClipPlane,
-              isFrontFaceReversed: true,
-              isPlanarReflectionEnabled: false,
-              ambientOcclusionTexture: this.backend.defaultTexture,
-              isScreenOcclusionEnabled: false,
-              isAmbientOcclusionVisualized: false
-            },
-            lighting: {
-              shadowTexture: this.backend.defaultTexture,
-              ambientOcclusionTexture: this.backend.defaultTexture,
-              areShadowsEnabled: areShadowsEnabled,
-              isScreenOcclusionEnabled: false,
-              isSubsurfaceLightingEnabled: this.renderingSettings.lighting.isSubsurfaceLightingEnabled,
-              isEmissionSuppressed: false,
-              isFrontFaceReversed: true,
-              shadowGrain: this.renderingSettings.shadows.grain,
-              clipPlane: reflectionClipPlane,
-              areWorldNormalsVisualized: this.renderingSettings.debug.areWorldNormalsVisualized,
-              areCameraNormalsVisualized: this.renderingSettings.debug.areCameraNormalsVisualized,
-              isRoughnessVisualized: this.renderingSettings.debug.isRoughnessVisualized,
-              isMetallicVisualized: this.renderingSettings.debug.isMetallicVisualized,
-              isAmbientOcclusionVisualized: this.renderingSettings.debug.isAmbientOcclusionVisualized,
-              isNormalLightDotVisualized: this.renderingSettings.debug.isNormalLightDotVisualized,
-              areShadowsVisualized: this.renderingSettings.debug.areShadowsVisualized
-            }
-          },
-          overrideStates: {
-            depth: { cullMode: 'front' },
-            ambient: { cullMode: 'front' },
-            lighting: { cullMode: 'front' }
-          },
-          onStageRendered: (stage) => {
-            if (stage === 'depth' && areReflectionVolumesEnabled) {
-              this.volume.captureVolumetricDepth(resources.depthTexture, resources.volumetricDepthTarget)
-            }
-          }
-        }
+        reflectionOptions
       )
 
       const reflectionSkyQueue = this.frameRenderer.ensureQueue('composite')
@@ -896,6 +963,16 @@ export class SceneRenderer {
           skyViewportSize: new Vector2([resources.target.width, resources.target.height])
         }
       })
+
+      if (reflectionFades.length) {
+        this.renderFades(
+          reflectionFades,
+          this.reflection.reflectionCamera,
+          resources.target,
+          reflectionLightBatches,
+          reflectionOptions
+        )
+      }
 
       if (areReflectionVolumesEnabled) {
         this.frameRenderer.renderQueue(reflectionSkyQueue, this.volume.volumetricCompositePipeline, {
@@ -1020,6 +1097,146 @@ export class SceneRenderer {
       areShadowsVisualized: this.renderingSettings.debug.areShadowsVisualized
     }
 
+    const sceneOptions: RenderOptions = {
+      clear: {
+        depth: { color: emptyVector, depth: 1 },
+        ambient: {
+          color:
+            this.camera.orthographicHeight || (this.scene.atmosphere && !isDebugViewActive)
+              ? uncoveredColor
+              : emptyVector
+        },
+        shadowMapping: { depth: 1 }
+      },
+      volumetricBatches: isVolumetricLightingEnabled ? [{ transform: origin, model: this.fullscreenModel }] : [],
+      resolveShadowTexture,
+      resolveTransmissionLightingTarget: (batch) => transmissionLightingTargets.get(batch),
+      overrideTargets: {
+        ambient: reflections?.target,
+        volumetricLighting: this.volume.volumetricLighting.target
+      },
+      additionalUniforms: {
+        depth: {
+          clipPlane: emptyVector
+        },
+        ambient: {
+          ambientBrightness: this.environmentSettings.ambientBrightness,
+          environmentDiffuseTexture: this.environment.environmentDiffuseTexture,
+          environmentDiffuseStrength: this.environmentSettings.diffuseStrength,
+          ...specularUniforms,
+          reflectanceLookupTexture: this.targets.reflectanceLookupTexture,
+          ...(this.environment.environmentDiffuseCubeTexture
+            ? { environmentDiffuseCube: this.environment.environmentDiffuseCubeTexture }
+            : {}),
+          clipPlane: emptyVector,
+          isFrontFaceReversed: false,
+          isPlanarReflectionEnabled: false,
+          ambientOcclusionTexture: this.occlusion.ambientOcclusion.texture ?? this.backend.defaultTexture,
+          isScreenOcclusionEnabled: !isDebugViewActive && isAmbientOcclusionEnabled,
+          isAmbientOcclusionVisualized: this.renderingSettings.debug.isAmbientOcclusionVisualized
+        },
+        lighting: lightStageUniforms,
+        transparent: {
+          ...lightStageUniforms,
+          isSubsurfaceLightingEnabled: this.renderingSettings.lighting.isSubsurfaceLightingEnabled,
+          isFrontFaceReversed: false
+        },
+        volumetricLighting: {
+          depthTexture: this.volume.volumetricLighting.depthTexture,
+          shadowTexture: this.backend.defaultTexture,
+          noiseTexture: this.targets.noiseTexture,
+          volumetricResolution: new Vector2([
+            this.volume.volumetricLighting.target.width,
+            this.volume.volumetricLighting.target.height
+          ]),
+          elapsedTime: this.elapsedTime,
+          volumetricIntensityMultiplier: this.renderingSettings.volumetricLighting.intensityMultiplier,
+          volumetricSampleCount: volumeProfile.sampleCount,
+          clipPlane: emptyVector,
+          areShadowsEnabled: areShadowsEnabled
+        },
+        transmission: {
+          transmissionBackgroundTexture: this.targets.transmissionBackgroundTexture,
+          depthTexture: isCompositingEnabled ? this.targets.transmissionDepthTexture : this.backend.defaultTexture,
+          volumetricTexture: this.volume.volumetricLighting.texture,
+          volumetricDepthTexture: this.volume.volumetricLighting.depthTexture,
+          isVolumetricLightingEnabled: isVolumetricLightingEnabled,
+          skyTexture: this.environment.environmentSkyTexture ?? this.environment.environmentSpecularTexture,
+          skyCube:
+            this.environment.environmentSkyCubeTexture ??
+            this.environment.environmentSpecularCubeTexture ??
+            this.backend.defaultTexture,
+          reflectanceLookupTexture: this.targets.reflectanceLookupTexture,
+          maximumTransmissionLevelOfDetail: Math.floor(
+            Math.log2(Math.max(intermediateTarget.width, intermediateTarget.height))
+          ),
+          environmentSpecularStrength: this.environmentSettings.specularStrength,
+          environmentRotation: this.environment.calculateEnvironmentRotation(),
+          isTransmissionVisualized: this.renderingSettings.debug.isTransmissionVisualized,
+          isFrontFaceReversed: false,
+          isCubeSkyEnabled: Boolean(
+            this.environment.environmentSkyCubeTexture || this.environment.environmentSpecularCubeTexture
+          ),
+          isPlanarReflectionEnabled: false,
+          planarReflectionTexture: this.backend.defaultTexture,
+          blurredPlanarReflectionTexture: this.backend.defaultTexture,
+          planarReflectionViewportSize: new Vector2([this.viewport.width, this.viewport.height]),
+          planarReflectionIntensity: 1,
+          planarReflectionMaximumRoughness: 0.8,
+          transmissionSurfaceTexture: this.backend.defaultTexture
+        }
+      },
+      onStageRendered: (stage) => {
+        if (stage !== 'depth') {
+          return
+        }
+
+        if (isVolumetricLightingEnabled) {
+          // Glass later writes scene depth and subtracts a volume residual.
+          // Preserve the opaque guide so bloom/composite add that same volume.
+          this.targets.captureTransmissionDepth(intermediateTarget)
+          this.volume.captureVolumetricDepth(
+            this.targets.transmissionDepthTexture,
+            this.volume.volumetricLighting.depthTarget
+          )
+        }
+
+        // AO depth and normals describe opaque geometry. Resolve its history
+        // before transparent surfaces replace those velocities for TAA/blur.
+        if (isScreenOcclusionEnabled) {
+          this.motion.renderMotionVectors(opaqueBatches)
+          this.occlusion.renderAmbientOcclusion(opaqueBatches)
+        }
+
+        if (
+          requiresMotionVectors &&
+          (!isScreenOcclusionEnabled || transparentBatches.length > 0 || fadingBatches.length > 0)
+        ) {
+          this.motion.renderMotionVectors([...solidBatches, ...transparentBatches])
+        }
+
+        if (this.motion.motionBlur.objectTarget) {
+          this.motion.renderMotionVectors([...solidBatches, ...transparentBatches], true)
+        }
+      },
+
+      onOpaqueStageRendered: () => {
+        if (reflections) {
+          this.screenReflections.render()
+        }
+      },
+
+      onTransmissionStagePreparing: () => {
+        if (isCompositingEnabled && !isVolumetricLightingEnabled) {
+          this.targets.captureTransmissionDepth(intermediateTarget)
+        }
+      },
+
+      onTransmissionLayerPreparing: () => {
+        this.targets.captureTransmissionBackground(intermediateTarget)
+      }
+    }
+
     this.frameRenderer.renderFrame(
       scenePipelines,
       {
@@ -1030,142 +1247,7 @@ export class SceneRenderer {
       lightBatches,
       opaqueBatches,
       transparentBatches,
-      {
-        clear: {
-          depth: { color: emptyVector, depth: 1 },
-          ambient: {
-            color:
-              this.camera.orthographicHeight || (this.scene.atmosphere && !isDebugViewActive)
-                ? uncoveredColor
-                : emptyVector
-          },
-          shadowMapping: { depth: 1 }
-        },
-        volumetricBatches: isVolumetricLightingEnabled ? [{ transform: origin, model: this.fullscreenModel }] : [],
-        resolveShadowTexture,
-        resolveTransmissionLightingTarget: (batch) => transmissionLightingTargets.get(batch),
-        overrideTargets: {
-          ambient: reflections?.target,
-          volumetricLighting: this.volume.volumetricLighting.target
-        },
-        additionalUniforms: {
-          depth: {
-            clipPlane: emptyVector
-          },
-          ambient: {
-            ambientBrightness: this.environmentSettings.ambientBrightness,
-            environmentDiffuseTexture: this.environment.environmentDiffuseTexture,
-            environmentDiffuseStrength: this.environmentSettings.diffuseStrength,
-            ...specularUniforms,
-            reflectanceLookupTexture: this.targets.reflectanceLookupTexture,
-            ...(this.environment.environmentDiffuseCubeTexture
-              ? { environmentDiffuseCube: this.environment.environmentDiffuseCubeTexture }
-              : {}),
-            clipPlane: emptyVector,
-            isFrontFaceReversed: false,
-            isPlanarReflectionEnabled: false,
-            ambientOcclusionTexture: this.occlusion.ambientOcclusion.texture ?? this.backend.defaultTexture,
-            isScreenOcclusionEnabled: !isDebugViewActive && isAmbientOcclusionEnabled,
-            isAmbientOcclusionVisualized: this.renderingSettings.debug.isAmbientOcclusionVisualized
-          },
-          lighting: lightStageUniforms,
-          transparent: {
-            ...lightStageUniforms,
-            isSubsurfaceLightingEnabled: this.renderingSettings.lighting.isSubsurfaceLightingEnabled,
-            isFrontFaceReversed: false
-          },
-          volumetricLighting: {
-            depthTexture: this.volume.volumetricLighting.depthTexture,
-            shadowTexture: this.backend.defaultTexture,
-            noiseTexture: this.targets.noiseTexture,
-            volumetricResolution: new Vector2([
-              this.volume.volumetricLighting.target.width,
-              this.volume.volumetricLighting.target.height
-            ]),
-            elapsedTime: this.elapsedTime,
-            volumetricIntensityMultiplier: this.renderingSettings.volumetricLighting.intensityMultiplier,
-            volumetricSampleCount: volumeProfile.sampleCount,
-            clipPlane: emptyVector,
-            areShadowsEnabled: areShadowsEnabled
-          },
-          transmission: {
-            transmissionBackgroundTexture: this.targets.transmissionBackgroundTexture,
-            depthTexture: isCompositingEnabled ? this.targets.transmissionDepthTexture : this.backend.defaultTexture,
-            volumetricTexture: this.volume.volumetricLighting.texture,
-            volumetricDepthTexture: this.volume.volumetricLighting.depthTexture,
-            isVolumetricLightingEnabled: isVolumetricLightingEnabled,
-            skyTexture: this.environment.environmentSkyTexture ?? this.environment.environmentSpecularTexture,
-            skyCube:
-              this.environment.environmentSkyCubeTexture ??
-              this.environment.environmentSpecularCubeTexture ??
-              this.backend.defaultTexture,
-            reflectanceLookupTexture: this.targets.reflectanceLookupTexture,
-            maximumTransmissionLevelOfDetail: Math.floor(
-              Math.log2(Math.max(intermediateTarget.width, intermediateTarget.height))
-            ),
-            environmentSpecularStrength: this.environmentSettings.specularStrength,
-            environmentRotation: this.environment.calculateEnvironmentRotation(),
-            isTransmissionVisualized: this.renderingSettings.debug.isTransmissionVisualized,
-            isFrontFaceReversed: false,
-            isCubeSkyEnabled: Boolean(
-              this.environment.environmentSkyCubeTexture || this.environment.environmentSpecularCubeTexture
-            ),
-            isPlanarReflectionEnabled: false,
-            planarReflectionTexture: this.backend.defaultTexture,
-            blurredPlanarReflectionTexture: this.backend.defaultTexture,
-            planarReflectionViewportSize: new Vector2([this.viewport.width, this.viewport.height]),
-            planarReflectionIntensity: 1,
-            planarReflectionMaximumRoughness: 0.8,
-            transmissionSurfaceTexture: this.backend.defaultTexture
-          }
-        },
-        onStageRendered: (stage) => {
-          if (stage !== 'depth') {
-            return
-          }
-
-          if (isVolumetricLightingEnabled) {
-            // Glass later writes scene depth and subtracts a volume residual.
-            // Preserve the opaque guide so bloom/composite add that same volume.
-            this.targets.captureTransmissionDepth(intermediateTarget)
-            this.volume.captureVolumetricDepth(
-              this.targets.transmissionDepthTexture,
-              this.volume.volumetricLighting.depthTarget
-            )
-          }
-
-          // AO depth and normals describe opaque geometry. Resolve its history
-          // before transparent surfaces replace those velocities for TAA/blur.
-          if (isScreenOcclusionEnabled) {
-            this.motion.renderMotionVectors(opaqueBatches)
-            this.occlusion.renderAmbientOcclusion(opaqueBatches)
-          }
-
-          if (requiresMotionVectors && (!isScreenOcclusionEnabled || transparentBatches.length > 0)) {
-            this.motion.renderMotionVectors([...opaqueBatches, ...transparentBatches])
-          }
-
-          if (this.motion.motionBlur.objectTarget) {
-            this.motion.renderMotionVectors([...opaqueBatches, ...transparentBatches], true)
-          }
-        },
-
-        onOpaqueStageRendered: () => {
-          if (reflections) {
-            this.screenReflections.render()
-          }
-        },
-
-        onTransmissionStagePreparing: () => {
-          if (isCompositingEnabled && !isVolumetricLightingEnabled) {
-            this.targets.captureTransmissionDepth(intermediateTarget)
-          }
-        },
-
-        onTransmissionLayerPreparing: () => {
-          this.targets.captureTransmissionBackground(intermediateTarget)
-        }
-      }
+      sceneOptions
     )
 
     if (!isTemporalAntialiasingEnabled && !isMotionVisualizationEnabled) {
@@ -1198,6 +1280,9 @@ export class SceneRenderer {
     }
 
     this.postProcessing.render({
+      renderFades: fadingBatches.length
+        ? () => this.renderFades(fadingBatches, this.camera, this.targets.getFadeTarget(), lightBatches, sceneOptions)
+        : undefined,
       isDebugViewActive,
       isDepthOfFieldEnabled,
       isTemporalAntialiasingEnabled,

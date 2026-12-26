@@ -126,6 +126,7 @@ export class RenderQueue {
       let submittedPrimitiveCount = 0
       let activeProgram: Program | null = null
       let activeReveal: number | undefined
+      let activeOpacity: number | undefined
 
       const bindContext = (program: Program): void => {
         if (activeProgram === program) {
@@ -149,9 +150,10 @@ export class RenderQueue {
 
         activeProgram = program
         activeReveal = undefined
+        activeOpacity = undefined
       }
 
-      for (const { transform, model, uniforms, meshes } of this.batches) {
+      for (const { transform, model, uniforms, meshes, viewOpacity = 1 } of this.batches) {
         if (!model.source.isVisible) {
           continue
         }
@@ -169,6 +171,12 @@ export class RenderQueue {
           const program = pipeline.resolveProgram?.(material) ?? pipeline.program!
 
           bindContext(program)
+
+          if (program?.uniforms?.viewFadeAmount && activeOpacity !== viewOpacity) {
+            backend.bindUniforms(program, { viewFadeAmount: 1 - viewOpacity })
+
+            activeOpacity = viewOpacity
+          }
 
           if (program?.uniforms?.revealDepth) {
             const mask = model.source.revealMask

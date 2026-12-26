@@ -106,6 +106,12 @@ export class Culling {
             continue
           }
 
+          const viewOpacity = component.viewFade ? component.getViewOpacity(entity, camera) : 1
+
+          if (viewOpacity <= 0) {
+            continue
+          }
+
           const renderModel = models.requireCompiledModel(component)
           const { primitives } = renderModel
           const opaqueMeshes: string[] = []
@@ -114,14 +120,14 @@ export class Culling {
             const { material } = primitive
 
             if (!material.isOpaque) {
-              transparentBatches.push({ transform: entity, model: renderModel, meshes: [name], depth })
+              transparentBatches.push({ transform: entity, model: renderModel, meshes: [name], depth, viewOpacity })
             } else {
               opaqueMeshes.push(name)
             }
           }
 
           if (opaqueMeshes.length > 0) {
-            opaqueBatches.push({ transform: entity, model: renderModel, meshes: opaqueMeshes, depth })
+            opaqueBatches.push({ transform: entity, model: renderModel, meshes: opaqueMeshes, depth, viewOpacity })
           }
         }
       }

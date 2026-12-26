@@ -204,6 +204,25 @@ try {
 
   const idleEmission = readEmission()
 
+  model.viewFade = { direction: [1, 0, 1], startAngle: 0, endAngle: 90 }
+
+  const fadedEmission = readEmission()
+
+  model.viewFade.direction = [0, 0, -1]
+
+  const hiddenEmission = readEmission()
+
+  assertCondition(
+    hiddenEmission < fadedEmission && fadedEmission < idleEmission,
+    'View fade blends emission over the background'
+  )
+
+  model.viewFade.direction = [0, 0, 1]
+
+  assertCondition(readEmission() === idleEmission, 'The front view restores the original material')
+
+  model.viewFade = undefined
+
   const makeCharcoal = async (contourWidth, smudgeStrength = 0, glowStrength = 0, sparkleStrength = 0) => {
     const document = model.serialize()
     const material = document.materials.rim

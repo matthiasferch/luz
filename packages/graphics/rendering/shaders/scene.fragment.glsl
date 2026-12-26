@@ -1,5 +1,7 @@
 #define SHADOWS
 
+uniform float viewFadeAmount;
+
 in vec2 v_coordinates;
 in vec3 v_normal;
 in vec3 v_tangent;
@@ -104,5 +106,5 @@ void main() {
     discard;
   }
 
-  outColor = vec4(color * attenuation * shadow * light.color * light.intensity + emissive, materialSample.alpha);
+  outColor = vec4(color * attenuation * shadow * light.color * light.intensity + emissive, materialSample.alpha * (1.0 - viewFadeAmount));
 }

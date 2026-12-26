@@ -36,6 +36,7 @@ interface EffectContext {
   readonly motion: MotionBlur
 }
 export interface ProcessingOptions {
+  renderFades?: () => void
   isDebugViewActive: boolean
   isDepthOfFieldEnabled: boolean
   isTemporalAntialiasingEnabled: boolean
@@ -226,6 +227,7 @@ export class PostProcessing {
     })
 
     // The sky is resolved here. Blending earlier replaces uncovered sky pixels with black.
+    options.renderFades?.()
     this.context.contours.render(this.frame.elapsedTime)
 
     let postProcessTexture = this.context.targets.linearSceneTexture

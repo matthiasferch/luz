@@ -9,6 +9,23 @@
     "type": { "type": "string", "enum": ["model"] },
     "isVisible": { "type": "boolean", "default": true },
     "isShadowCaster": { "type": "boolean", "default": true },
+    "viewFade": {
+      "type": "object",
+      "required": ["direction", "startAngle", "endAngle"],
+      "properties": {
+        "direction": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": { "type": "number" },
+          "not": { "const": [0, 0, 0] }
+        },
+        "startAngle": { "type": "number", "minimum": 0, "exclusiveMaximum": 180 },
+        "endAngle": { "type": "number", "exclusiveMinimum": 0, "maximum": 180 },
+        "isHorizontal": { "type": "boolean", "default": false }
+      },
+      "additionalProperties": false
+    },
     "geometry": {
       "type": "object",
       "required": ["uri", "byteLength"],

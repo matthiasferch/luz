@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import math
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -62,6 +63,11 @@ def run_fixture(directory):
         cube.rigid_body.restitution = 0.25
         cube['luz_continuous_collision'] = True
         cube['luz_loop_animation'] = True
+        cube.luz.view_fade = True
+        cube.luz.fade_axis = '-Y'
+        cube.luz.fade_start_angle = math.radians(12)
+        cube.luz.fade_end_angle = math.radians(52)
+        cube.luz.fade_horizontal = True
         cube.location.x = -1
         cube.keyframe_insert('location', frame=1)
         cube.location.x = 1
@@ -152,6 +158,14 @@ def run_fixture(directory):
         assert len(published) == 1
         document = published[0]
         assert document['gravity'] == [0, -4, 0]
+        platform = document['entities']['Platform']['components'][cube.data.name]
+        model = json.loads((output.parent / platform).read_text())
+        assert model['viewFade'] == {
+            'direction': [0, 0, 1],
+            'startAngle': 12,
+            'endAngle': 52,
+            'isHorizontal': True,
+        }
         navigation = document['entities']['Orbit Camera']['components']['Lens']['navigation']
         assert navigation == {
             'mode': 'orbit',

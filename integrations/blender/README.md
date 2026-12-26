@@ -131,6 +131,12 @@ animation** names an exported clip. Use **Loop animations by default** on the ob
 or the active action's **Loop/Once** override to control repetition. Without an
 override, playback remains once; autoplay does not imply looping.
 
+### View angle fade
+
+Select a mesh and enable **Object Properties → luz Export → View angle fade**. Choose the local **Front axis** that points toward the viewer. The mesh stays fully visible through **Fade start**, fades smoothly, and disappears at **Fade end**. Set the end above the start, up to 180°. **Horizontal only** ignores elevation, useful for an orbit with a fixed pitch.
+
+The model's `viewFade` stores the local direction in luz coordinates and the angles in degrees. The renderer measures against the active camera’s viewing axis. Visibility is per view and leaves the authored material, collision and shadow settings intact. For decorative objects that should never cast a shadow, turn off **Visibility → Ray Visibility → Shadow**.
+
 ### Camera navigation
 
 Select a camera and open **Camera Data Properties → luz Navigation**.

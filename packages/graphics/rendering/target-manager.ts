@@ -27,6 +27,9 @@ export class TargetManager {
   sceneTexture!: Texture
   linearSceneTexture!: Texture
   linearSceneTarget!: RenderTarget
+
+  private fadeTarget?: RenderTarget
+
   compositeTexture!: Texture
   transmissionBackgroundTexture!: Texture
   transmissionDepthTexture!: Texture
@@ -61,6 +64,12 @@ export class TargetManager {
     this.preparePersistentTextures()
 
     const { textures, buffers } = this.context.backend
+
+    if (this.fadeTarget?.frameBuffer) {
+      buffers.destroy(this.fadeTarget.frameBuffer)
+
+      this.fadeTarget = undefined
+    }
 
     if (this.sceneTarget?.frameBuffer) {
       buffers.destroy(this.sceneTarget.frameBuffer)
@@ -182,6 +191,21 @@ export class TargetManager {
       frameBuffer: compositeBuffer
     }
     this.areRenderTargetsPrepared = true
+  }
+
+  getFadeTarget(): RenderTarget {
+    if (!this.fadeTarget) {
+      // The composite samples scene depth, so only attach it when drawing over the resolved sky.
+      const { buffers } = this.context.backend
+      const frameBuffer = buffers.create('frameBuffer')
+
+      buffers.attach(frameBuffer, this.linearSceneTexture, 0x8ce0)
+      buffers.attach(frameBuffer, this.depthTexture, 0x8d00)
+
+      this.fadeTarget = { ...this.linearSceneTarget, frameBuffer }
+    }
+
+    return this.fadeTarget
   }
 
   captureTransmissionDepth(target: RenderTarget): void {
