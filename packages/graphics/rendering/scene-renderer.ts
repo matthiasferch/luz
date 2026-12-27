@@ -846,7 +846,7 @@ export class SceneRenderer {
               areShadowsEnabled: areShadowsEnabled,
               isScreenOcclusionEnabled: false,
               isSubsurfaceLightingEnabled: this.renderingSettings.lighting.isSubsurfaceLightingEnabled,
-              isEmissionSuppressed: false,
+              isEmissionSuppressed: true,
               isFrontFaceReversed: true,
               shadowGrain: this.renderingSettings.shadows.grain,
               clipPlane: reflectionClipPlane,
@@ -944,7 +944,6 @@ export class SceneRenderer {
       batch.uniforms = {
         ...(batch.uniforms ?? {}),
         transmissionSurfaceTexture: resources.texture,
-        isEmissionSuppressed: true,
 
         // The AO buffer contains opaque receiver depth. Sampling it while
         // compiling a transmissive layer would shade that layer with whatever
@@ -1007,7 +1006,9 @@ export class SceneRenderer {
       areShadowsEnabled: areShadowsEnabled,
       isScreenOcclusionEnabled: !isDebugViewActive && isAmbientOcclusionEnabled,
       isSubsurfaceLightingEnabled: this.renderingSettings.lighting.isSubsurfaceLightingEnabled,
-      isEmissionSuppressed: false,
+
+      // Ambient already includes emission. Adding it per light would reveal each light's scissor rectangle.
+      isEmissionSuppressed: true,
       isFrontFaceReversed: false,
       shadowGrain: this.renderingSettings.shadows.grain,
       clipPlane: emptyVector,

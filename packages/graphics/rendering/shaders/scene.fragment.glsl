@@ -16,6 +16,7 @@ in float v_clipDistance;
 
 uniform bool areShadowsEnabled;
 uniform bool isSubsurfaceLightingEnabled;
+uniform bool isEmissionSuppressed;
 
 uniform sampler2D depthTexture;
 uniform highp sampler2D shadowTexture;
@@ -98,7 +99,7 @@ void main() {
     color += glossy.weight * specular * normalLightDot;
   }
 
-  vec3 emissive = materialSample.emission;
+  vec3 emissive = isEmissionSuppressed ? vec3(0.0) : materialSample.emission;
 
   if (isMaterialAlphaMasked && materialSample.alpha < materialAlphaCutoff) {
     discard;

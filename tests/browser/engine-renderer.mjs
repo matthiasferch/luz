@@ -203,6 +203,74 @@ try {
   renderer.setRenderingSetting('bloom', 'isEnabled', false)
 
   const idleEmission = readEmission()
+  const lamp = new Entity()
+  const pointLight = new Light()
+
+  lamp.translation.z = -2
+  pointLight.lightType = 'point'
+  pointLight.range = 0.45
+  pointLight.intensity = 0
+  lamp.components.light = pointLight
+  scene.entities.lamp = lamp
+
+  scene.update(0)
+  assertCondition(Math.abs(readEmission() - idleEmission) <= 1, 'An idle point light leaves emission unchanged')
+
+  pointLight.intensity = 3
+
+  scene.update(0)
+  assertCondition(
+    Math.abs(readEmission() - idleEmission) <= 1,
+    'An emissive surface inside the light scissor but outside its range stays unchanged'
+  )
+
+  delete scene.entities.lamp
+
+  light.isVisible = false
+
+  scene.update(0)
+  assertCondition(Math.abs(readEmission() - idleEmission) <= 1, 'Emission is independent of directional lights')
+
+  light.isVisible = true
+
+  const plume = new Entity()
+  const plumeDocument = structuredClone(model.serialize())
+  const plumeMaterial = plumeDocument.materials.rim
+
+  plumeMaterial.alphaMode = 'blend'
+  plumeMaterial.graph.outputs.alpha = { value: 0.4 }
+  plumeMaterial.graph.outputs.emissionColor = { value: [0, 0.2, 0, 1] }
+  plume.translation.z = 0.25
+  plume.components.model = await Model.deserialize(plumeDocument)
+  scene.entities.plume = plume
+
+  scene.update(0)
+
+  await resources.prepareScene(scene)
+
+  const coveredEmission = readEmission()
+  const greenChannel = (32 * 64 + 32) * 4 + 1
+  const plumeEmission = unlitPixels[greenChannel]
+
+  assertCondition(coveredEmission < idleEmission && plumeEmission > 0, 'The translucent plume covers the surface')
+
+  scene.entities.lamp = lamp
+
+  scene.update(0)
+  assertCondition(
+    Math.abs(readEmission() - coveredEmission) <= 1 && Math.abs(unlitPixels[greenChannel] - plumeEmission) <= 1,
+    'Additional lights outside range preserve transparent opacity and emission'
+  )
+
+  pointLight.range = 2
+
+  scene.update(0)
+  assertCondition(readEmission() > coveredEmission + 10, 'A nearby light still illuminates the plume and surface')
+
+  delete scene.entities.lamp
+  delete scene.entities.plume
+
+  scene.update(0)
 
   const makeCharcoal = async (contourWidth, smudgeStrength = 0, glowStrength = 0, sparkleStrength = 0) => {
     const document = model.serialize()

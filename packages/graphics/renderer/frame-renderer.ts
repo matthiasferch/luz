@@ -404,16 +404,20 @@ export class FrameRenderer {
     }
 
     if (transparentPipeline && transparentQueue) {
-      for (const lightBatch of lightBatches) {
+      const additiveOverride = mergeOverrides('transparent', { blendMode: 'additive' })
+
+      for (const [index, lightBatch] of lightBatches.entries()) {
         if (transparentAlphaBatches.length > 0 || transparentAdditiveBatches.length > 0) {
           renderShadows(lightBatch)
         }
 
+        // Opacity and emission cover the full mesh once, even when the first light has a small scissor.
+        const isAdditionalLight = index > 0
         const transparentContext: StageContext = {
           camera: frameContext.camera,
           light: lightBatch.light,
-          uniforms: resolveShadowUniforms(lightBatch),
-          scissor: lightBatch.scissor
+          uniforms: { ...resolveShadowUniforms(lightBatch), isEmissionSuppressed: isAdditionalLight },
+          scissor: isAdditionalLight ? lightBatch.scissor : undefined
         }
 
         transparentQueue.batches.length = 0
@@ -426,7 +430,8 @@ export class FrameRenderer {
           transparentPipeline,
           transparentContext,
           frameContext,
-          pipelineOverrides
+          pipelineOverrides,
+          isAdditionalLight ? additiveOverride : undefined
         )
 
         if (transparentAdditiveBatches.length > 0) {
@@ -434,9 +439,6 @@ export class FrameRenderer {
 
           enqueueBatches(transparentQueue, transparentAdditiveBatches)
           transparentQueue.sortBackToFront()
-
-          const additiveOverride = mergeOverrides('transparent', { blendMode: 'additive' })
-
           this.renderStage(
             'transparent',
             transparentQueue,
