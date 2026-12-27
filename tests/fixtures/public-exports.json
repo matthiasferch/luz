@@ -185,6 +185,7 @@
   "Plane: value",
   "Playback: type",
   "PlaybackController: type",
+  "PlaybackEvents: value",
   "PlaybackMode: type",
   "PlaybackState: type",
   "PlaybackView: type",

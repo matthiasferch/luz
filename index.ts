@@ -114,6 +114,7 @@ export {
   Entity,
   Frustum,
   Light,
+  PlaybackEvents,
   Pose,
   Projector,
   Reflector,

@@ -504,6 +504,21 @@ with tempfile.TemporaryDirectory() as directory:
     assert_invalid(lambda: exporter.build_signal_reference(actuator.source, paths), 'mechanic with outputs')
     actuator.source.mechanic = 'motion'
     actuator.source.output = 'transition'
+    playback = lift.luz_mechanisms.add()
+    playback.name = 'playback'
+    playback.type = 'sensor'
+    playback.subtype = 'animation'
+    host = dict(node, components={**node['components'], **components})
+    assert_invalid(lambda: exporter.build_mechanisms(lift, paths, host), 'needs an animation name')
+    playback.animation_name = 'Rise'
+    actuator.source.mechanic = 'playback'
+    for output in ('started', 'playing', 'completed', 'looped'):
+        actuator.source.output = output
+        settings = exporter.build_mechanisms(lift, paths, host)
+        assert settings['spin']['settings']['source'] == dict(entityPath='Lift', mechanic='playback', output=output)
+        assert settings['playback']['settings'] == dict(type='sensor', subtype='animation', animation='Rise')
+    playback.animation_target = 'model'
+    assert exporter.build_mechanisms(lift, paths, host)['playback']['settings']['model'] == lift.data.name
     filename = str(Path(directory) / 'mechanics.blend')
     bpy.ops.wm.save_as_mainfile(filepath=filename)
     bpy.ops.wm.open_mainfile(filepath=filename)
@@ -536,7 +551,9 @@ with tempfile.TemporaryDirectory() as directory:
     assert restored_lift.luz_mechanisms['notice'].message_text == 'Exit reached'
     assert restored_lift.luz_mechanisms['notice'].message_title == 'Complete'
     assert restored_lift.luz_sounds['motor'].clip.packed_file
-    assert restored_lift.luz_mechanisms['spin'].source.output == 'transition'
+    assert restored_lift.luz_mechanisms['spin'].source.output == 'looped'
+    assert restored_lift.luz_mechanisms['playback'].animation_name == 'Rise'
+    assert restored_lift.luz_mechanisms['playback'].animation_target == 'model'
     assert restored_motion.activation_duration == 2
     assert restored_motion.easing == 'easeInOut'
     assert restored_glow.override_active_base_color and list(restored_glow.active_base_color) == [0.25, 0.5, 0]

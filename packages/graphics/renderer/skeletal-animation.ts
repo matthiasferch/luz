@@ -1,5 +1,5 @@
 import { PlaybackMode } from '@luz/formats'
-import type { PlaybackState } from '@luz/core'
+import { PlaybackEvents, type PlaybackState } from '@luz/core'
 import { Register, Serialize, Serializable, readDefinition } from '@luz/serialization'
 import { ScaleKeyframe, RotationKeyframe, TranslationKeyframe } from './keyframe'
 
@@ -33,6 +33,8 @@ export class SkeletalAnimation extends Serializable {
 
   @Serialize()
   readonly isAutoplayEnabled: boolean = false
+
+  readonly events = new PlaybackEvents()
 
   time: number = 0.0
   weight: number = 1.0
@@ -155,6 +157,10 @@ export class SkeletalAnimation extends Serializable {
     }
 
     if (this.state === 'playing') {
+      if (this.weight > 0) {
+        this.events.advance(this.time, this.time + deltaTime, this.duration, this.playbackMode)
+      }
+
       this.time += deltaTime
 
       if (this.playbackMode === 'loop') {

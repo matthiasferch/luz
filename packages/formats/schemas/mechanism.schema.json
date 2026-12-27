@@ -19,7 +19,21 @@
         "output": {
           "type": "string",
           "anyOf": [
-            { "enum": ["active", "inactive", "transition", "aligned", "crossing", "step", "atTarget", "completed"] },
+            {
+              "enum": [
+                "active",
+                "inactive",
+                "transition",
+                "aligned",
+                "crossing",
+                "step",
+                "atTarget",
+                "completed",
+                "started",
+                "playing",
+                "looped"
+              ]
+            },
             { "pattern": "^(step|target):.+$" }
           ]
         }
@@ -299,6 +313,17 @@
               "minimum": 0,
               "default": 0
             }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "subtype", "animation"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "sensor" },
+            "subtype": { "const": "animation" },
+            "animation": { "type": "string", "pattern": "\\S" },
+            "model": { "type": "string", "pattern": "\\S" }
           }
         },
         {

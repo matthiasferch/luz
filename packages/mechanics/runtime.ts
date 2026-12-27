@@ -1,3 +1,4 @@
+import { AnimationSensor } from './animation-sensor'
 import { Magnet } from './magnet'
 import { TargetMotion } from './target-motion'
 import { Sequence } from './sequence'
@@ -157,6 +158,8 @@ interface Binding {
   isDesired: boolean
   weight: number
   sensor?: SensorEvaluation
+  animation?: AnimationSensor
+  pulseCount?: number
   impactBody?: Body
   magnet?: Magnet
   sequence?: Sequence
@@ -250,6 +253,10 @@ function getOutputs(settings: MechanismSettings): SignalReference['output'][] {
     return []
   }
 
+  if (settings.subtype === 'animation') {
+    return ['started', 'playing', 'completed', 'looped']
+  }
+
   if (settings.subtype === 'magnet') {
     return ['active', 'inactive']
   }
@@ -287,6 +294,8 @@ export class MechanicsRuntime {
   private hasStarted = false
 
   private readonly audioBindings: Binding[] = []
+  private readonly animations: AnimationSensor[] = []
+  private readonly localSources = new Map<SignalReference, string>()
 
   private bindings: Binding[] = []
 
@@ -441,6 +450,10 @@ export class MechanicsRuntime {
   private getOutput(reference: SignalReference): boolean {
     const binding = this.resolveSignal(reference)
 
+    if (binding.animation) {
+      return binding.animation.read(reference.output)
+    }
+
     if (reference.output === 'aligned') {
       return binding.crossing!.isAligned
     }
@@ -569,7 +582,12 @@ export class MechanicsRuntime {
       } else if (settings.type === 'actuator' && settings.source !== 'sceneStart') {
         const isActive = this.getOutput(settings.source)
 
-        inspection.inputs = [{ reference: { ...settings.source }, isActive }]
+        const reference = {
+          ...settings.source,
+          entityPath: this.localSources.get(settings.source) ?? settings.source.entityPath
+        }
+
+        inspection.inputs = [{ reference, isActive }]
 
         if (settings.type === 'actuator' && settings.subtype === 'transform') {
           const activePosition = Vector3.add(binding.initialPosition, new Vector3(settings.offset))
@@ -590,7 +608,7 @@ export class MechanicsRuntime {
         }
       }
 
-      if (settings.type === 'sensor' || settings.subtype === 'signal') {
+      if ((settings.type === 'sensor' && settings.subtype !== 'animation') || settings.subtype === 'signal') {
         const isLatched = settings.subtype === 'signal' && settings.isLatched && binding.isActive
         const delay =
           settings.subtype === 'impact' || settings.subtype === 'receiver'
@@ -651,7 +669,10 @@ export class MechanicsRuntime {
           name,
           output,
           isActive,
-          isDesired: settings.type === 'sensor' || settings.subtype === 'signal' ? binding.isDesired : isActive,
+          isDesired:
+            (settings.type === 'sensor' && !binding.animation) || settings.subtype === 'signal'
+              ? binding.isDesired
+              : isActive,
           isLatched: settings.subtype === 'signal' && settings.isLatched && isActive
         }
       })
@@ -661,7 +682,8 @@ export class MechanicsRuntime {
   }
 
   private resolveSignal(reference: SignalReference): Binding {
-    const binding = this.signalBindings.get(reference.entityPath)?.get(reference.mechanic)
+    const path = this.localSources.get(reference) ?? reference.entityPath
+    const binding = this.signalBindings.get(path)?.get(reference.mechanic)
 
     if (!binding || !binding.outputs.includes(reference.output)) {
       throw new Error(`Missing ${reference.output} output: ${reference.entityPath}/${reference.mechanic}`)
@@ -796,6 +818,9 @@ export class MechanicsRuntime {
     this.outputs = outputs
     this.signalOrder = []
     this.audioBindings.length = 0
+    this.animations.length = 0
+
+    this.localSources.clear()
 
     // Only shared objects retain identity across sets. A reused path alone is insufficient.
     const retained = new Map(previous?.bindings.map((binding) => [binding.settings, binding]))
@@ -817,6 +842,7 @@ export class MechanicsRuntime {
           settings.type === 'crossing' ||
           settings.type === 'path' ||
           settings.subtype === 'impact' ||
+          settings.subtype === 'animation' ||
           settings.subtype === 'magnet' ||
           settings.subtype === 'sequence' ||
           (settings.subtype === 'transform' && !Object.values(entity.components).some(isBody)) ||
@@ -931,6 +957,10 @@ export class MechanicsRuntime {
       }
 
       if (settings.type === 'actuator' && settings.source !== 'sceneStart') {
+        if (settings.source?.entityPath === '.') {
+          this.localSources.set(settings.source, path)
+        }
+
         if (settings.subtype === 'magnet') {
           const cargo = settings.acceptedPaths.map((target) => {
             const item = this.entities.get(target)
@@ -997,6 +1027,23 @@ export class MechanicsRuntime {
             throw new Error(`Light actuator '${path}' requires a light`)
           }
         }
+      }
+
+      if (settings.subtype === 'animation') {
+        const owner = settings.model === undefined ? entity : entity.components[settings.model]
+        const playback = owner?.animationMixer?.animations[settings.animation]
+
+        if (!playback) {
+          throw new Error(
+            `Animation sensor '${path}/${binding.name}' requires animation '${settings.animation}' on '${settings.model ?? path}'`
+          )
+        }
+
+        if (binding.animation?.playback !== playback) {
+          binding.animation = new AnimationSensor(playback)
+        }
+
+        this.animations.push(binding.animation)
       }
 
       if (settings.subtype === 'impact') {
@@ -1143,6 +1190,7 @@ export class MechanicsRuntime {
       binding.sensor = undefined
       binding.weight = 0
 
+      binding.animation?.reset()
       binding.magnet?.reset()
       binding.sequence?.reset()
       binding.motion?.reset()
@@ -1371,8 +1419,14 @@ export class MechanicsRuntime {
     }
 
     const isActive = this.getOutput(settings.source)
+    const pulseCount = this.resolveSignal(settings.source).animation?.getPulseCount(settings.source.output)
 
-    if (reason !== 'signal' || binding.isActive !== isActive) {
+    // Consecutive pulses can arrive without an intervening inactive tick.
+    const isRetriggered = isActive && settings.playback === 'onActivate' && pulseCount !== binding.pulseCount
+
+    binding.pulseCount = pulseCount
+
+    if (reason !== 'signal' || binding.isActive !== isActive || isRetriggered) {
       binding.isActive = isActive
 
       this.onAudioChange?.(settings, isActive, reason)
@@ -2014,6 +2068,27 @@ export class MechanicsRuntime {
     }
   }
 
+  // Deliver variable-step model events immediately. Only consume pulses here when fixed ticks are disabled.
+  synchronizeAnimations(isPhysicsEnabled: boolean): void {
+    if (!this.animations.length) {
+      return
+    }
+
+    if (!isPhysicsEnabled) {
+      for (const animation of this.animations) {
+        animation.sample()
+      }
+    }
+
+    for (const binding of this.audioBindings) {
+      const { settings } = binding
+
+      if (settings.subtype === 'audio' && this.resolveSignal(settings.source).animation) {
+        this.updateAudio(binding, 'signal')
+      }
+    }
+  }
+
   update(deltaTime: number): void {
     if (!Number.isFinite(deltaTime) || deltaTime < 0) {
       throw new Error('Mechanics delta time must be finite and nonnegative')
@@ -2038,7 +2113,9 @@ export class MechanicsRuntime {
     for (const binding of this.bindings) {
       const settings = binding.settings
 
-      if (binding.walk) {
+      if (binding.animation) {
+        binding.animation.sample()
+      } else if (binding.walk) {
         binding.walk.advance(deltaTime)
 
         binding.isActive = binding.walk.isComplete

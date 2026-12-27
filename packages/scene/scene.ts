@@ -698,6 +698,7 @@ export class Scene extends Serializable {
     this.previousPhysicsPoses.clear()
     this.updateTransforms()
     this.updateComponents(this.collectEntities(), 0)
+    this.mechanics.synchronizeAnimations(false)
   }
 
   stepSimulation(): void {
@@ -864,6 +865,7 @@ export class Scene extends Serializable {
 
     this.updateTransforms()
     this.updateComponents(sceneEntities, deltaTime)
+    this.mechanics.synchronizeAnimations(isPhysicsEnabled)
   }
 
   private applyGravity(bodies: Body[]) {

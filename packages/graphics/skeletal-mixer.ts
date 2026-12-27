@@ -35,6 +35,8 @@ export class SkeletalMixer implements PlaybackController {
           return clip.duration
         },
 
+        events: clip.events,
+
         get time(): number {
           return clip.time
         },
@@ -90,6 +92,8 @@ export class SkeletalMixer implements PlaybackController {
 
     for (const animation of activeClips) {
       if (hasFinished) {
+        animation.events.restart()
+
         animation.time = 0
       }
 
@@ -180,6 +184,8 @@ export class SkeletalMixer implements PlaybackController {
       const start = activeWeight > 0 && animation.state !== 'stopped' ? animation.weight / activeWeight : 0
 
       if (target > 0 && (isRestartEnabled || animation.state === 'stopped')) {
+        animation.events.restart()
+
         animation.time = 0
         animation.state = 'playing'
       }

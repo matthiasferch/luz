@@ -3539,9 +3539,17 @@ class EntityHierarchyExporter:
             if any('walkAction' in item['settings'] for item in mechanisms.values()):
                 if not self.bake_animation or self.animation_source != 'actions':
                     raise RuntimeError(f"Walker '{obj.name}' requires Export animation with Action clips")
-            if mechanisms and (standalone or collection_source):
-                raise RuntimeError('Mechanics require a whole-scene export; collection instances are not supported')
             for name, mechanism in mechanisms.items():
+                settings = mechanism['settings']
+                if settings['subtype'] == 'animation':
+                    if not self.bake_animation:
+                        raise RuntimeError(f"Animation sensor '{obj.name}/{name}' requires Export animation")
+                elif standalone or collection_source:
+                    if settings['subtype'] != 'audio' or obj.luz_mechanisms[name].source.source != obj:
+                        raise RuntimeError(
+                            'Mechanics require a whole-scene export except local animation sensors and audio'
+                        )
+                    settings['source']['entityPath'] = '.'
                 node['components'][name] = mechanism
         for obj, node, constraint in tracking_cameras:
             if constraint.target in paths and constraint.target not in scoped_paths[scopes.get(obj)]:
@@ -3603,12 +3611,21 @@ class EntityHierarchyExporter:
                 scene = self.context.scene
                 self.bake_actions(scene.render.fps / scene.render.fps_base)
                 self.bake_object_actions(scene.render.fps / scene.render.fps_base)
+            skeletal_clips = {skeleton.obj: data.get('animations', {}) for skeleton, data in self.skeletons}
             for obj, _, _, node, _ in self.animation_nodes:
                 clips = {
                     name: component
                     for name, component in node['components'].items()
                     if isinstance(component, dict) and component.get('type') == 'animation'
                 }
+                for sensor in getattr(obj, 'luz_mechanisms', ()):
+                    if sensor.subtype != 'animation' or sensor.name not in node['components']:
+                        continue
+                    available = clips if sensor.animation_target == 'object' else skeletal_clips.get(obj, {})
+                    if sensor.animation_name not in available:
+                        raise RuntimeError(
+                            f"Animation sensor '{obj.name}/{sensor.name}' references missing animation '{sensor.animation_name}'"
+                        )
                 if clips:
                     self.configure_playback(obj, clips, len(clips) == 1)
             for skeleton, data in self.skeletons:
@@ -4479,6 +4496,7 @@ def build_mechanisms(obj, paths, node):
             'message',
             'set',
             'impact',
+            'animation',
         ):
             continue
         x, y, z = node['rotation'][:3]
@@ -4645,6 +4663,14 @@ def build_mechanisms(obj, paths, node):
                 movementAxes=settings.movement_axes,
                 snapStep=settings.snap_step,
             )
+        elif behavior_subtype == 'animation':
+            if not settings.animation_name.strip():
+                raise RuntimeError(f"Animation sensor '{obj.name}/{name}' needs an animation name")
+            behavior['animation'] = settings.animation_name
+            if settings.animation_target == 'model':
+                if obj.type != 'MESH':
+                    raise RuntimeError(f"Animation sensor '{obj.name}/{name}' requires a mesh for a model animation")
+                behavior['model'] = obj.data.name
         elif behavior_subtype == 'impact':
             if not obj.rigid_body or obj.rigid_body.type != 'ACTIVE' or obj.rigid_body.kinematic:
                 raise RuntimeError(f"Impact sensor '{obj.name}' requires a dynamic rigid body")
@@ -4836,6 +4862,7 @@ MECHANISM_SUBTYPES = {
         ('presence', 'Presence', 'Detect accepted objects in a box and emit an active signal', 2),
         ('receiver', 'Receiver', 'Detect a beam hitting the front of a circular aperture', 15),
         ('impact', 'Impact', 'Pulse when this dynamic body hits another surface', 10),
+        ('animation', 'Animation', 'Observe playback of a transform or skeletal animation', 22),
     ],
     'condition': [
         ('signal', 'Signal', 'Combine, delay, invert, or latch signals', 3),
@@ -4907,7 +4934,17 @@ CROSSING_OUTPUTS = [
 ]
 
 
+ANIMATION_OUTPUTS = [
+    ('started', 'Started', 'Playback starts or restarts', 9),
+    ('playing', 'Playing', 'Animation is playing', 10),
+    ('completed', 'Completed', 'A one-shot animation reaches the end', 7),
+    ('looped', 'Looped', 'A looping animation wraps around', 11),
+]
+
+
 def signal_outputs(item):
+    if item.subtype == 'animation':
+        return ANIMATION_OUTPUTS
     if item.type == 'crossing':
         return CROSSING_OUTPUTS
     if item.subtype == 'walk':
@@ -5336,6 +5373,14 @@ class LuzMechanicsSettings(PropertyGroup):
     name: StringProperty(name='Mechanic name', default='mechanic')
     type: EnumProperty(name='Type', items=MECHANISM_TYPES, update=update_mechanism_type)
     subtype: EnumProperty(name='Subtype', items=get_mechanism_subtypes, update=redraw_mechanic_views)
+    animation_target: EnumProperty(
+        name='Target',
+        items=[
+            ('object', 'Object', 'Transform animation on this object'),
+            ('model', 'Model', 'Skeletal animation on this mesh'),
+        ],
+    )
+    animation_name: StringProperty(name='Animation', description='Name of the exported clip on this object or model')
     sound: StringProperty(name='Sound')
     playback: EnumProperty(
         name='Playback',
@@ -5826,6 +5871,9 @@ class OBJECT_PT_luz_mechanics(Panel):
                 box.prop(settings, 'touch_radius')
                 box.prop(settings, 'movement_axes')
                 box.prop(settings, 'snap_step')
+            elif behavior_subtype == 'animation':
+                box.prop(settings, 'animation_target')
+                box.prop(settings, 'animation_name')
             elif behavior_subtype == 'impact':
                 box.prop(settings, 'minimum_speed')
                 box.prop(settings, 'cooldown')

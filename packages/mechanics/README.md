@@ -25,6 +25,7 @@ transient and do not serialize.
 | `OpticMechanic` / `optic` + `splitter`          | Sends a hit into two authored local directions.                                                                             |
 | `SensorMechanic` / `sensor` + `receiver`        | Emits `active` while any beam reaches the front of the aperture.                                                            |
 | `SensorMechanic` / `sensor` + `presence`        | Owns a box volume and counts accepted bodies using center, foot-point, overlap, or containment tests. Emits `active`.       |
+| `SensorMechanic` / `sensor` + `animation`       | Reports `started`, `playing`, `completed` and `looped` for one transform or skeletal clip.                                  |
 | `SensorMechanic` / `sensor` + `impact`          | Pulses `active` for one step when a dynamic body hits a surface at or above `minimumSpeed` (m/s). `cooldown` is in seconds. |
 | `ConditionMechanic` / `condition` + `signal`    | ALL, ANY, or NOT of referenced signals, with activation/release delays and optional latch until reset. Emits `active`.      |
 | `SequenceCondition` / `condition` + `sequence`  | Publishes a named step and schedules one ordered transition per tick.                                                       |
@@ -112,6 +113,17 @@ The first rising edge in a tick wins. Instant transitions are the default. A fad
 For manual navigation, await `scene.activateSet(key)`, `scene.resetSet()` or `scene.restart()`. The last one also resets shared simulation state. Use `scene.subscribeToSets(listener)` to refresh camera and object references after a switch. The returned function removes the listener. Use `onPrepareSet(content, candidate)` for GPU uploads and camera checks, `onReleaseSet(content)` for releasing outgoing resources and `onSetError` for actuator failures. Failed preparation keeps the current set playable. Manual calls reject on failure.
 
 ## Signal outputs
+
+An **Animation** sensor observes one clip on its own entity. Set `animation` to a transform clip name or add `model` to select a skeletal clip on a named model component. The sensor works on nested objects. Binding fails if the clip is missing.
+
+- `started` pulses on the first positive advance after autoplay, play or restart. Resuming partway through a clip and scrubbing do not fire it.
+- `playing` stays high while the clip is playing, including across loop boundaries. It goes low on pause, stop or one-shot completion.
+- `completed` pulses when a one-shot reaches its end through playback.
+- `looped` pulses when a looping clip wraps. A wrap does not also emit `started`.
+
+Use these outputs in conditions, scene signals and actuators. Connect `started` to an Audio actuator with `onActivate` for an ignition cue, or `playing` to `whileActive` for a continuous motor. The sound component only stores the clip and playback properties. Direct audio connections respond in the frame that advances the clip, including during `scene.update(deltaTime, false)`. Other mechanics run on fixed simulation ticks.
+
+A single-source actuator can use `entityPath: '.'` to reference a mechanic on its own entity. Blender uses this form for local animation and audio connections in reusable entities so each instance can have its own root name. Use an explicit entity path for scene signals.
 
 A drag interaction emits `active` from pickup until release, including while the object is stationary. Transform, light and material actuators expose three mutually exclusive outputs. `inactive` means the original endpoint, `transition` means between endpoints in either direction, and `active` means the fully activated endpoint. An instantaneous switch skips `transition`. Audio and set actuators have no outputs.
 

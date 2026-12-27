@@ -1,5 +1,11 @@
 import type { PlaybackMode } from '@luz/formats'
-import type { MixOptions, PlaybackController, PlaybackState, PlaybackView } from './playback-controller'
+import {
+  PlaybackEvents,
+  type MixOptions,
+  type PlaybackController,
+  type PlaybackState,
+  type PlaybackView
+} from './playback-controller'
 import type { AnimationTransition } from './animation-transition'
 import type { TransformAnimation } from './components/transform-animation'
 import { Pose } from './pose'
@@ -10,6 +16,7 @@ export interface Playback extends PlaybackView {
 }
 
 interface MutablePlayback extends Playback {
+  events: PlaybackEvents
   time: number
   weight: number
   playbackMode: PlaybackMode
@@ -78,6 +85,7 @@ export class AnimationMixer implements PlaybackController {
               : 'playing'
           },
           animation,
+          events: new PlaybackEvents(),
           time: 0,
           weight: animation.isAutoplayEnabled ? 1 : 0,
           playbackMode: animation.playback
@@ -112,6 +120,8 @@ export class AnimationMixer implements PlaybackController {
     this.transition = undefined
 
     for (const entry of Object.values(this.playbacks)) {
+      entry.events.restart()
+
       entry.time = 0
       entry.weight = entry.animation.isAutoplayEnabled ? 1 : 0
       entry.playbackMode = entry.animation.playback
@@ -129,6 +139,8 @@ export class AnimationMixer implements PlaybackController {
 
     if (activeAnimations.length && activeAnimations.every((entry) => entry.time >= entry.animation.duration)) {
       for (const entry of activeAnimations) {
+        entry.events.restart()
+
         entry.time = 0
       }
     }
@@ -229,6 +241,8 @@ export class AnimationMixer implements PlaybackController {
       const target = (weights[name] ?? 0) / totalWeight
 
       if (target > 0 && (isRestartEnabled || entry.weight === 0)) {
+        entry.events.restart()
+
         entry.time = 0
       }
 
@@ -275,6 +289,8 @@ export class AnimationMixer implements PlaybackController {
       for (const [name, entry] of Object.entries(this.playbacks)) {
         if (entry.weight > 0 || (this.transition?.weights[name]?.target ?? 0) > 0) {
           const time = entry.time + deltaTime * this.playbackSpeed
+
+          entry.events.advance(entry.time, time, entry.animation.duration, entry.playbackMode)
 
           entry.time =
             entry.playbackMode === 'loop' ? time % entry.animation.duration : Math.min(time, entry.animation.duration)

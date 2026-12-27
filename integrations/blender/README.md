@@ -115,6 +115,10 @@ Enable **Export animation** in the export dialog, then choose an **Animation Sou
 - **Timeline:** Export the animation over the scene's frame range.
 - **Action clips:** Export separate clips from assigned actions and actions in NLA tracks.
 
+To trigger sound from an animation, add **Object Properties → luz Mechanics → Sensor → Animation** to the animated object. Choose **Object** for a transform clip or **Model** for a skeletal clip on the mesh. Enter the exported clip name. Enable **Export animation** so the exporter can check the target.
+
+Add a clip under **luz Sounds** and an **Actuator → Audio** on the same object. Select the sound and connect the Animation sensor. Choose **Started** with **On Activate** for individual shots or **Playing** with **While Active** for a looping motor. **Completed** fires at the end of a one-shot and **Looped** fires when a clip wraps. These local connections also export with a reusable entity.
+
 For **Interaction · Walk**, add the mechanic to the skinned mesh and select **Walk action**. You can also assign **Idle action**, **Ascend action** and **Descend action**. The choices come from the mesh's armature. Keep each clip assigned or in an NLA track and export with **Action clips**. Each moving action should cover two steps in place. For stairs, enable **Align to steps** and place one path point at the center of each tread.
 
 Enable **Animate in place** to remove horizontal travel, for example for a walking

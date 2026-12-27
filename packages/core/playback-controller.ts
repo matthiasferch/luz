@@ -4,10 +4,42 @@ export type PlaybackState = 'playing' | 'paused' | 'stopped'
 
 export interface PlaybackView {
   readonly duration: number
+  readonly events: Readonly<Pick<PlaybackEvents, 'started' | 'looped' | 'completed'>>
   readonly time: number
   readonly weight: number
   readonly playbackMode: PlaybackMode
   readonly state: PlaybackState
+}
+
+// Monotonic counters let independent observers sample even short clips between updates.
+export class PlaybackEvents {
+  started = 0
+  looped = 0
+  completed = 0
+
+  private isStartPending = true
+
+  restart(): void {
+    this.isStartPending = true
+  }
+
+  advance(time: number, nextTime: number, duration: number, mode: PlaybackMode): void {
+    if (nextTime <= time) {
+      return
+    }
+
+    if (this.isStartPending && time === 0) {
+      this.started++
+    }
+
+    this.isStartPending = false
+
+    if (mode === 'loop') {
+      this.looped += Math.floor(nextTime / duration) - Math.floor(time / duration)
+    } else if (time < duration && nextTime >= duration) {
+      this.completed++
+    }
+  }
 }
 
 export interface MixOptions {

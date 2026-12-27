@@ -12,9 +12,19 @@ export function validateSignalReference(value: unknown): asserts value is Signal
     typeof reference.mechanic !== 'string' ||
     !reference.mechanic ||
     typeof reference.output !== 'string' ||
-    (!['active', 'inactive', 'transition', 'aligned', 'crossing', 'step', 'atTarget', 'completed'].includes(
-      reference.output
-    ) &&
+    (![
+      'active',
+      'inactive',
+      'transition',
+      'aligned',
+      'crossing',
+      'step',
+      'atTarget',
+      'completed',
+      'started',
+      'playing',
+      'looped'
+    ].includes(reference.output) &&
       !/^(step|target):.+$/.test(reference.output)) ||
     Object.keys(reference).some((key) => !['entityPath', 'mechanic', 'output'].includes(key))
   ) {
@@ -343,7 +353,19 @@ export function validateMechanismSettings(value: unknown): asserts value is Mech
 
       break
     case 'sensor': {
-      requireChoice('subtype', ['presence', 'impact', 'receiver'])
+      requireChoice('subtype', ['presence', 'impact', 'receiver', 'animation'])
+
+      if (data.subtype === 'animation') {
+        for (const key of ['animation', ...('model' in data ? ['model'] : [])]) {
+          fields.add(key)
+
+          if (typeof data[key] !== 'string' || !data[key].trim()) {
+            throw new Error('Invalid animation sensor ' + key)
+          }
+        }
+
+        break
+      }
 
       if (data.subtype === 'receiver') {
         requireVector('offset', 3)

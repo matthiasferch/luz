@@ -12,6 +12,9 @@ export interface SignalReference {
     | 'step'
     | 'atTarget'
     | 'completed'
+    | 'started'
+    | 'playing'
+    | 'looped'
     | `step:${string}`
     | `target:${string}`
 }
@@ -147,7 +150,14 @@ interface DragInteraction {
   snapStep?: number
 }
 
-export type SensorMechanic = PresenceSensor | ImpactSensor | ReceiverSensor
+export type SensorMechanic = PresenceSensor | ImpactSensor | ReceiverSensor | AnimationSensor
+
+interface AnimationSensor {
+  type: 'sensor'
+  subtype: 'animation'
+  animation: string
+  model?: string
+}
 
 interface ImpactSensor {
   type: 'sensor'
