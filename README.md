@@ -43,10 +43,11 @@ Open [luz studio](https://studio.luzjs.dev/) to preview a Blender export or expl
 
 ## Development checks
 
-Maintain the math classes in `tsm`. To pick up changes, update the commit in
-[`packages/math/package.json`](packages/math/package.json), run `npm install` at the
-repository root and include the updated lockfile. Run `npm run test:distribution`
-to verify the bundled runtime and declarations.
+Maintain the math classes in `tsm`. To update them in luz, use the prebuilt
+`.tgz` asset from a [tsm release](https://github.com/matthiasferch/tsm/releases)
+in [`packages/math/package.json`](packages/math/package.json). Run `npm install`
+at the repository root and commit the updated lockfile so npm can verify the
+download. Run `npm run test:distribution` to check the bundled runtime and declarations.
 
 For the complete source checks, install Python, PowerShell 7 (`pwsh`), and `tar`,
 then install the pinned Python formatter:

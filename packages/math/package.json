@@ -21,6 +21,6 @@
     "webpack-cli": "^7.2.3"
   },
   "dependencies": {
-    "tsm": "git+https://github.com/matthiasferch/tsm.git#5e5b2fbb357b93bed191ff088167c31635841f10"
+    "tsm": "https://github.com/matthiasferch/tsm/releases/download/v0.8.0/tsm-0.8.0.tgz"
   }
 }
