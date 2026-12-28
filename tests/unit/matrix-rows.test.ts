@@ -2,6 +2,17 @@ import { expect } from 'chai'
 import { Matrix2, Matrix3, Matrix4 } from '@luz/math'
 
 describe('Matrix rows and columns', () => {
+  it('transposes Matrix2 in place or into an independent destination', () => {
+    const source = new Matrix2([1, 2, 3, 4])
+    const destination = new Matrix2([5, 6, 7, 8])
+
+    expect(source.transpose(destination)).to.equal(destination)
+    expect([...destination]).to.deep.equal([1, 3, 2, 4])
+    expect([...source]).to.deep.equal([1, 2, 3, 4])
+    expect(source.transpose()).to.equal(source)
+    expect([...source]).to.deep.equal([1, 3, 2, 4])
+  })
+
   for (const [Matrix, dimension] of [
     [Matrix2, 2],
     [Matrix3, 3],
