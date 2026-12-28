@@ -114,6 +114,47 @@ it('publishes an environment atomically and cleans up partial GPU allocation fai
   assert.equal(backend.allocations.size, 2)
   assert.notEqual(environment.environmentDiffuseTexture, previousTextures[0])
 })
+it('fits a viewport sky on resize without replacing directional reflection sources', () => {
+  const backend = createBackend()
+  const environment = new EnvironmentManager({ backend, environmentSettings: { rotationDegrees: 0 } })
+  const source = { kind: 'hdr', data: new Uint8Array(8), width: 2, height: 1 }
+  const sources = {
+    irradiance: source,
+    radiance: source,
+    sky: source,
+    rotation: 0,
+    projection: 'viewport',
+    intensity: 0
+  }
+  const scale = (width, height) =>
+    Array.from(environment.getBackgroundUniforms({ width, height }).viewportBackgroundScale)
+
+  environment.setEnvironment(sources)
+
+  const uniforms = environment.getBackgroundUniforms({ width: 1, height: 1 })
+
+  assert.equal(uniforms.skyTexture, environment.environmentSpecularTexture)
+  assert.equal(uniforms.viewportBackgroundTexture, environment.environmentSkyTexture)
+  assert.equal(uniforms.viewportBackgroundIntensity, 0)
+  assert.deepEqual(scale(1, 1), [0.5, 1])
+  assert.deepEqual(scale(4, 1), [1, 0.5])
+  environment.setEnvironment({ ...sources, fit: 'contain' })
+  assert.deepEqual(scale(1, 1), [1, 2])
+  assert.deepEqual(scale(4, 1), [2, 1])
+  environment.setEnvironment({ ...sources, fit: 'stretch' })
+  assert.deepEqual(scale(4, 1), [1, 1])
+  assert.throws(
+    () => environment.setEnvironment({ ...sources, sky: { kind: 'ktx', container: { numberOfFaces: 6 } } }),
+    /2D sky/
+  )
+  assert.deepEqual(scale(4, 1), [1, 1])
+  environment.setEnvironment({ ...sources, projection: 'environment' })
+  assert.equal(environment.getSkyUniforms().skyTexture, environment.environmentSkyTexture)
+  assert.deepEqual(scale(4, 1), [0, 0])
+  environment.setEnvironment(null)
+  assert.deepEqual(scale(4, 1), [0, 0])
+  assert.equal(backend.allocations.size, 1)
+})
 it('validates debug drawing settings independently of editor preferences', () => {
   const settings = createDebugSettings()
 

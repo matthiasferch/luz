@@ -6,6 +6,7 @@ import shaderUniforms from './shaders/common/uniforms.glsl'
 import octahedralNormal from './shaders/utilities/octahedral-normal.glsl'
 import reconstructDepth from './shaders/utilities/reconstruct-depth.glsl'
 import reconstructNormal from './shaders/utilities/reconstruct-normal.glsl'
+import viewportBackground from './shaders/utilities/viewport-background.glsl'
 import reconstructPosition from './shaders/utilities/reconstruct-position.glsl'
 
 import calculateGammaCorrection from './shaders/effects/gamma-correction.glsl'
@@ -31,6 +32,7 @@ export const fragmentShaderHeaders = [
   reconstructDepth,
   reconstructNormal,
   reconstructPosition,
+  viewportBackground,
   octahedralNormal,
   calculateToneMapping,
   calculateGammaCorrection,

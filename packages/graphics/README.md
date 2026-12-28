@@ -40,6 +40,12 @@ irradiance, radiance, optional sky, and rotation into `Environment`. Share the
 image loader with material loading; the host owns its cache and cancellation lifecycle.
 Pass the result to `renderer.setEnvironment(sources)`; GPU replacement is atomic on
 allocation failure. `setEnvironment(null)` installs an empty environment.
+
+Set `environment.projection` to `"viewport"` to display a 2D `sky` image fixed to
+the viewport. The centered `fit` can be `"cover"` (default), `"contain"` (black
+margins), or `"stretch"`. The nonnegative `intensity` scales the image in linear
+space and defaults to 1. Lighting and reflections still use `irradiance` and
+`radiance`. Omitting `projection` retains the directional environment sky.
 `EntityLoader` resolves environment paths relative to their scene document.
 Scene documents use `EnvironmentDefinition` from formats; `Scene.environment` keeps
 those references with a required, normalized rotation. The graphics `Environment`

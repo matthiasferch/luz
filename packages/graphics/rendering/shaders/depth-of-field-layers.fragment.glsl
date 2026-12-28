@@ -119,6 +119,10 @@ vec3 sampleFullResolutionScene(vec2 textureCoordinates) {
     return scene.rgb;
   }
 
+  if (hasViewportBackground()) {
+    return sampleViewportBackground(textureCoordinates);
+  }
+
   vec3 worldFar = reconstructPosition(camera.reconstructionMatrix, textureCoordinates, 1.0).xyz;
   mat4 inverseView = camera.reconstructionMatrix * camera.projectionMatrix;
   vec3 direction = normalize(worldFar - (inverseView * vec4(0.0, 0.0, 0.0, 1.0)).xyz);

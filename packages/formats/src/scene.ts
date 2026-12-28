@@ -21,6 +21,9 @@ export interface AtmosphereDefinition {
 
 export interface EnvironmentDefinition {
   sky: string
+  projection?: 'environment' | 'viewport'
+  fit?: 'cover' | 'contain' | 'stretch'
+  intensity?: number
   radiance: string
   irradiance: string
   rotation?: number

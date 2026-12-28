@@ -71,7 +71,15 @@ through a Mapping node with Z rotation. Packed environment images are supported.
 and diffuse environment lighting. Choose **Black** to keep reflections with a black
 backdrop. **From World nodes** also understands the demos' Mix Color/Light Path
 setups for camera-black and glossy-only environments; unsupported graphs report an error.
-The image, strength and rotation remain authored in the World nodes.
+The lighting image, strength and rotation remain authored in the World nodes.
+
+For a fixed 2D background choose **Camera background → Image**, select or open an
+image and adjust **Intensity**. **Cover** crops around the center to fill the viewport,
+**Contain** shows the entire image with black margins and **Stretch** fills the view
+without preserving proportions. The exporter collects the image, including packed files.
+An image alone contributes no lighting. Add a World environment for reflections and
+diffuse lighting. **Align atmosphere to viewport** locks the optional atmospheric
+layers independently of the image.
 
 Referenced material images, including packed files and images inside material groups,
 are collected into the exported asset directory with content-based filenames.

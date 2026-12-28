@@ -11,6 +11,10 @@ uniform float knee;
 out vec4 outColor;
 
 vec3 sampleSky(vec2 textureCoordinates) {
+  if (hasViewportBackground()) {
+    return sampleViewportBackground(textureCoordinates);
+  }
+
   vec4 worldFar = reconstructPosition(camera.reconstructionMatrix, textureCoordinates, 1.0);
   mat4 inverseView = camera.reconstructionMatrix * camera.projectionMatrix;
   vec4 cameraWorld = inverseView * vec4(0.0, 0.0, 0.0, 1.0);

@@ -167,6 +167,7 @@ export class PostProcessing {
     })
     compositeQueue.sortByMaterialThenDepth()
 
+    const backgroundUniforms = this.context.environment.getBackgroundUniforms(this.context.viewport)
     const compositeStageUniforms: CompositeUniforms = {
       sceneTexture: this.context.targets.sceneTexture,
       depthTexture: this.context.targets.depthTexture,
@@ -175,15 +176,7 @@ export class PostProcessing {
       volumetricTexture: this.context.volume.volumetricLighting.texture,
       volumetricDepthTexture: this.context.volume.volumetricLighting.depthTexture,
       volumetricSceneDepthTexture: this.context.targets.transmissionDepthTexture,
-      skyTexture: this.context.environment.environmentSkyTexture ?? this.context.environment.environmentSpecularTexture,
-      ...(this.context.environment.environmentSkyCubeTexture || this.context.environment.environmentSpecularCubeTexture
-        ? {
-            skyCube: (this.context.environment.environmentSkyCubeTexture ??
-              this.context.environment.environmentSpecularCubeTexture)!,
-            isCubeSkyEnabled: true
-          }
-        : { isCubeSkyEnabled: false }),
-      environmentRotation: this.context.environment.calculateEnvironmentRotation(),
+      ...backgroundUniforms,
       elapsedTime: this.frame.elapsedTime,
       isDepthVisualized: isDepthVisualized,
       isScreenOcclusionVisualized: isScreenOcclusionVisualized,
@@ -253,17 +246,7 @@ export class PostProcessing {
         uniforms: {
           baseTexture: stabilizedSceneTexture,
           depthTexture: this.context.targets.depthTexture,
-          skyTexture:
-            this.context.environment.environmentSkyTexture ?? this.context.environment.environmentSpecularTexture,
-          skyCube:
-            this.context.environment.environmentSkyCubeTexture ??
-            this.context.environment.environmentSpecularCubeTexture ??
-            this.context.backend.defaultTexture,
-          isCubeSkyEnabled: Boolean(
-            this.context.environment.environmentSkyCubeTexture ||
-            this.context.environment.environmentSpecularCubeTexture
-          ),
-          environmentRotation: this.context.environment.calculateEnvironmentRotation(),
+          ...backgroundUniforms,
           destinationSize: new Vector2([
             this.context.bloomEffect.bloom.targets[0].width,
             this.context.bloomEffect.bloom.targets[0].height
@@ -353,18 +336,11 @@ export class PostProcessing {
           sceneTexture: stabilizedSceneTexture,
           depthTexture: this.context.targets.depthTexture,
           surfaceOwnershipTexture: this.context.focus.depthOfField.surfaceTexture!,
-          skyTexture:
-            this.context.environment.environmentSkyTexture ?? this.context.environment.environmentSpecularTexture,
-          skyCube:
-            this.context.environment.environmentSkyCubeTexture ??
-            this.context.environment.environmentSpecularCubeTexture ??
-            this.context.backend.defaultTexture,
+          ...backgroundUniforms,
           destinationSize: new Vector2([
             this.context.focus.depthOfField.prefilterTarget!.width,
             this.context.focus.depthOfField.prefilterTarget!.height
-          ]),
-          isCubeSkyEnabled: this.context.environment.isCubeEnvironmentEnabled,
-          environmentRotation: this.context.environment.calculateEnvironmentRotation()
+          ])
         }
       })
       this.context.frameRenderer.renderQueue(compositeQueue, this.context.focus.depthOfFieldLayersPipeline, {
@@ -374,17 +350,7 @@ export class PostProcessing {
         uniforms: {
           prefilteredSceneTexture: this.context.focus.depthOfField.prefilterTexture!,
           sceneTexture: stabilizedSceneTexture,
-          skyTexture:
-            this.context.environment.environmentSkyTexture ?? this.context.environment.environmentSpecularTexture,
-          skyCube:
-            this.context.environment.environmentSkyCubeTexture ??
-            this.context.environment.environmentSpecularCubeTexture ??
-            this.context.backend.defaultTexture,
-          isCubeSkyEnabled: Boolean(
-            this.context.environment.environmentSkyCubeTexture ||
-            this.context.environment.environmentSpecularCubeTexture
-          ),
-          environmentRotation: this.context.environment.calculateEnvironmentRotation(),
+          ...backgroundUniforms,
           depthTexture: this.context.targets.depthTexture,
           backingSceneTexture: this.context.focus.depthOfField.backingTexture ?? this.context.backend.defaultTexture,
           backingDepthTexture:

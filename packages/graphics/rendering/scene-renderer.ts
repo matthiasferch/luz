@@ -57,7 +57,7 @@ import { VOLUMETRIC_QUALITY } from './volumetric-quality'
 
 const origin = Transform.createOrigin()
 const emptyVector = Vector4.createZero()
-// Leave uncovered pixels for the sky composite in orthographic and atmospheric views.
+// Leave uncovered pixels for the sky composite when drawing an image, atmosphere or orthographic view.
 const uncoveredColor = new Vector4([0, 0, 0, 0])
 
 export interface RendererOptions {
@@ -884,15 +884,7 @@ export class SceneRenderer {
         camera: this.reflection.reflectionCamera,
         target: resources.target,
         uniforms: {
-          skyTexture: this.environment.environmentSkyTexture ?? this.environment.environmentSpecularTexture,
-          skyCube:
-            this.environment.environmentSkyCubeTexture ??
-            this.environment.environmentSpecularCubeTexture ??
-            this.backend.defaultTexture,
-          environmentRotation: this.environment.calculateEnvironmentRotation(),
-          isCubeSkyEnabled: Boolean(
-            this.environment.environmentSkyCubeTexture || this.environment.environmentSpecularCubeTexture
-          ),
+          ...this.environment.getSkyUniforms(),
           skyViewportSize: new Vector2([resources.target.width, resources.target.height])
         }
       })
@@ -1036,7 +1028,8 @@ export class SceneRenderer {
           depth: { color: emptyVector, depth: 1 },
           ambient: {
             color:
-              this.camera.orthographicHeight || (this.scene.atmosphere && !isDebugViewActive)
+              this.camera.orthographicHeight ||
+              ((this.scene.atmosphere || this.environment.hasViewportBackground) && !isDebugViewActive)
                 ? uncoveredColor
                 : emptyVector
           },
@@ -1095,22 +1088,14 @@ export class SceneRenderer {
             volumetricTexture: this.volume.volumetricLighting.texture,
             volumetricDepthTexture: this.volume.volumetricLighting.depthTexture,
             isVolumetricLightingEnabled: isVolumetricLightingEnabled,
-            skyTexture: this.environment.environmentSkyTexture ?? this.environment.environmentSpecularTexture,
-            skyCube:
-              this.environment.environmentSkyCubeTexture ??
-              this.environment.environmentSpecularCubeTexture ??
-              this.backend.defaultTexture,
+            ...this.environment.getBackgroundUniforms(this.viewport),
             reflectanceLookupTexture: this.targets.reflectanceLookupTexture,
             maximumTransmissionLevelOfDetail: Math.floor(
               Math.log2(Math.max(intermediateTarget.width, intermediateTarget.height))
             ),
             environmentSpecularStrength: this.environmentSettings.specularStrength,
-            environmentRotation: this.environment.calculateEnvironmentRotation(),
             isTransmissionVisualized: this.renderingSettings.debug.isTransmissionVisualized,
             isFrontFaceReversed: false,
-            isCubeSkyEnabled: Boolean(
-              this.environment.environmentSkyCubeTexture || this.environment.environmentSpecularCubeTexture
-            ),
             isPlanarReflectionEnabled: false,
             planarReflectionTexture: this.backend.defaultTexture,
             blurredPlanarReflectionTexture: this.backend.defaultTexture,

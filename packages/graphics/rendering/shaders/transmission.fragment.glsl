@@ -64,6 +64,10 @@ vec3 sampleTransmissionLayer(vec2 coordinates, float skyLevelOfDetail) {
     return capturedScene.rgb;
   }
 
+  if (hasViewportBackground()) {
+    return sampleViewportBackground(coordinates);
+  }
+
   return sampleTransmissionSky(calculateTransmissionSkyDirection(coordinates), skyLevelOfDetail);
 }
 

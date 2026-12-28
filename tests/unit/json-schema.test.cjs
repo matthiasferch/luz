@@ -106,6 +106,35 @@ describe('JSON schemas', () => {
       await assert.rejects(Material.deserialize(document))
     }
   })
+  it('round-trips viewport backgrounds and rejects invalid sky settings', async () => {
+    const validate = ajv.getSchema('scene.schema.json')
+    const environment = {
+      sky: 'sky.webp',
+      radiance: 'r.ktx',
+      irradiance: 'i.ktx',
+      projection: 'viewport',
+      intensity: 0,
+      rotation: 0
+    }
+
+    for (const fit of ['cover', 'contain', 'stretch']) {
+      const document = { entities: {}, environment: { ...environment, fit } }
+
+      assert.ok(validate(document), ajv.errorsText(validate.errors))
+
+      const scene = await Scene.deserialize(document)
+
+      assert.deepEqual(scene.serialize().environment, document.environment)
+    }
+
+    for (const invalid of [{ projection: 'screen' }, { fit: 'tile' }, { intensity: -1 }, { intensity: null }]) {
+      const document = { entities: {}, environment: { ...environment, ...invalid } }
+
+      assert.equal(validate(document), false)
+
+      await assert.rejects(Scene.deserialize(document), /environment/i)
+    }
+  })
   it('round-trips independent atmosphere layers and rejects invalid settings', async () => {
     const validate = ajv.getSchema('scene.schema.json')
     const color = [0.1, 0.2, 0.3]

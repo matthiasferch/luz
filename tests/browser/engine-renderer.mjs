@@ -511,8 +511,40 @@ try {
 
   view.translation.z = 0
   camera.orthographicHeight = 0
-  model.isVisible = true
   scene.atmosphere = undefined
+
+  const black = { kind: 'hdr', width: 1, height: 1, data: new Uint8Array([0, 0, 0, 255]) }
+  const sky = { kind: 'hdr', width: 1, height: 2, data: new Uint8Array([255, 0, 0, 255, 0, 0, 255, 255]) }
+  const background = { sky, irradiance: black, radiance: black, rotation: 0, projection: 'viewport', fit: 'stretch' }
+
+  renderer.setEnvironment(background)
+  scene.update(0)
+  readEmission()
+
+  const fixedSky = unlitPixels.slice()
+  const top = (58 * 64 + 32) * 4
+  const bottom = (5 * 64 + 32) * 4
+
+  assertCondition(fixedSky[top] > 150 && fixedSky[bottom + 2] > 150, 'Viewport image shows its first row at the top')
+  view.rotation.copyFrom(Quaternion.multiply(Quaternion.setFromAxisAngle(Vector3.createUp(), 1), startingRotation))
+  scene.update(0)
+  readEmission()
+  assertCondition(
+    fixedSky.every((value, index) => unlitPixels[index] === value),
+    'Viewport image ignores camera rotation without an atmosphere anchor'
+  )
+  renderer.setEnvironment({ ...background, fit: 'contain' })
+  readEmission()
+  assertCondition(
+    unlitPixels[bottom + 2] > 150 && unlitPixels[bottom + 2 - 28 * 4] < 3,
+    'Contain adds black side margins'
+  )
+  renderer.setEnvironment({ ...background, intensity: 0 })
+  assertCondition(readEmission() < 3 && unlitPixels[bottom + 2] < 3, 'Zero intensity hides the viewport image')
+  renderer.setEnvironment(null)
+  view.rotation.copyFrom(startingRotation)
+
+  model.isVisible = true
 
   scene.update(0)
   assertCondition(Math.abs(readEmission() - idleEmission) <= 1, 'Clearing the atmosphere restores the unmodified frame')

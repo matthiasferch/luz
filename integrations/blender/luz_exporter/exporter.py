@@ -2464,7 +2464,7 @@ def environment_world_source(world):
         'strength': strength,
         'rotation': rotation,
         'digest': hashlib.sha256(bytes(packed.data) if packed else Path(source_path).read_bytes()).hexdigest(),
-        'isSkyVisible': {'auto': is_sky_visible, 'environment': True, 'black': False}[
+        'isSkyVisible': {'auto': is_sky_visible, 'environment': True, 'black': False, 'image': False}[
             world.get('luz_background_mode', 'auto')
         ],
         'isDiffuseLightingEnabled': {'auto': is_diffuse_enabled, 'enabled': True, 'disabled': False}[
@@ -2626,12 +2626,12 @@ def write_environment_ktx(path, levels):
     os.replace(temporary_path, path)
 
 
-def compile_environment(world, source, output_dir):
+def compile_environment(world, source, output_dir, *, include_sky=True):
     import hashlib
 
     import numpy
 
-    sky_size = environment_size(world, 'luz_environment_sky_size', 256, 16, 2048)
+    sky_size = environment_size(world, 'luz_environment_sky_size', 256, 16, 2048) if include_sky else 0
     radiance_size = environment_size(world, 'luz_environment_radiance_size', 256, 16, 1024)
     irradiance_size = environment_size(world, 'luz_environment_irradiance_size', 64, 8, 256)
     sample_count = max(8, min(256, int(world.get('luz_environment_samples', 64))))
@@ -2648,10 +2648,12 @@ def compile_environment(world, source, output_dir):
     output_dir = os.path.join(output_dir, fingerprint)
     cache_path = os.path.join(output_dir, 'environment-cache.json')
     outputs = {
-        'sky': os.path.join(output_dir, 'sky.ktx'),
+        'black': os.path.join(output_dir, 'black.ktx'),
         'radiance': os.path.join(output_dir, 'radiance.ktx'),
         'irradiance': os.path.join(output_dir, 'irradiance.ktx'),
     }
+    if include_sky:
+        outputs['sky'] = os.path.join(output_dir, 'sky.ktx')
     if os.path.isfile(cache_path) and all(os.path.isfile(path) for path in outputs.values()):
         try:
             with open(cache_path, encoding='utf-8') as cache_file:
@@ -2676,13 +2678,14 @@ def compile_environment(world, source, output_dir):
         f"[luz Export] Compiling environment '{world.name}' "
         f'({sky_size}px sky, {radiance_size}px radiance, {irradiance_size}px irradiance)'
     )
-    sky = sample_equirectangular(numpy, pixels, cube_directions(numpy, sky_size))
+    if include_sky:
+        sky = sample_equirectangular(numpy, pixels, cube_directions(numpy, sky_size))
+        write_environment_ktx(outputs['sky'], [sky])
     radiance = prefilter_radiance(numpy, pixels, radiance_size, sample_count)
     irradiance = convolve_irradiance(numpy, pixels, irradiance_size, sample_count)
-    write_environment_ktx(outputs['sky'], [sky])
     write_environment_ktx(outputs['radiance'], radiance)
     write_environment_ktx(outputs['irradiance'], [irradiance])
-    write_environment_ktx(os.path.join(output_dir, 'black.ktx'), [numpy.zeros((6, 1, 1, 3), dtype=numpy.float32)])
+    write_environment_ktx(outputs['black'], [numpy.zeros((6, 1, 1, 3), dtype=numpy.float32)])
     notice = Path(source['sourcePath']).parent / 'LICENSE.txt'
     if notice.is_file():
         shutil.copyfile(notice, Path(output_dir) / 'LICENSE.txt')
@@ -2695,9 +2698,11 @@ def compile_environment(world, source, output_dir):
     return outputs
 
 
-def export_world_environment(world, scene_filepath):
+def export_world_environment(world, scene_filepath, textures=None):
+    settings = getattr(world, 'luz', None)
+    is_viewport = settings is not None and settings.background_mode == 'image'
     source = environment_world_source(world)
-    if source is None:
+    if source is None and not is_viewport:
         return None
 
     scene_dir = os.path.dirname(export_destination.get() or scene_filepath)
@@ -2711,22 +2716,42 @@ def export_world_environment(world, scene_filepath):
         or 'environment'
     )
     output_dir = os.path.join(environment_root, safe_name)
-    outputs = compile_environment(world, source, output_dir)
 
     def relative(path):
         value = os.path.relpath(path, scene_dir).replace(os.sep, '/')
         return value if value.startswith('.') else './' + value
 
+    background = {}
+    if is_viewport:
+        image = settings.background_image
+        if not image:
+            raise RuntimeError(f"World '{world.name}': select a background image before exporting")
+        if not textures:
+            textures = TextureCollector(get_base_path(scene_filepath), get_asset_root(scene_filepath))
+        asset = textures.collect(image.filepath, image)
+        background = {
+            'sky': relative(get_asset_root(export_destination.get() or scene_filepath) / asset),
+            'projection': 'viewport',
+            'fit': settings.background_fit,
+            'intensity': settings.background_intensity,
+        }
+    if source is None:
+        import numpy
+
+        # A standalone image supplies no incident light.
+        black = get_asset_root(scene_filepath) / 'environments' / safe_name / 'black.ktx'
+        black.parent.mkdir(parents=True, exist_ok=True)
+        write_environment_ktx(str(black), [numpy.zeros((6, 1, 1, 3), dtype=numpy.float32)])
+        path = relative(os.path.join(output_dir, 'black.ktx'))
+        return {**background, 'radiance': path, 'irradiance': path}
+
+    outputs = compile_environment(world, source, output_dir, include_sky=not is_viewport)
+    if not is_viewport:
+        background['sky'] = relative(outputs['sky'] if source['isSkyVisible'] else outputs['black'])
     return {
-        'sky': relative(
-            outputs['sky'] if source['isSkyVisible'] else os.path.join(os.path.dirname(outputs['sky']), 'black.ktx')
-        ),
+        **background,
         'radiance': relative(outputs['radiance']),
-        'irradiance': relative(
-            outputs['irradiance']
-            if source['isDiffuseLightingEnabled']
-            else os.path.join(os.path.dirname(outputs['sky']), 'black.ktx')
-        ),
+        'irradiance': relative(outputs['irradiance'] if source['isDiffuseLightingEnabled'] else outputs['black']),
         'rotation': source['rotation'],
     }
 
@@ -4007,7 +4032,7 @@ def _export_luz_scene(
     if getattr(context.scene, 'luz_sets', None):
         export_sets(context.scene, writer, scene_data)
     write_export_status(writer.filepath, 'Exporting environment from Blender')
-    environment = export_world_environment(context.scene.world, writer.filepath)
+    environment = export_world_environment(context.scene.world, writer.filepath, writer.textures)
     if environment:
         scene_data['environment'] = environment
     atmosphere = export_atmosphere(context.scene.world, context.scene.camera)
@@ -6233,6 +6258,20 @@ def export_atmosphere(world, camera=None):
 
 
 class LuzWorldSettings(PropertyGroup):
+    background_image: PointerProperty(name='Image', type=bpy.types.Image)
+    background_fit: EnumProperty(
+        name='Fit',
+        items=[
+            ('cover', 'Cover', 'Fill the viewport and crop the image around its center'),
+            ('contain', 'Contain', 'Show the entire image with black margins'),
+            ('stretch', 'Stretch', 'Resize the image to match the viewport exactly'),
+        ],
+        default='cover',
+    )
+    background_intensity: FloatProperty(
+        name='Intensity', min=0, default=1, description='Background image brightness in linear space'
+    )
+
     align_to_viewport: BoolProperty(
         name='Align background to viewport',
         description='Keep the sky and its height fog framed by the camera pose saved at export',
@@ -6275,9 +6314,10 @@ class LuzWorldSettings(PropertyGroup):
             ('auto', 'From World nodes', 'Read the supported World setup'),
             ('environment', 'Environment', 'Show the environment behind geometry'),
             ('black', 'Black', 'Use a black backdrop and retain environment reflections'),
+            ('image', 'Image', 'Show a 2D image fixed to the viewport and retain environment lighting'),
         ],
-        get=get_enum_property('luz_background_mode', ('auto', 'environment', 'black')),
-        set=set_enum_property('luz_background_mode', ('auto', 'environment', 'black')),
+        get=get_enum_property('luz_background_mode', ('auto', 'environment', 'black', 'image')),
+        set=set_enum_property('luz_background_mode', ('auto', 'environment', 'black', 'image')),
     )
     diffuse_mode: EnumProperty(
         name='Diffuse environment lighting',
@@ -6523,9 +6563,14 @@ class WORLD_PT_luz_environment(Panel):
         return context.world is not None
 
     def draw(self, context):
-        self.layout.prop(context.world.luz, 'background_mode')
-        self.layout.prop(context.world.luz, 'diffuse_mode')
-        self.layout.label(text='Image, strength and rotation come from World nodes.')
+        settings = context.world.luz
+        self.layout.prop(settings, 'background_mode')
+        if settings.background_mode == 'image':
+            self.layout.template_ID(settings, 'background_image', open='image.open')
+            self.layout.prop(settings, 'background_fit')
+            self.layout.prop(settings, 'background_intensity')
+        self.layout.prop(settings, 'diffuse_mode')
+        self.layout.label(text='Lighting comes from World nodes.')
 
 
 class WORLD_PT_luz_atmosphere(Panel):
@@ -6541,7 +6586,10 @@ class WORLD_PT_luz_atmosphere(Panel):
 
     def draw(self, context):
         settings = context.world.luz
-        self.layout.prop(settings, 'align_to_viewport')
+        if settings.background_mode == 'image':
+            self.layout.prop(settings, 'align_to_viewport', text='Align atmosphere to viewport')
+        else:
+            self.layout.prop(settings, 'align_to_viewport')
         for toggle, fields in (
             (
                 'enable_aurora',

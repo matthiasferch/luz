@@ -129,6 +129,21 @@
           "type": "string",
           "minLength": 1
         },
+        "projection": {
+          "type": "string",
+          "enum": ["environment", "viewport"],
+          "default": "environment"
+        },
+        "fit": {
+          "type": "string",
+          "enum": ["cover", "contain", "stretch"],
+          "default": "cover"
+        },
+        "intensity": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1
+        },
         "radiance": {
           "type": "string",
           "minLength": 1

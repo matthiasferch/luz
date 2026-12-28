@@ -179,6 +179,7 @@ try {
   const definitions = await load('common/definitions.glsl')
   const uniforms = await load('common/uniforms.glsl')
   const reconstruct = await load('utilities/reconstruct-position.glsl')
+  const viewportBackground = await load('utilities/viewport-background.glsl')
   const volumeSource = `${definitions}\n${uniforms}\n${await load('effects/shadow-mapping.glsl')}\n${reconstruct}\n${cone}\n${await load('volumetric-light.fragment.glsl')}`
   const volumeProgram = createProgram(vertex, volumeSource)
 
@@ -390,7 +391,7 @@ try {
   const shadows = await load('effects/shadow-mapping.glsl')
   const coneHelpers = await load('effects/volumetric-cone.glsl')
   const materialVertexHeader = `${definitions}\n${attributes}\n${uniforms}\n`
-  const materialFragmentHeader = `${definitions}\n${attributes}\n${uniforms}\n${reconstruct}\n${normalReconstruction}\n${depthReconstruction}\n${octahedralNormal}\n${toneMapping}\n${gammaCorrection}\n${shadows}\n${upsampling}\n${coneHelpers}\n${physicallyBasedRendering}\n${materialGraph}\n`
+  const materialFragmentHeader = `${definitions}\n${attributes}\n${uniforms}\n${reconstruct}\n${viewportBackground}\n${normalReconstruction}\n${depthReconstruction}\n${octahedralNormal}\n${toneMapping}\n${gammaCorrection}\n${shadows}\n${upsampling}\n${coneHelpers}\n${physicallyBasedRendering}\n${materialGraph}\n`
   const sceneVertexSource = materialVertexHeader + (await load('scene.vertex.glsl'))
   const depthVertexSource = materialVertexHeader + (await load('depth.vertex.glsl'))
   const motionVectorVertexSource = materialVertexHeader + (await load('motion-vectors.vertex.glsl'))
@@ -414,7 +415,7 @@ try {
     messages.push(`PASS ${name} material graph shader compiles`)
   }
 
-  // Ambient inherits shared volume and shadow samplers that the linker removes.
+  // Ambient inherits shared background, volume and shadow samplers that the linker removes.
   // Six material maps used to make the declaration-based preflight reject it.
   const materialMaps = Array.from({ length: 6 }, (_, index) => `testMaterialMap${index}`)
   const texturedGraph =
@@ -428,8 +429,8 @@ try {
 
   assert(
     (texturedAmbientSource.match(/uniform\s+(?:(?:lowp|mediump|highp)\s+)?sampler(?:2D|Cube)\s+\w+/g) ?? []).length ===
-      20,
-    'Ambient regression must reproduce 20 declared samplers'
+      21,
+    'Ambient regression must reproduce 21 declared samplers'
   )
 
   const texturedAmbientProgram = createProgram(sceneVertexSource, texturedAmbientSource)
@@ -932,7 +933,7 @@ try {
       v_objectPosition = vec3(0.5);
       v_cameraPosition = vec4(0,0,-1,1); v_worldPosition = vec4(0,0,0,1); v_clipDistance = 1.0;
     }`
-  const headers = `${definitions}\n${uniforms}\n${reconstruct}\n${depthReconstruction}\n${upsampling}\n${physicallyBasedRendering}\n${materialGraph}\n`
+  const headers = `${definitions}\n${uniforms}\n${reconstruct}\n${viewportBackground}\n${depthReconstruction}\n${upsampling}\n${physicallyBasedRendering}\n${materialGraph}\n`
   const ambientProgram = createProgram(
     surfaceVertex,
     `${definitions}\n${uniforms}\n${physicallyBasedRendering}\n${materialGraph}\n${await load('ambient.fragment.glsl')}`

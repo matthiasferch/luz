@@ -121,6 +121,49 @@ def test_charcoal(asset_dir):
         exporter.unregister()
 
 
+def test_viewport_background(world, scene_path, asset_dir):
+    exporter.register()
+    try:
+        settings = world.luz
+        assert settings.background_mode == 'auto'
+        settings.background_mode = 'image'
+        try:
+            exporter.export_world_environment(world, scene_path)
+            raise AssertionError('Missing background image was accepted')
+        except RuntimeError as error:
+            assert 'select a background image' in str(error)
+
+        image = bpy.data.images.load(os.path.join(asset_dir, 'fixture_ao.png'))
+        image.pack()
+        image.filepath_raw = '//packed-only.png'
+        settings.background_image = image
+        settings.background_fit = 'contain'
+        settings.background_intensity = 0.25
+        with exporter.stage_export(scene_path) as staged:
+            document = exporter.export_world_environment(world, staged)
+            with open(staged, 'w', encoding='utf-8') as output:
+                json.dump(document, output)
+        assert document['projection'] == 'viewport' and document['fit'] == 'contain'
+        assert document['intensity'] == 0.25 and document['sky'].startswith('../textures/imported/')
+        assert abs(document['rotation'] + 0.25) < 1e-6
+        for key in ('radiance', 'irradiance'):
+            assert document[key].endswith('/' + key + '.ktx')
+        with open(os.path.join(os.path.dirname(scene_path), document['sky']), 'rb') as exported:
+            assert exported.read() == bytes(image.packed_file.data)
+
+        plain = bpy.data.worlds.new('Plain')
+        plain.luz.background_mode = 'image'
+        plain.luz.background_image = image
+        plain.luz.background_intensity = 0
+        result = exporter.export_world_environment(plain, os.path.join(asset_dir, 'plain.scene.json'))
+        assert result['intensity'] == 0 and result['fit'] == 'cover'
+        assert result['radiance'] == result['irradiance']
+        assert os.path.isfile(os.path.join(asset_dir, result['radiance']))
+        assert os.path.isfile(os.path.join(asset_dir, result['sky']))
+    finally:
+        exporter.unregister()
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix='luz-material-graph-') as asset_dir:
         test_charcoal(asset_dir)
@@ -793,6 +836,7 @@ def main():
         assert exporter.export_world_environment(world, scene_path) == environment_export
         assert os.stat(radiance_path).st_mtime_ns == radiance_modified
 
+        test_viewport_background(world, scene_path, asset_dir)
         unsupported_world = bpy.data.worlds.new('Unsupported World')
         unsupported_world.use_nodes = True
         unsupported_world.node_tree.nodes.clear()

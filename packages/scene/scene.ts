@@ -214,7 +214,7 @@ export class Scene extends Serializable {
   atmosphere?: AtmosphereDefinition
 
   @Serialize()
-  environment?: Required<EnvironmentDefinition>
+  environment?: EnvironmentDefinition & { rotation: number }
 
   @Serialize()
   readonly gravity: Vector3
@@ -371,6 +371,20 @@ export class Scene extends Serializable {
         (typeof environment.rotation !== 'number' || !Number.isFinite(environment.rotation))
       ) {
         throw new Error('Scene environment rotation must be finite')
+      }
+
+      const { projection, fit, intensity } = environment
+
+      if (projection !== undefined && projection !== 'environment' && projection !== 'viewport') {
+        throw new Error('Scene environment projection must be environment or viewport')
+      }
+
+      if (fit !== undefined && fit !== 'cover' && fit !== 'contain' && fit !== 'stretch') {
+        throw new Error('Scene environment fit must be cover, contain or stretch')
+      }
+
+      if (intensity !== undefined && (typeof intensity !== 'number' || !Number.isFinite(intensity) || intensity < 0)) {
+        throw new Error('Scene environment intensity must be finite and nonnegative')
       }
 
       definition.environment = { ...environment, rotation: environment.rotation ?? 0 }

@@ -87,6 +87,10 @@ float sampleStardust(float longitude, float latitude) {
 }
 
 vec3 sampleSky(vec2 textureCoordinates) {
+  if (hasViewportBackground() && !isAtmosphereEnabled) {
+    return sampleViewportBackground(textureCoordinates);
+  }
+
   vec4 worldFar = reconstructPosition(backgroundReconstructionMatrix, textureCoordinates, 1.0);
   mat4 inverseView = backgroundReconstructionMatrix * camera.projectionMatrix;
   vec4 cameraWorld = inverseView * vec4(0.0, 0.0, 0.0, 1.0);
@@ -101,7 +105,9 @@ vec3 sampleSky(vec2 textureCoordinates) {
 
   vec3 sky;
 
-  if (isCubeSkyEnabled) {
+  if (hasViewportBackground()) {
+    sky = sampleViewportBackground(textureCoordinates);
+  } else if (isCubeSkyEnabled) {
     sky = texture(skyCube, rotatedDirection).rgb;
   } else {
     float u = atan(rotatedDirection.z, rotatedDirection.x) / (2.0 * PI) + 0.5;

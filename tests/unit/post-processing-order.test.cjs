@@ -36,7 +36,7 @@ const render = function (options) {
     },
     motion: { renderMotionBlur: this.renderMotionBlur.bind(this) },
     history: { resolveTemporalAntialiasing: this.resolveTemporalAntialiasing.bind(this) },
-    environment: { calculateEnvironmentRotation: () => 0 }
+    environment: { getBackgroundUniforms: () => ({ environmentRotation: 0 }) }
   }
 
   const processing = new PostProcessing(context)

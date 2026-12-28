@@ -50,6 +50,7 @@ try {
         'common/uniforms.glsl',
         'utilities/reconstruct-depth.glsl',
         'utilities/reconstruct-position.glsl',
+        'utilities/viewport-background.glsl',
         'utilities/octahedral-normal.glsl',
         'effects/tone-mapping.glsl',
         'effects/gamma-correction.glsl',

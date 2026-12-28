@@ -1,4 +1,4 @@
-import type { Matrix4, Vector4 } from '@luz/math'
+import type { Matrix4, Vector2, Vector4 } from '@luz/math'
 import type { Texture } from '../types/texture'
 
 export interface LightingUniforms {
@@ -30,6 +30,9 @@ export interface CompositeUniforms {
   sceneTexture: Texture
   depthTexture: Texture
   ambientOcclusionTexture: Texture
+  viewportBackgroundTexture: Texture
+  viewportBackgroundScale: Vector2
+  viewportBackgroundIntensity: number
   skyTexture: Texture
   skyCube?: Texture
   bloomTexture: Texture
