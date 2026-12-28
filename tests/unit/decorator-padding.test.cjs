@@ -228,7 +228,7 @@ it('loads and fixes decorator padding through the engine and math configurations
 
   for (const fileName of [
     'packages/physics/components/body.ts',
-    'packages/math/vector3.ts',
+    'packages/math/index.ts',
     'tooling/eslint/config/layout.cjs',
     'tooling/check.js',
     'tooling/check.mjs'

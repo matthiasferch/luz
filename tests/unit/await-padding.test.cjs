@@ -170,7 +170,7 @@ it('enforces and fixes await padding in engine, math, editor, and Vue configurat
 
   for (const fileName of [
     'packages/physics/components/body.ts',
-    'packages/math/vector3.ts',
+    'packages/math/index.ts',
     'tooling/eslint/config/layout.cjs',
     'tooling/check.js',
     'tooling/check.mjs'

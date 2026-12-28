@@ -1,5 +1,6 @@
 import { expect } from 'chai'
 import { readFileSync } from 'fs'
+import { createRequire } from 'node:module'
 import { resolve } from 'path'
 import ts from 'typescript'
 import {
@@ -21,6 +22,7 @@ import {
   WebGL2TextureManager as GraphicsTextureManager
 } from '@luz/graphics'
 import { AnimationLoop as BrowserAnimationLoop, decodeImage as decodeBrowserImage } from '@luz/browser'
+import * as math from '@luz/math'
 
 describe('Public exports', () => {
   const directory = resolve(process.cwd(), '..')
@@ -49,6 +51,14 @@ describe('Public exports', () => {
     )
   }
 
+  it('re-exports the original tsm classes through the math workspace', () => {
+    const loadDependency = createRequire(resolve(directory, 'packages/math/package.json'))
+    const tsm = loadDependency('tsm')
+
+    for (const [name, value] of Object.entries(math)) {
+      expect(tsm).to.have.property(name, value)
+    }
+  })
   it('exports canonical WebGL2 manager names as runtime values', () => {
     const graphicsExports = getExports('packages/graphics/index.ts')
 

@@ -20,7 +20,7 @@ module.exports = (_environment, options = {}) => {
     },
     plugins: [createLicensePlugin()],
     resolve: {
-      extensions: ['.ts']
+      extensions: ['.ts', '.js']
     },
     experiments: { outputModule: true },
     output: {

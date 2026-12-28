@@ -9,6 +9,9 @@ It features dynamic lighting and shadows, visibility determination and hierarchi
 ## Overview
 
 The engine bundle includes its runtime dependencies, shaders and lookup textures.
+The `@luz/math` workspace re-exports vectors, matrices, quaternions and `Epsilon` from
+[tsm](https://github.com/matthiasferch/tsm). Applications can import these directly
+from `luz`, including when using the standalone distribution.
 
 Applications supply assets and their user interface. Optional [browser adapters](packages/browser/README.md)
 provide image decoding and an animation loop. Custom decoders and scheduling are supported.
@@ -39,6 +42,11 @@ Run `npm run build:release` to build both artifacts locally in `dist/`. Push a v
 Open [luz studio](https://studio.luzjs.dev/) to preview a Blender export or explore the curated demo scenes.
 
 ## Development checks
+
+Maintain the math classes in `tsm`. To pick up changes, update the commit in
+[`packages/math/package.json`](packages/math/package.json), run `npm install` at the
+repository root and include the updated lockfile. Run `npm run test:distribution`
+to verify the bundled runtime and declarations.
 
 For the complete source checks, install Python, PowerShell 7 (`pwsh`), and `tar`,
 then install the pinned Python formatter:

@@ -142,7 +142,7 @@ it('loads the local plugin through engine and math ESLint configurations', async
 
   for (const fileName of [
     'tests/unit/projector.test.ts',
-    'packages/math/vector3.ts',
+    'packages/math/index.ts',
     'tooling/eslint/config/layout.cjs',
     'tooling/check.js',
     'tooling/check.mjs'

@@ -22,6 +22,19 @@ for (const directory of readdirSync(path.join(output, 'packages'), { withFileTyp
   entries.set(manifest.name, entry)
 }
 
+// The standalone engine bundles tsm at runtime and must also carry its declarations.
+const mathDirectory = path.join(workspace, 'packages/math')
+const manifestPath = require.resolve('tsm/package.json', { paths: [mathDirectory] })
+const declarationEntry = path.resolve(path.dirname(manifestPath), require(manifestPath).types)
+const declarationDirectory = path.dirname(declarationEntry)
+const mathTypes = path.join(output, 'packages/math/tsm')
+
+cpSync(declarationDirectory, mathTypes, {
+  recursive: true,
+  filter: (filename) => filename === declarationDirectory || filename.endsWith('.d.ts')
+})
+entries.set('tsm', path.join(mathTypes, path.basename(declarationEntry)))
+
 function prepareDeclarations(directory) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const filename = path.join(directory, entry.name)
@@ -30,12 +43,12 @@ function prepareDeclarations(directory) {
       prepareDeclarations(filename)
     } else if (entry.name.endsWith('.d.ts')) {
       const source = readFileSync(filename, 'utf8').replace(
-        /(['"])(@luz\/[^'"]+|\.\.?\/[^'"]+)\1/g,
+        /(['"])(@luz\/[^'"]+|tsm|\.\.?\/[^'"]+)\1/g,
         (_match, quote, name) => {
           const declarationPath = path.resolve(path.dirname(filename), name).replace(/\.js$/, '')
-          const target = name.startsWith('@luz/')
-            ? entries.get(name)
-            : [declarationPath + '.d.ts', path.join(declarationPath, 'index.d.ts')].find(existsSync)
+          const target = name.startsWith('.')
+            ? [declarationPath + '.d.ts', path.join(declarationPath, 'index.d.ts')].find(existsSync)
+            : entries.get(name)
 
           if (!target) {
             throw new Error(`Unresolved declaration dependency: ${name}`)

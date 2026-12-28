@@ -1,4 +1,5 @@
 import type { Transform } from '@luz/core'
+import type { Tuple3 } from '@luz/formats'
 import { Pool, Serialize } from '@luz/serialization'
 import { Matrix3, Vector3 } from '@luz/math'
 import { Collider } from './collider'
@@ -27,7 +28,7 @@ export abstract class Volume extends Collider {
     this.inverseInertia = new Matrix3()
   }
 
-  serialize() {
+  serialize(): { origin: Tuple3 } {
     const { origin } = this
 
     return {

@@ -46,11 +46,11 @@ it('accepts concise state predicates, decision methods, and documented external 
   )
 
   assert.deepEqual(messages, [])
-  assert.equal((await getNamingMessages('let shouldNormalize = true', 'packages/math/vector3.ts')).length, 1)
+  assert.equal((await getNamingMessages('let shouldNormalize = true', 'packages/math/index.ts')).length, 1)
   assert.deepEqual(
     await getNamingMessages(
       'class Vector { static from() {} static of() {} get x() { return 0 } get xyz() { return [] } }',
-      'packages/math/vector3.ts'
+      'packages/math/index.ts'
     ),
     []
   )
