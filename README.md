@@ -6,7 +6,7 @@ luz (pronounced [ˈluθ] or [ˈlus], Spanish for _light_) is a 3D game engine fo
 
 [![Hover Tank firing its cannon, with blue thrusters reflected on the floor](docs/assets/hover-tank.jpg)](https://studio.luzjs.dev/hover-tank)
 
-Fire the cannon in **[Hover Tank](https://studio.luzjs.dev/hover-tank)**. An animation sensor triggers the sound and a flash of light as the barrel recoils. [Screen-space reflections](packages/graphics/README.md#screen-space-reflections) mirror the blue glow of the thrusters on the floor.
+Fire the cannon in **[Hover Tank](https://studio.luzjs.dev/hover-tank)**. The engine’s [signal-based mechanics system](packages/mechanics/README.md) uses an animation sensor to trigger the sound of the shot and a flash of light as the barrel recoils. [Screen-space reflections](packages/graphics/README.md#screen-space-reflections) mirror the blue glow of the thrusters on the floor.
 
 <p align="center">
   <a href="https://studio.luzjs.dev/cell-circuit"><img src="docs/assets/cell-circuit.jpg" width="49%" alt="Cell Circuit — a rotating cradle between pressure plates in The Pivot" /></a>
