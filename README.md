@@ -1,12 +1,25 @@
-<img src="docs/assets/logo.png" style="width: 260px" />
+<img src="docs/assets/logo.png" alt="luz" width="260" />
 
-luz (pronounced [ˈluθ] or [ˈlus], Spanish for _light_) is a 3D game engine for the web, written from scratch in Typescript and WebGL 2.0.
+luz (pronounced [ˈluθ] or [ˈlus], Spanish for _light_) is a 3D game engine for the web, written from scratch in TypeScript and WebGL 2.0.
 
-It features dynamic lighting and shadows, visibility determination and hierarchical space partitioning, collision detection and response, and rigid-body simulation with continuous collision detection.
+## Built with luz
 
-![luz editor preview](preview.jpg)
+[![Hover Tank firing its cannon, with blue thrusters reflected on the floor](docs/assets/hover-tank.jpg)](https://studio.luzjs.dev/hover-tank)
+
+Fire the cannon in **[Hover Tank](https://studio.luzjs.dev/hover-tank)**. An animation sensor triggers the sound and a flash of light as the barrel recoils. [Screen-space reflections](packages/graphics/README.md#screen-space-reflections) mirror the blue glow of the thrusters on the floor.
+
+<p align="center">
+  <a href="https://studio.luzjs.dev/cell-circuit"><img src="docs/assets/cell-circuit.jpg" width="49%" alt="Cell Circuit — a rotating cradle between pressure plates in The Pivot" /></a>
+  <a href="https://studio.luzjs.dev/the-space-between"><img src="docs/assets/the-space-between.jpg" width="49%" alt="The Space Between — a traveler facing two disconnected staircases in The Loop" /></a>
+</p>
+
+**[Cell Circuit](https://studio.luzjs.dev/cell-circuit)** combines rigid-body physics with [signal-based mechanics](packages/mechanics/README.md) authored in Blender. In _The Pivot_, a weight on a pressure plate swings a cradle across the chamber to carry the energy cell.
+
+**[The Space Between](https://studio.luzjs.dev/the-space-between)** turns an optical illusion into a path. Rotate the camera until two landings line up on screen. A [perspective crossing](packages/mechanics/README.md#walking-and-perspective-crossings) lets the traveler step across the gap even though the stairs remain apart in 3D.
 
 ## Overview
+
+The [renderer](packages/graphics/README.md) supports physically based lighting, dynamic shadows, bloom, screen-space reflections and image backgrounds. The engine uses hierarchical space partitioning to determine visibility and supports rigid-body simulation with continuous collision detection and response.
 
 The engine bundle includes its runtime dependencies, shaders and lookup textures.
 The `@luz/math` workspace re-exports vectors, matrices, quaternions and `Epsilon` from
@@ -39,7 +52,7 @@ Download the versioned engine package and Blender extension from [GitHub Release
 
 Run `npm run build:release` to build both artifacts locally in `dist/`. Push a version tag matching the root package version (for example `v0.1.0`) to publish them after the engine and browser checks pass.
 
-Open [luz studio](https://studio.luzjs.dev/) to preview a Blender export or explore the curated demo scenes.
+Open [luz studio](https://studio.luzjs.dev/) to preview a Blender export, inspect scene properties or try the games and demos above.
 
 ## Development checks
 
