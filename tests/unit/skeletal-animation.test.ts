@@ -2,7 +2,7 @@ import type { PlaybackMode } from '@luz/formats'
 import { expect } from 'chai'
 import { Model, ModelLoader } from '@luz/graphics'
 import { Transform } from '@luz/core'
-import { Matrix4 } from '@luz/math'
+import { Matrix4 } from 'tsm'
 
 const createDefinition = (playback?: PlaybackMode): any => ({
   type: 'model',

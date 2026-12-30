@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 import { Entity } from '@luz/core'
-import { Quaternion, Vector3 } from '@luz/math'
+import { Quaternion, Vector3 } from 'tsm'
 import { Body, Cuboid } from '@luz/physics'
 import { Pool } from '@luz/serialization'
 

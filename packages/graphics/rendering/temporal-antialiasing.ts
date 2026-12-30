@@ -1,4 +1,4 @@
-import { Matrix4 } from '@luz/math'
+import { Matrix4 } from 'tsm'
 import type { RenderTarget } from '../renderer/render-target'
 import type { Texture } from '../types/texture'
 

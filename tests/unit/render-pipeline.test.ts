@@ -1,7 +1,7 @@
 import { expect } from 'chai'
 import { RenderFlow, RenderPipeline, RenderQueue, executeRenderPass } from '@luz/graphics'
 import type { RenderBackend } from '@luz/graphics'
-import { Vector4 } from '@luz/math'
+import { Vector4 } from 'tsm'
 import { createDouble } from '../fixtures/test-double'
 
 describe('RenderPipeline', () => {

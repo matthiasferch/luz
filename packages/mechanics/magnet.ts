@@ -1,5 +1,5 @@
 import type { Entity } from '@luz/core'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 
 export class Magnet {
   private readonly initial = new Map<Entity, Vector3>()

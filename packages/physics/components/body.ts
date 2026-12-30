@@ -3,7 +3,7 @@ import { Component } from '@luz/core'
 import type { RigidPose, Transform } from '@luz/core'
 import { Volume } from '../volume'
 import { Pool, Serialize, Register } from '@luz/serialization'
-import { Quaternion, Vector3 } from '@luz/math'
+import { Quaternion, Vector3 } from 'tsm'
 
 const wakeForceThreshold: number = 1e-4
 const wakeTorqueThreshold: number = 1e-4

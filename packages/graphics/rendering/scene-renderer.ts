@@ -1,6 +1,6 @@
 import type { Light, Camera } from '@luz/core'
 import { isLight, Transform } from '@luz/core'
-import { Vector2, Vector4 } from '@luz/math'
+import { Vector2, Vector4 } from 'tsm'
 import type { Scene } from '@luz/scene'
 import type { ModelCompiler } from '../compilers/model-compiler'
 import type { PipelineCompiler } from '../compilers/pipeline-compiler'

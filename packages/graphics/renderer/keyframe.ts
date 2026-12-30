@@ -1,6 +1,6 @@
 import type { AnimationKeyframe } from '@luz/formats'
 import { Serializable, Serialize } from '@luz/serialization'
-import { Vector3, Quaternion } from '@luz/math'
+import { Vector3, Quaternion } from 'tsm'
 
 export abstract class Keyframe<T extends Vector3 | Quaternion> extends Serializable implements AnimationKeyframe<T> {
   @Serialize()

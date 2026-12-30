@@ -1,4 +1,4 @@
-import type { Matrix2, Matrix3, Matrix4, Vector2, Vector3, Vector4 } from '@luz/math'
+import type { Matrix2, Matrix3, Matrix4, Vector2, Vector3, Vector4 } from 'tsm'
 import type { Attribute } from '../../../types/attribute'
 import type { Program } from '../../../types/program'
 import type { Shader } from '../../../types/shader'

@@ -1,4 +1,4 @@
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import { Pool } from '@luz/serialization'
 import type { Collision } from '../../collision'
 

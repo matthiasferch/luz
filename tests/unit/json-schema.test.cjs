@@ -9,7 +9,7 @@ const { Scene } = require('@luz/scene')
 const { RenderPipeline, Material, createDefaultMaterialGraph } = require('@luz/graphics')
 const { Body, Biped, Sphere, Cuboid, Ellipsoid, Cylinder, Plane, Ray, Polygon } = require('@luz/physics')
 const { Camera, Entity } = require('@luz/core')
-const { Vector3 } = require('@luz/math')
+const { Vector3 } = require('tsm')
 const { materialNodeLayouts } = require('@luz/formats')
 
 const workspace = path.resolve(__dirname, '../..')

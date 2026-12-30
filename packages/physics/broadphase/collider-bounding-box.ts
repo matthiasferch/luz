@@ -1,5 +1,5 @@
 import { BoundingBox } from '@luz/core'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import type { Collider } from '../collider'
 import type { Sphere } from '../volumes/sphere'
 import type { Cuboid } from '../volumes/cuboid'

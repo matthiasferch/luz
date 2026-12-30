@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { Quaternion } from '@luz/math'
+import { Quaternion } from 'tsm'
 
 describe('Quaternion Euler angles', () => {
   it('round trips the convention used by setFromEulerAngles', () => {

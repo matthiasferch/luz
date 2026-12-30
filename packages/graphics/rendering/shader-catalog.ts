@@ -1,4 +1,4 @@
-import { Vector4 } from '@luz/math'
+import { Vector4 } from 'tsm'
 import shaderAttributes from './shaders/common/attributes.glsl'
 import shaderDefinitions from './shaders/common/definitions.glsl'
 import shaderUniforms from './shaders/common/uniforms.glsl'

@@ -1,5 +1,5 @@
 import { Pool, Serialize, Serializable } from '@luz/serialization'
-import { Vector3, Matrix4, Quaternion } from '@luz/math'
+import { Vector3, Matrix4, Quaternion } from 'tsm'
 import type { AnimationKeyframe } from '@luz/formats'
 import type { SkeletalAnimation } from './skeletal-animation'
 import { Pose } from '@luz/core'

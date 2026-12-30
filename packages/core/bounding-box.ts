@@ -1,4 +1,4 @@
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 
 export class BoundingBox {
   readonly minimum = Vector3.createZero()

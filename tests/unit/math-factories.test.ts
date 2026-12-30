@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 import { Transform } from '@luz/core'
-import { Matrix2, Matrix3, Matrix4, Quaternion, Vector2, Vector3, Vector4 } from '@luz/math'
+import { Matrix2, Matrix3, Matrix4, Quaternion, Vector2, Vector3, Vector4 } from 'tsm'
 
 describe('Owned math values', () => {
   function verifyFactory<Value extends Float32Array>(name: string, createValue: (destination?: Value) => Value): void {

@@ -3,7 +3,7 @@ import { Camera } from '@luz/core'
 import { Material, Model } from '@luz/graphics'
 import { Mechanism } from '@luz/mechanics'
 import { Scene } from '@luz/scene'
-import { Matrix4, Quaternion, Vector3 } from '@luz/math'
+import { Matrix4, Quaternion, Vector3 } from 'tsm'
 import type { CrossingMechanic, InteractionMechanic, MechanismSettings, SignalReference, Tuple3 } from '@luz/formats'
 
 type Walk = Extract<InteractionMechanic, { subtype: 'walk' }>

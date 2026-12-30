@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import * as physics from '@luz/physics'
 import type { Collider, Collision } from '@luz/physics'
 

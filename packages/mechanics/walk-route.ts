@@ -1,6 +1,6 @@
 import type { Camera, Component, Entity, RevealMask } from '@luz/core'
 import type { InteractionMechanic } from '@luz/formats'
-import { Quaternion, Vector3 } from '@luz/math'
+import { Quaternion, Vector3 } from 'tsm'
 import { WalkCycle } from './walk-cycle'
 import { pickDestination } from './walk-picking'
 import type { Span } from './walk-picking'

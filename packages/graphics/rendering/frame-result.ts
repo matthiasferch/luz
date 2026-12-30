@@ -1,4 +1,4 @@
-import type { Vector2 } from '@luz/math'
+import type { Vector2 } from 'tsm'
 import type { LightBatch } from '../renderer/light-batch'
 import type { RenderTarget } from '../renderer/render-target'
 import type { Texture } from '../types/texture'

@@ -217,7 +217,7 @@ it('keeps combined layout fixes stable after Prettier formats decorated members 
     assert.equal(fixSource(formatted), formatted)
   }
 })
-it('loads and fixes decorator padding through the engine and math configurations', async () => {
+it('loads and fixes decorator padding through the package and root configurations', async () => {
   const workspaceRoot = path.resolve(__dirname, '../..')
   const configuredLinter = createLinter({ cwd: workspaceRoot })
   const configuredFixer = createLinter({
@@ -228,7 +228,7 @@ it('loads and fixes decorator padding through the engine and math configurations
 
   for (const fileName of [
     'packages/physics/components/body.ts',
-    'packages/math/index.ts',
+    'index.ts',
     'tooling/eslint/config/layout.cjs',
     'tooling/check.js',
     'tooling/check.mjs'

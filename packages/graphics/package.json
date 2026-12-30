@@ -5,10 +5,10 @@
   "dependencies": {
     "@luz/core": "*",
     "@luz/formats": "*",
-    "@luz/math": "*",
     "@luz/physics": "*",
     "@luz/scene": "*",
-    "@luz/serialization": "*"
+    "@luz/serialization": "*",
+    "tsm": "*"
   },
   "scripts": {
     "build": "rimraf ./dist && webpack"

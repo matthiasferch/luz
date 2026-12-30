@@ -1,6 +1,6 @@
 import { ResourceScope } from '../resources/resource-scope'
 import type { Camera, Transform } from '@luz/core'
-import { Vector2, Vector3, Vector4 } from '@luz/math'
+import { Vector2, Vector3, Vector4 } from 'tsm'
 import type { FrameRenderer, RenderOptions } from '../renderer/frame-renderer'
 import type { LightBatch } from '../renderer/light-batch'
 import type { RenderBackend } from '../renderer/render-backend'

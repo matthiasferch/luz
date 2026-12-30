@@ -1,6 +1,6 @@
 import type { Camera } from '@luz/core'
 import { Transform } from '@luz/core'
-import { Vector2 } from '@luz/math'
+import { Vector2 } from 'tsm'
 import type { PipelineCompiler } from '../compilers/pipeline-compiler'
 import type { FrameRenderer } from '../renderer/frame-renderer'
 import type { RenderBackend } from '../renderer/render-backend'

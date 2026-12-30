@@ -1,4 +1,4 @@
-import type { Matrix4, Vector2, Vector4 } from '@luz/math'
+import type { Matrix4, Vector2, Vector4 } from 'tsm'
 import type { Texture } from '../types/texture'
 
 export interface LightingUniforms {

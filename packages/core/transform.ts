@@ -1,5 +1,5 @@
 import { Serialize, Serializable, Uniform } from '@luz/serialization'
-import { Matrix3, Matrix4, Quaternion, Vector3 } from '@luz/math'
+import { Matrix3, Matrix4, Quaternion, Vector3 } from 'tsm'
 
 export interface TransformOptions {
   translation?: Vector3

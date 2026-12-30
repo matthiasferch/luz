@@ -2,7 +2,7 @@ import { expect } from 'chai'
 import { Entity } from '@luz/core'
 import { Biped, Body } from '@luz/physics'
 import { Scene } from '@luz/scene'
-import { Vector3, Quaternion } from '@luz/math'
+import { Vector3, Quaternion } from 'tsm'
 import type { Volume, CollisionManifold } from '@luz/physics'
 import {
   Sphere,

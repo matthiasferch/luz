@@ -3,7 +3,7 @@ import { readFile } from 'fs/promises'
 import { pathToFileURL } from 'url'
 import { Scene } from '@luz/scene'
 import type { Camera } from '@luz/core'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import type { Body } from '@luz/physics'
 import { EntityLoader, ModelLoader } from '@luz/graphics'
 

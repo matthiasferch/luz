@@ -1,5 +1,5 @@
 import { Register } from '@luz/serialization'
-import { Quaternion } from '@luz/math'
+import { Quaternion } from 'tsm'
 import type { Transform } from '@luz/core'
 import { Body } from './body'
 

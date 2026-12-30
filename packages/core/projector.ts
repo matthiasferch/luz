@@ -1,5 +1,5 @@
 import { Serialize, Uniform } from '@luz/serialization'
-import { Matrix4, Vector2, Quaternion, Vector3 } from '@luz/math'
+import { Matrix4, Vector2, Quaternion, Vector3 } from 'tsm'
 import { Component } from './component'
 import type { Transform } from './transform'
 import { Frustum } from './frustum'

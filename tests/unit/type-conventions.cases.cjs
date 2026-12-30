@@ -54,7 +54,7 @@ export interface Options { position: Tuple3 }
   assert.deepEqual(await getTypeMessages(result.output), [])
 })
 it('preserves value imports used by emitted decorator metadata', async () => {
-  const source = `import { Vector3 } from '@luz/math'
+  const source = `import { Vector3 } from 'tsm'
 import { Serialize } from '@luz/serialization'
 export class Pose {
   @Serialize()

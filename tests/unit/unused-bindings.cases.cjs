@@ -31,7 +31,7 @@ try { calculate() } catch (unusedError) { calculate() }
 
   for (const fileName of [
     'packages/physics/components/body.ts',
-    'packages/math/index.ts',
+    'index.ts',
     'tooling/eslint/config/unused.cjs',
     'tooling/check.js',
     'tooling/check.cjs',

@@ -1,7 +1,7 @@
 import { expect } from 'chai'
 import { BoundingBox, Entity, Transform } from '@luz/core'
 import type { RigidPose } from '@luz/core'
-import { Quaternion, Vector3 } from '@luz/math'
+import { Quaternion, Vector3 } from 'tsm'
 import type { BroadphaseCache } from '@luz/physics'
 import {
   Body,

@@ -83,7 +83,7 @@ export type {
   VolumeDefinition
 } from '@luz/formats'
 
-export { Epsilon, Matrix2, Matrix3, Matrix4, Quaternion, Vector2, Vector3, Vector4 } from '@luz/math'
+export { Epsilon, Matrix2, Matrix3, Matrix4, Quaternion, Vector2, Vector3, Vector4 } from 'tsm'
 
 export {
   Dispatcher,

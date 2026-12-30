@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 import { SkeletalAnimation, Armature, Bone } from '@luz/graphics'
-import { Matrix4, Quaternion, Vector3 } from '@luz/math'
+import { Matrix4, Quaternion, Vector3 } from 'tsm'
 import { Pool } from '@luz/serialization'
 
 const createArmature = (boneCount = 4): Armature => {

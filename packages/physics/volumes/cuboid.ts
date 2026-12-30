@@ -1,7 +1,7 @@
 import type { Tuple2 } from '@luz/formats'
 import type { Transform } from '@luz/core'
 import { Pool, Serialize, Register } from '@luz/serialization'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import type { Collider } from '../collider'
 import { assertPositiveDimensions } from '../collider'
 import { Volume } from '../volume'

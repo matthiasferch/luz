@@ -1,7 +1,7 @@
 import { expect } from 'chai'
 import { rejects } from 'node:assert/strict'
 import { BoundingBox, Frustum, Light, Transform } from '@luz/core'
-import { Quaternion, Vector3, Vector4 } from '@luz/math'
+import { Quaternion, Vector3, Vector4 } from 'tsm'
 import { collectUniformProperties } from '@luz/serialization'
 
 describe('Directional lights', () => {

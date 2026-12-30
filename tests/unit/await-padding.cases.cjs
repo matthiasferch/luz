@@ -159,7 +159,7 @@ it('keeps combined layout fixes stable after Prettier moves protective semicolon
     assert.equal(fixSource(formatted), formatted)
   }
 })
-it('enforces and fixes await padding in engine, math, editor, and Vue configurations', async () => {
+it('enforces and fixes await padding in TypeScript and JavaScript files', async () => {
   const workspaceRoot = path.resolve(__dirname, '../..')
   const configuredLinter = createLinter({ cwd: workspaceRoot })
   const configuredFixer = createLinter({
@@ -170,7 +170,7 @@ it('enforces and fixes await padding in engine, math, editor, and Vue configurat
 
   for (const fileName of [
     'packages/physics/components/body.ts',
-    'packages/math/index.ts',
+    'index.ts',
     'tooling/eslint/config/layout.cjs',
     'tooling/check.js',
     'tooling/check.mjs'

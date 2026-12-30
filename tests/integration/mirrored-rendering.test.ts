@@ -6,7 +6,7 @@ import { Model } from '@luz/graphics'
 import { Cuboid } from '@luz/physics'
 import { RenderQueue, RenderPipeline, WebGL2RenderBackend } from '@luz/graphics'
 import { RenderStatistics } from '@luz/graphics'
-import { Quaternion, Vector3 } from '@luz/math'
+import { Quaternion, Vector3 } from 'tsm'
 
 function createRenderer() {
   const calls: number[] = [],

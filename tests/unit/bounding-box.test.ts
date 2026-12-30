@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 import { BoundingBox, Frustum, Transform } from '@luz/core'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 
 describe('Bounding boxes', () => {
   it('updates owned bounds in place, including aliased input points and empty geometry', () => {

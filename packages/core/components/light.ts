@@ -1,5 +1,5 @@
 import { Serialize, Uniform, Register } from '@luz/serialization'
-import { Matrix4, Vector2, Vector3 } from '@luz/math'
+import { Matrix4, Vector2, Vector3 } from 'tsm'
 import { BoundingBox } from '../bounding-box'
 import { Component } from '../component'
 import { Transform } from '../transform'

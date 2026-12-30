@@ -23,17 +23,16 @@ for (const directory of readdirSync(path.join(output, 'packages'), { withFileTyp
 }
 
 // The standalone engine bundles tsm at runtime and must also carry its declarations.
-const mathDirectory = path.join(workspace, 'packages/math')
-const manifestPath = require.resolve('tsm/package.json', { paths: [mathDirectory] })
+const manifestPath = require.resolve('tsm/package.json')
 const declarationEntry = path.resolve(path.dirname(manifestPath), require(manifestPath).types)
 const declarationDirectory = path.dirname(declarationEntry)
-const mathTypes = path.join(output, 'packages/math/tsm')
+const tsmTypes = path.join(output, 'tsm')
 
-cpSync(declarationDirectory, mathTypes, {
+cpSync(declarationDirectory, tsmTypes, {
   recursive: true,
   filter: (filename) => filename === declarationDirectory || filename.endsWith('.d.ts')
 })
-entries.set('tsm', path.join(mathTypes, path.basename(declarationEntry)))
+entries.set('tsm', path.join(tsmTypes, path.basename(declarationEntry)))
 
 function prepareDeclarations(directory) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {

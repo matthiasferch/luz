@@ -22,9 +22,9 @@ Fire the cannon in **[Hover Tank](https://studio.luzjs.dev/hover-tank)**. The en
 The [renderer](packages/graphics/README.md) supports physically based lighting, dynamic shadows, bloom, screen-space reflections and image backgrounds. The engine uses hierarchical space partitioning to determine visibility and supports rigid-body simulation with continuous collision detection and response.
 
 The engine bundle includes its runtime dependencies, shaders and lookup textures.
-The `@luz/math` workspace re-exports vectors, matrices, quaternions and `Epsilon` from
-[tsm](https://github.com/matthiasferch/tsm). Applications can import these directly
-from `luz`, including when using the standalone distribution.
+The engine uses [tsm](https://github.com/matthiasferch/tsm) for vectors, matrices and
+quaternions. Applications can import these classes and `Epsilon` directly from
+`luz`. The standalone package includes the implementation and TypeScript declarations.
 
 Applications supply assets and their user interface. Optional [browser adapters](packages/browser/README.md)
 provide image decoding and an animation loop. Custom decoders and scheduling are supported.
@@ -58,9 +58,10 @@ Open [luz studio](https://studio.luzjs.dev/) to preview a Blender export, inspec
 
 Maintain the math classes in `tsm`. To update them in luz, use the prebuilt
 `.tgz` asset from a [tsm release](https://github.com/matthiasferch/tsm/releases)
-in [`packages/math/package.json`](packages/math/package.json). Run `npm install`
-at the repository root and commit the updated lockfile so npm can verify the
-download. Run `npm run test:distribution` to check the bundled runtime and declarations.
+for `dependencies.tsm` in the root [`package.json`](package.json). The npm override
+keeps every workspace on that release. Run `npm install` at the repository root
+and commit the updated lockfile so npm can verify the download.
+Run `npm run test:distribution` to check the bundled runtime and declarations.
 
 For the complete source checks, install Python, PowerShell 7 (`pwsh`), and `tar`,
 then install the pinned Python formatter:

@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 import { Entity } from '@luz/core'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import { Body, Cuboid, PhysicsWorld, Plane, Sphere } from '@luz/physics'
 import type { Collider } from '@luz/physics'
 

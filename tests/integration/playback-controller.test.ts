@@ -3,7 +3,7 @@ import { AnimationMixer, TransformAnimation, Transform } from '@luz/core'
 import type { PlaybackController } from '@luz/core'
 import type { SkeletalDocument } from '@luz/formats'
 import { Model } from '@luz/graphics'
-import { Matrix4 } from '@luz/math'
+import { Matrix4 } from 'tsm'
 
 interface PlaybackFixture {
   controller: PlaybackController

@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { Vector2, Vector3, Vector4 } from '@luz/math'
+import { Vector2, Vector3, Vector4 } from 'tsm'
 
 interface VectorConstructor<Value> {
   new (values?: ArrayLike<number>): Value

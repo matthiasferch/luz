@@ -1,6 +1,6 @@
 import { ResourceScope } from '../resources/resource-scope'
 import { Transform } from '@luz/core'
-import { Vector2 } from '@luz/math'
+import { Vector2 } from 'tsm'
 import type { FrameRenderer } from '../renderer/frame-renderer'
 import type { RenderBackend } from '../renderer/render-backend'
 import type { RenderModel } from '../renderer/render-model'

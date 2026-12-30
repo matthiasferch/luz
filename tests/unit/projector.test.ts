@@ -1,7 +1,7 @@
 import { expect } from 'chai'
 import { Camera, Light, Projector, Transform, isCamera } from '@luz/core'
 import { collectUniformProperties } from '@luz/serialization'
-import { Quaternion, Vector3 } from '@luz/math'
+import { Quaternion, Vector3 } from 'tsm'
 
 describe('Core: Projector', () => {
   it('shares projection behavior without treating lights as cameras', () => {

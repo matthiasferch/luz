@@ -4,8 +4,8 @@
   "author": "Matthias Ferch",
   "dependencies": {
     "@luz/formats": "*",
-    "@luz/math": "*",
-    "@luz/serialization": "*"
+    "@luz/serialization": "*",
+    "tsm": "*"
   },
   "scripts": {
     "build": "rimraf ./dist && webpack"

@@ -1,5 +1,5 @@
 import { Register, Serialize } from '@luz/serialization'
-import { Vector3, Vector4 } from '@luz/math'
+import { Vector3, Vector4 } from 'tsm'
 import { Component } from '../component'
 import type { Transform } from '../transform'
 

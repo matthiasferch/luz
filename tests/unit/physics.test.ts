@@ -26,7 +26,7 @@ import {
 import { Entity } from '@luz/core'
 import { Body } from '@luz/physics'
 import { Scene } from '@luz/scene'
-import { Quaternion, Vector3 } from '@luz/math'
+import { Quaternion, Vector3 } from 'tsm'
 import { expect } from 'chai'
 
 describe('Physics: Collisions', () => {

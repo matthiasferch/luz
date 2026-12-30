@@ -4,7 +4,7 @@ import { pathToFileURL } from 'url'
 import { Transform } from '@luz/core'
 import type { Model } from '@luz/graphics'
 import { EntityLoader, ModelLoader, isModel } from '@luz/graphics'
-import { Vector3, Vector4 } from '@luz/math'
+import { Vector3, Vector4 } from 'tsm'
 
 const manifestPath = process.env.LUZ_BLENDER_SKELETAL_FIXTURE
 

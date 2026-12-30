@@ -1,7 +1,7 @@
 import { BoundingBox } from '@luz/core'
 import type { Camera, RevealMask, Transform } from '@luz/core'
 import type { BoundingBoxDefinition, CrossingMechanic } from '@luz/formats'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import type { PathConnection } from './walk-path'
 
 // A small separation avoids coplanar landing tops fighting in the depth buffer.

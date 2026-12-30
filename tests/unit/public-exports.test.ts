@@ -1,10 +1,17 @@
 import { expect } from 'chai'
 import { readFileSync } from 'fs'
-import { createRequire } from 'node:module'
 import { resolve } from 'path'
 import ts from 'typescript'
 import {
   AnimationLoop,
+  Epsilon,
+  Matrix2,
+  Matrix3,
+  Matrix4,
+  Quaternion,
+  Vector2,
+  Vector3,
+  Vector4,
   WebGL2BufferManager,
   WebGL2PrimitiveManager,
   WebGL2ProgramManager,
@@ -22,7 +29,7 @@ import {
   WebGL2TextureManager as GraphicsTextureManager
 } from '@luz/graphics'
 import { AnimationLoop as BrowserAnimationLoop, decodeImage as decodeBrowserImage } from '@luz/browser'
-import * as math from '@luz/math'
+import * as tsm from 'tsm'
 
 describe('Public exports', () => {
   const directory = resolve(process.cwd(), '..')
@@ -51,9 +58,8 @@ describe('Public exports', () => {
     )
   }
 
-  it('re-exports the original tsm classes through the math workspace', () => {
-    const loadDependency = createRequire(resolve(directory, 'packages/math/package.json'))
-    const tsm = loadDependency('tsm')
+  it('re-exports the original tsm classes and Epsilon from luz', () => {
+    const math = { Epsilon, Matrix2, Matrix3, Matrix4, Quaternion, Vector2, Vector3, Vector4 }
 
     for (const [name, value] of Object.entries(math)) {
       expect(tsm).to.have.property(name, value)
@@ -99,7 +105,6 @@ describe('Public exports', () => {
       'core',
       'formats',
       'graphics',
-      'math',
       'mechanics',
       'physics',
       'scene',

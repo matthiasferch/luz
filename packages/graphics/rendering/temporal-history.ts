@@ -1,4 +1,4 @@
-import { Matrix4, Vector2, Vector4 } from '@luz/math'
+import { Matrix4, Vector2, Vector4 } from 'tsm'
 import { ResourceScope } from '../resources/resource-scope'
 import type { Camera, Transform } from '@luz/core'
 import type { Scene } from '@luz/scene'

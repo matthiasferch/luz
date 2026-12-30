@@ -5,7 +5,7 @@ import type { Collision, CollisionManifold, ContactType } from '../collision'
 import { normalizeCollisions } from '../collision'
 import type { Cuboid } from '../volumes/cuboid'
 import { isCuboid } from '../volumes/cuboid'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 
 export interface CollisionCandidates {
   bodyPairs: Array<[Body, Body]>

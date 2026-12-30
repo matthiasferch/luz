@@ -4,7 +4,7 @@ import { Entity } from '@luz/core'
 import { Body } from '@luz/physics'
 import { Scene } from '@luz/scene'
 import { Cylinder, Plane, collideCylinderWithCylinder } from '@luz/physics'
-import { Vector3, Quaternion } from '@luz/math'
+import { Vector3, Quaternion } from 'tsm'
 
 const addCylinder = (
   scene: Scene,

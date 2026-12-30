@@ -1,6 +1,6 @@
 import type { BoundingBox, Camera, Frustum } from '@luz/core'
 import type { Tuple2 } from '@luz/formats'
-import { Matrix4, Vector3, Vector4 } from '@luz/math'
+import { Matrix4, Vector3, Vector4 } from 'tsm'
 import { Pool } from '@luz/serialization'
 
 const projectionBuffers = new Pool({

@@ -1,5 +1,5 @@
-import type { Matrix4 } from '@luz/math'
-import { Matrix3, Vector2, Vector3 } from '@luz/math'
+import type { Matrix4 } from 'tsm'
+import { Matrix3, Vector2, Vector3 } from 'tsm'
 import { Pool, Serializable, Serialize } from '@luz/serialization'
 import type { BoundingBox } from './bounding-box'
 import type { Transform } from './transform'

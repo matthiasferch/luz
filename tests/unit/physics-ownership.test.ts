@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import { CollisionSolver, PhysicsWorld, Polygon, Ray, raycastCollider } from '@luz/physics'
 
 describe('Physics ownership', () => {

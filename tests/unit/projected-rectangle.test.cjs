@@ -3,7 +3,7 @@ require('ts-node').register({ compilerOptions: { module: 'CommonJS' } })
 const { afterEach, beforeEach, describe, it } = require('node:test')
 const assert = require('node:assert/strict')
 const { BoundingBox, Camera, Light, Transform } = require('@luz/core')
-const { Matrix4, Vector3 } = require('@luz/math')
+const { Matrix4, Vector3 } = require('tsm')
 const { Pool } = require('@luz/serialization')
 const { Culling } = require('@luz/graphics')
 const {

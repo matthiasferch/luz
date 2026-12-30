@@ -2,7 +2,7 @@ import { rejects } from 'node:assert/strict'
 import { expect } from 'chai'
 import { Surface } from '@luz/graphics'
 import type { PixelData } from '@luz/graphics'
-import { Matrix2, Matrix3, Matrix4 } from '@luz/math'
+import { Matrix2, Matrix3, Matrix4 } from 'tsm'
 
 describe('Surface documents', () => {
   for (const [precision, pixels] of [

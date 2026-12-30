@@ -135,14 +135,14 @@ it('does not cross block boundaries, switch labels, or separate expressions with
   assert.equal(getMessages('value = 1; (apply() as unknown); value = 2;').length, 2)
   assert.equal(getMessages('value = 1; apply()!;').length, 1)
 })
-it('loads the local plugin through engine and math ESLint configurations', async () => {
+it('loads the local plugin through test and engine ESLint configurations', async () => {
   const workspaceRoot = path.resolve(__dirname, '../..')
   const configuredLinter = createLinter({ cwd: workspaceRoot })
   const source = 'function update() { value = 1; apply(); value++; save(); }'
 
   for (const fileName of [
     'tests/unit/projector.test.ts',
-    'packages/math/index.ts',
+    'packages/core/transform.ts',
     'tooling/eslint/config/layout.cjs',
     'tooling/check.js',
     'tooling/check.mjs'

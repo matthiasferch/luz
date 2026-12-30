@@ -1,4 +1,4 @@
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import type { Ray } from '../../colliders/ray'
 import type { RayIntersection } from '../../ray-intersection'
 

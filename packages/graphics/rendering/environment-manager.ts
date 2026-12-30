@@ -1,4 +1,4 @@
-import { Vector2 } from '@luz/math'
+import { Vector2 } from 'tsm'
 import { ResourceScope } from '../resources/resource-scope'
 import type { KTXContainer } from '@luz/formats'
 import type { Environment } from '../loaders/environment-loader'

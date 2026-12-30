@@ -1,7 +1,7 @@
 import { expect } from 'chai'
 import { EntityLoader, Model, ModelLoader } from '@luz/graphics'
 import { Transform } from '@luz/core'
-import { Matrix4 } from '@luz/math'
+import { Matrix4 } from 'tsm'
 import type { SkeletalDocument } from '@luz/formats'
 
 const createAnimation = (distance = 2): SkeletalDocument => ({

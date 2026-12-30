@@ -8,10 +8,10 @@
     "@luz/core": "*",
     "@luz/formats": "*",
     "@luz/graphics": "*",
-    "@luz/math": "*",
     "@luz/physics": "*",
     "@luz/scene": "*",
-    "@luz/serialization": "*"
+    "@luz/serialization": "*",
+    "tsm": "*"
   },
   "scripts": {
     "test": "mocha -r ../tooling/register-assets.cjs -r ts-node/register \"{unit,integration}/**/*.test.ts\" && node --require ../tooling/register-assets.cjs --test unit/*.test.cjs"

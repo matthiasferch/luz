@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import { Transform, Frustum } from '@luz/core'
 import { Sphere, calculateColliderBoundingBox } from '@luz/physics'
 

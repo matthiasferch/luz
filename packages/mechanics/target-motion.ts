@@ -1,5 +1,5 @@
 import type { SignalReference, TransformActuator, TransformTarget } from '@luz/formats'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import { easeProgress } from './easing'
 
 export class TargetMotion {

@@ -1,7 +1,7 @@
 import type { Transform } from '@luz/core'
 import type { Tuple3 } from '@luz/formats'
 import { Pool, Serialize } from '@luz/serialization'
-import { Matrix3, Vector3 } from '@luz/math'
+import { Matrix3, Vector3 } from 'tsm'
 import { Collider } from './collider'
 
 const unitAxes = Vector3.createAxes()

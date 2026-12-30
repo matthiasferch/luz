@@ -1,4 +1,4 @@
-import type { Vector3 } from '@luz/math'
+import type { Vector3 } from 'tsm'
 
 export interface RayIntersection {
   point: Vector3

@@ -6,7 +6,7 @@ import { Body } from '@luz/physics'
 import { Scene } from '@luz/scene'
 import { EntityLoader } from '@luz/graphics'
 import { Cuboid, Sphere } from '@luz/physics'
-import { Quaternion, Vector3 } from '@luz/math'
+import { Quaternion, Vector3 } from 'tsm'
 
 const sample = (x = 0, rotation = Quaternion.createIdentity(), scale = [1, 1, 1]): TransformSample => ({
   translation: [x, 0, 0],

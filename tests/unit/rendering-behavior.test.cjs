@@ -4,7 +4,7 @@ const { it } = require('node:test')
 const assert = require('node:assert/strict')
 const { Camera, Entity } = require('@luz/core')
 const { Scene } = require('@luz/scene')
-const { Matrix4 } = require('@luz/math')
+const { Matrix4 } = require('tsm')
 const { Model, SceneRenderer, createRenderingSettings, DEBUG_VISUALIZATION_KEYS } = require('@luz/graphics')
 const { createBackend } = require('../fixtures/renderer-backend.cjs')
 

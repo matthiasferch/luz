@@ -1,5 +1,5 @@
 import { getPolygonFacingPoint } from '../algorithms/polygon-geometry'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import type { Collision } from '../../collision'
 import type { Cylinder } from '../../volumes/cylinder'
 import type { Polygon } from '../../colliders/polygon'

@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { Quaternion, Vector3 } from '@luz/math'
+import { Quaternion, Vector3 } from 'tsm'
 
 const transformWithQuaternionProducts = (rotation: Quaternion, vector: Vector3): Vector3 => {
   const vectorQuaternion = new Quaternion([...vector, 0])

@@ -1,4 +1,4 @@
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import type { VertexBuffer } from '../buffers/vertex-buffer'
 import type { RenderBackend } from '../renderer/render-backend'
 import type { DrawPrimitive } from '../types/primitive'

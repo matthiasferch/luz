@@ -1,4 +1,4 @@
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import type { Polygon } from '../../colliders/polygon'
 import type { Volume } from '../../volume'
 import type { Collision } from '../../collision'

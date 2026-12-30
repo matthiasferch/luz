@@ -1,6 +1,6 @@
 import type { Camera, Entity, Frustum, Light, Rectangle } from '@luz/core'
 import { BoundingBox, isLight } from '@luz/core'
-import { Matrix4, Vector3, Vector4 } from '@luz/math'
+import { Matrix4, Vector3, Vector4 } from 'tsm'
 import { calculateColliderBoundingBox, isBody } from '@luz/physics'
 import type { Scene } from '@luz/scene'
 import { Pool } from '@luz/serialization'

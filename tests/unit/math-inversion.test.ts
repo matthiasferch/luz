@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { Matrix2, Matrix3, Matrix4, Quaternion, Vector2, Vector3 } from '@luz/math'
+import { Matrix2, Matrix3, Matrix4, Quaternion, Vector2, Vector3 } from 'tsm'
 
 interface InvertibleMatrix<T> extends Float32Array {
   invert(destination?: T): T

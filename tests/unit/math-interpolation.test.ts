@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { Quaternion, Vector2, Vector3, Vector4 } from '@luz/math'
+import { Quaternion, Vector2, Vector3, Vector4 } from 'tsm'
 
 interface InterpolatedVector<T> extends Iterable<number> {
   x: number

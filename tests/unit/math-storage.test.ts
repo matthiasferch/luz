@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { Matrix2, Matrix3, Matrix4, Quaternion, Vector2, Vector3, Vector4 } from '@luz/math'
+import { Matrix2, Matrix3, Matrix4, Quaternion, Vector2, Vector3, Vector4 } from 'tsm'
 
 describe('Math typed-array storage', () => {
   for (const Value of [Vector2, Vector3, Vector4, Quaternion, Matrix2, Matrix3, Matrix4]) {

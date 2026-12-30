@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import { Cuboid, Plane, Polygon, Sphere, sweepVolume } from '@luz/physics'
 import { Pool } from '@luz/serialization'
 import { calculateConvexDistance, collideConvexShapes } from '@luz/physics/collisions/algorithms/convex-queries'

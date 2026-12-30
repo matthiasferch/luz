@@ -1,4 +1,4 @@
-import { Epsilon, Vector3 } from '@luz/math'
+import { Epsilon, Vector3 } from 'tsm'
 import { Pool } from '@luz/serialization'
 
 const vectors = new Pool({

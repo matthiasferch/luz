@@ -1,6 +1,6 @@
 import type { Biped } from './components/biped'
 import type { Body } from './components/body'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import type { Collider } from './collider'
 import { canCollide } from './collider'
 import type { Ray } from './colliders/ray'

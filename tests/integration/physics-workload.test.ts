@@ -3,7 +3,7 @@ import { Entity } from '@luz/core'
 import { Biped, Body } from '@luz/physics'
 import { Scene } from '@luz/scene'
 import { Cuboid, Plane, Ray, Sphere } from '@luz/physics'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 
 const addBody = (scene: Scene, name: string, position: number[], body = new Body()) => {
   const entity = new Entity()

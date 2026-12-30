@@ -1,4 +1,4 @@
-import { Quaternion, Vector3 } from '@luz/math'
+import { Quaternion, Vector3 } from 'tsm'
 
 export class Pose {
   readonly translation = new Vector3()

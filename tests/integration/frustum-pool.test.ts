@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 import { BoundingBox, Camera, Frustum, Light, Transform } from '@luz/core'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import { Pool } from '@luz/serialization'
 
 describe('Frustum pooling', () => {

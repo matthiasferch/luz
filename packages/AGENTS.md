@@ -23,10 +23,13 @@ The engine is organized as workspace packages under `packages/`:
 - `graphics` owns render definitions and runtime resources, model/entity loading,
   model components, resource compilers, material-graph compilation, render queues and
   pipelines, scene rendering, environment services, GPU diagnostics, and the WebGL2 backend.
-- `math` and `serialization` provide math, pooling, decorators, serialization, uniform
-  metadata, and other shared infrastructure.
+- `serialization` provides pooling, decorators, serialization, uniform metadata, and
+  other shared infrastructure.
 - `tests` sits outside the runtime packages and separates focused unit coverage from
   cross-package integration coverage and deterministic fixtures.
+
+Engine packages import vectors, matrices, quaternions and `Epsilon` directly from
+`tsm`. The root `index.ts` re-exports them for applications.
 
 Public package APIs are exposed through package barrels (`index.ts`, or
 `src/index.ts` for `formats`) and the root `index.ts`. Keep serialized definitions

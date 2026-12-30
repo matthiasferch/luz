@@ -9,7 +9,7 @@ import type {
   EnvironmentDefinition,
   SceneSetDefinition
 } from '@luz/formats'
-import { Quaternion, Vector3 } from '@luz/math'
+import { Quaternion, Vector3 } from 'tsm'
 import { Entity, isTransformAnimation, isCamera } from '@luz/core'
 import type { RigidPose, Camera } from '@luz/core'
 import type { Body, CollisionManifold } from '@luz/physics'

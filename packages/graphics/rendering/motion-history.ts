@@ -1,5 +1,5 @@
 import type { Transform } from '@luz/core'
-import { Matrix4 } from '@luz/math'
+import { Matrix4 } from 'tsm'
 import type { Scene } from '@luz/scene'
 import type { ModelCompiler } from '../compilers/model-compiler'
 import { isModel } from '../model'

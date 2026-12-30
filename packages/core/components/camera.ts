@@ -1,5 +1,5 @@
 import { Register, Serialize, Uniform } from '@luz/serialization'
-import { Matrix4, Vector3 } from '@luz/math'
+import { Matrix4, Vector3 } from 'tsm'
 import type { CameraNavigation } from '@luz/formats'
 import type { Component } from '../component'
 import type { Transform } from '../transform'

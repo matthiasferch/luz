@@ -1,6 +1,6 @@
 import type { Camera } from '@luz/core'
 import { Transform } from '@luz/core'
-import { Vector2 } from '@luz/math'
+import { Vector2 } from 'tsm'
 import { Model } from '../model'
 import { Mesh } from '../renderer/mesh'
 import type { ClearOptions, RenderBackend } from '../renderer/render-backend'

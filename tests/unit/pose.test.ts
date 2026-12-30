@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 import { Pose, Transform } from '@luz/core'
-import { Quaternion, Vector3 } from '@luz/math'
+import { Quaternion, Vector3 } from 'tsm'
 
 describe('Pose', () => {
   it('creates independent identity poses without transform hierarchy or matrix state', () => {

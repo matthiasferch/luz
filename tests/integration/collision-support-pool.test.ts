@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 import { Transform } from '@luz/core'
-import { Quaternion, Vector3 } from '@luz/math'
+import { Quaternion, Vector3 } from 'tsm'
 import {
   Cuboid,
   Cylinder,

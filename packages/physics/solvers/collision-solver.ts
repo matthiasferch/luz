@@ -1,4 +1,4 @@
-import { Matrix3, Quaternion, Vector3 } from '@luz/math'
+import { Matrix3, Quaternion, Vector3 } from 'tsm'
 import { Pool } from '@luz/serialization'
 import type { CollisionManifold } from '../collision'
 import type { Biped } from '../components/biped'

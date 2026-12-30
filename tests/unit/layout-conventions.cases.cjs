@@ -97,9 +97,9 @@ it('requires actual empty lines around comments and inside switch cases', async 
 
   assert.equal(getPaddingMessages(result).length, 2)
 })
-it('applies spacing and naming checks to math code', async () => {
+it('applies spacing and naming checks to engine transforms', async () => {
   const [result] = await linter.lintText('function update() { const tmp = 1; return tmp }', {
-    filePath: path.join(workspaceRoot, 'packages/math/index.ts')
+    filePath: path.join(workspaceRoot, 'packages/core/transform.ts')
   })
 
   assert.equal(getPaddingMessages(result).length, 1)

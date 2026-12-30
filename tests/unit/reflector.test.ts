@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 import { Entity, Reflector } from '@luz/core'
-import { Matrix4, Vector3, Vector4 } from '@luz/math'
+import { Matrix4, Vector3, Vector4 } from 'tsm'
 
 describe('Core: Reflector', () => {
   it('uses a small default clip margin', () => {

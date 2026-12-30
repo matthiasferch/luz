@@ -24,7 +24,6 @@ const packageNames = [
   'core',
   'formats',
   'graphics',
-  'math',
   'mechanics',
   'physics',
   'scene',
@@ -163,13 +162,12 @@ describe('Package boundaries', () => {
     }
   })
   it('keeps core independent from graphics and physics', () => {
-    expect(collectWorkspaceDependencies('@luz/core')).to.deep.equal(['@luz/formats', '@luz/math', '@luz/serialization'])
+    expect(collectWorkspaceDependencies('@luz/core')).to.deep.equal(['@luz/formats', '@luz/serialization'])
   })
   it('keeps scene orchestration above core and physics', () => {
     expect(collectWorkspaceDependencies('@luz/scene')).to.deep.equal([
       '@luz/core',
       '@luz/formats',
-      '@luz/math',
       '@luz/physics',
       '@luz/serialization',
       '@luz/mechanics'
@@ -187,7 +185,7 @@ describe('Package boundaries', () => {
       `import type { Options } from '@luz/core'
        export { Surface } from '@luz/graphics'
        type Value = import('@luz/formats').Tuple3
-       const loadModule = () => import('@luz/math')
+       const loadModule = () => import('tsm')
        const module = require('@luz/scene')
        import serialization = require('@luz/serialization')`,
       ts.ScriptTarget.Latest,
@@ -198,7 +196,7 @@ describe('Package boundaries', () => {
       '@luz/core',
       '@luz/graphics',
       '@luz/formats',
-      '@luz/math',
+      'tsm',
       '@luz/scene',
       '@luz/serialization'
     ])
@@ -208,21 +206,25 @@ describe('Package boundaries', () => {
       for (const { filePath, specifier } of references) {
         const location = `${relative(workspaceRoot, filePath)}: ${specifier}`
 
-        if (specifier.startsWith('@luz/')) {
-          expect(manifests.has(specifier), `Unknown package or deep import at ${location}`).to.equal(true)
-
-          if (specifier !== packageName) {
-            expect(collectWorkspaceDependencies(packageName), `Undeclared dependency at ${location}`).to.include(
-              specifier
-            )
-          }
-        } else if (specifier.startsWith('.')) {
+        if (specifier.startsWith('.')) {
           const target = resolve(dirname(filePath), specifier)
 
           expect(
             target === directory || target.startsWith(directory + sep),
             `Cross-package relative import at ${location}`
           ).to.equal(true)
+
+          continue
+        }
+
+        if (specifier.startsWith('@luz/')) {
+          expect(manifests.has(specifier), `Unknown package or deep import at ${location}`).to.equal(true)
+        }
+
+        if (specifier !== packageName) {
+          expect(manifests.get(packageName)?.dependencies, `Undeclared dependency at ${location}`).to.have.property(
+            specifier
+          )
         }
       }
     }

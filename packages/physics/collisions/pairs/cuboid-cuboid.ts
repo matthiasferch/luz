@@ -1,6 +1,6 @@
 import type { Tuple2 } from '@luz/formats'
 import { findClosestSegmentPoints } from '../algorithms/closest-segment-points'
-import { Epsilon, Vector3 } from '@luz/math'
+import { Epsilon, Vector3 } from 'tsm'
 import { Pool } from '@luz/serialization'
 import type { Collision } from '../../collision'
 import type { Cuboid } from '../../volumes/cuboid'

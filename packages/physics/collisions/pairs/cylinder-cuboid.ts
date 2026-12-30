@@ -1,6 +1,6 @@
 import { findClosestSegmentPoints } from '../algorithms/closest-segment-points'
 import { collideConvexShapes } from '../algorithms/convex-queries'
-import { Epsilon, Vector3 } from '@luz/math'
+import { Epsilon, Vector3 } from 'tsm'
 import { Pool } from '@luz/serialization'
 import type { Collision } from '../../collision'
 import type { Cuboid } from '../../volumes/cuboid'

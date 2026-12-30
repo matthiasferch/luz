@@ -1,7 +1,7 @@
 import { expect } from 'chai'
 import type { Transform } from '@luz/core'
 import { TransformAnimation, Entity, Pose } from '@luz/core'
-import { Quaternion, Vector3 } from '@luz/math'
+import { Quaternion, Vector3 } from 'tsm'
 import { Body, Sphere } from '@luz/physics'
 import { Scene } from '@luz/scene'
 

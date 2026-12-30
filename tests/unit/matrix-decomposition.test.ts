@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { Matrix3, Matrix4, Quaternion, Vector3 } from '@luz/math'
+import { Matrix3, Matrix4, Quaternion, Vector3 } from 'tsm'
 
 describe('Matrix4 decomposition', () => {
   const offset = new Vector3([5, -6, 7])

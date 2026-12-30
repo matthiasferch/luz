@@ -5,8 +5,8 @@
   "dependencies": {
     "@luz/core": "*",
     "@luz/formats": "*",
-    "@luz/math": "*",
-    "@luz/serialization": "*"
+    "@luz/serialization": "*",
+    "tsm": "*"
   },
   "scripts": {
     "test": "npm --prefix ../tests test -- --grep Physics",

@@ -1,4 +1,4 @@
-import type { Quaternion, Vector3 } from '@luz/math'
+import type { Quaternion, Vector3 } from 'tsm'
 
 export interface RigidPose {
   translation: Vector3

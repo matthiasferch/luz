@@ -1,5 +1,5 @@
 import type { PathMechanic } from '@luz/formats'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 
 export interface PathConnection {
   readonly toPath: string

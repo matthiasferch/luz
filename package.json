@@ -35,6 +35,12 @@
     "build:extension": "python integrations/blender/build_extension.py",
     "build:release": "npm run build:engine:production && npm run build:extension && npm pack ./dist --pack-destination dist"
   },
+  "dependencies": {
+    "tsm": "https://github.com/matthiasferch/tsm/releases/download/v0.8.0/tsm-0.8.0.tgz"
+  },
+  "overrides": {
+    "tsm": "$tsm"
+  },
   "devDependencies": {
     "@typescript-eslint/eslint-plugin": "^8.71.1",
     "@typescript-eslint/parser": "^8.71.1",
@@ -50,5 +56,5 @@
   "engines": {
     "node": "^22.22.0 || ^24.8.0 || >=26.0.0"
   },
-  "version": "0.28.0"
+  "version": "0.28.1"
 }

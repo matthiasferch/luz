@@ -27,7 +27,7 @@ import { isLight } from '@luz/core'
 import type { Component, Entity, Light, MaterialOverrides } from '@luz/core'
 import type { MechanismSettings, SupportMechanic, SensorMechanic, SignalReference } from '@luz/formats'
 import { readDefinition } from '@luz/serialization'
-import { Quaternion, Vector3 } from '@luz/math'
+import { Quaternion, Vector3 } from 'tsm'
 import {
   Cuboid,
   isBody,

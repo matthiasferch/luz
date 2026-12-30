@@ -21,7 +21,7 @@ import type { RenderModel } from './render-model'
 import type { RenderTarget } from './render-target'
 import type { RenderPipeline } from './render-pipeline'
 import type { RenderStatistics } from './render-statistics'
-import type { Vector4 } from '@luz/math'
+import type { Vector4 } from 'tsm'
 
 import type { BlendMode, CullMode, DepthTest, ColorMask } from '@luz/formats'
 

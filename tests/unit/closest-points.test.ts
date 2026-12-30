@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import { Polygon } from '@luz/physics'
 import { findClosestSegmentPoints } from '@luz/physics/collisions/algorithms/closest-segment-points'
 import {

@@ -15,7 +15,7 @@ const solver = new P.CollisionSolver()
 const { Entity } = require('@luz/core')
 const { Body, Biped } = require('@luz/physics')
 const { Scene } = require('@luz/scene')
-const { Vector3, Quaternion } = require('@luz/math')
+const { Vector3, Quaternion } = require('tsm')
 
 const createVector = (values) => new Vector3(values)
 

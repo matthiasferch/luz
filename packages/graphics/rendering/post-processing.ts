@@ -1,5 +1,5 @@
 import type { AtmosphereDefinition } from '@luz/formats'
-import { Matrix4, Quaternion, Vector2, Vector3, Vector4 } from '@luz/math'
+import { Matrix4, Quaternion, Vector2, Vector3, Vector4 } from 'tsm'
 import type { Camera } from '@luz/core'
 import { Transform } from '@luz/core'
 import type { FrameRenderer } from '../renderer/frame-renderer'

@@ -2,7 +2,7 @@ import { expect } from 'chai'
 import { AudioRuntime, type AudioBackend } from '@luz/audio'
 import { Scene } from '@luz/scene'
 import { Model } from '@luz/graphics'
-import { Matrix4 } from '@luz/math'
+import { Matrix4 } from 'tsm'
 
 const mechanism = (settings: unknown) => ({ type: 'mechanism', schemaVersion: 4, settings })
 

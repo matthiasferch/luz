@@ -68,7 +68,7 @@ Preserve uppercase protocol and tooling identifiers such as the `LUZG` binary
 magic and `LUZ_*` environment variables.
 
 Shared naming checks live in `tooling/eslint/config/naming.cjs`. Type-aware Boolean prefix checks
-run on all TypeScript, including `packages/math`; JavaScript, CommonJS, and ECMAScript
+run on all TypeScript. JavaScript, CommonJS, and ECMAScript
 modules use the checks that do not require type information. Vue script blocks enable the same naming checks. The prose naming and comment rules above
 remain review requirements even where lint does not enforce them. Preserve the
 configured external exceptions, including `depthMask` and build-defined globals.

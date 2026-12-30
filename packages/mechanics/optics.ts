@@ -1,6 +1,6 @@
 import type { Entity, Component } from '@luz/core'
 import type { EmitterMechanic, MechanismSettings, OpticMechanic, SensorMechanic, Tuple3 } from '@luz/formats'
-import { Quaternion, Vector3 } from '@luz/math'
+import { Quaternion, Vector3 } from 'tsm'
 import { Ray, isBody, raycastCollider } from '@luz/physics'
 import type { Collider } from '@luz/physics'
 

@@ -5,10 +5,10 @@
   "dependencies": {
     "@luz/core": "*",
     "@luz/formats": "*",
-    "@luz/math": "*",
     "@luz/physics": "*",
     "@luz/serialization": "*",
-    "@luz/mechanics": "*"
+    "@luz/mechanics": "*",
+    "tsm": "*"
   },
   "scripts": {
     "test": "npm --prefix ../tests test -- --grep Scene",

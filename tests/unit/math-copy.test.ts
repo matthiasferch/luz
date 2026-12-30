@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { Matrix2, Matrix3, Matrix4, Quaternion, Vector2, Vector3, Vector4 } from '@luz/math'
+import { Matrix2, Matrix3, Matrix4, Quaternion, Vector2, Vector3, Vector4 } from 'tsm'
 
 interface CopyValue<Value> extends Float32Array {
   copyTo(destination: Value): Value

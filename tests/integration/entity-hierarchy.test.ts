@@ -4,7 +4,7 @@ import { Body } from '@luz/physics'
 import { Scene } from '@luz/scene'
 import type { Model } from '@luz/graphics'
 import { EntityLoader, ModelLoader } from '@luz/graphics'
-import { Matrix4, Quaternion, Vector3, Vector4 } from '@luz/math'
+import { Matrix4, Quaternion, Vector3, Vector4 } from 'tsm'
 
 const close = (firstValues: ArrayLike<number>, secondValues: ArrayLike<number>, tolerance = 1e-5) => {
   const actual = Array.from(firstValues)

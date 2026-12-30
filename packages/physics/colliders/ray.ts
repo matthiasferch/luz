@@ -1,5 +1,5 @@
 import { Serialize, Register } from '@luz/serialization'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import { Collider } from '../collider'
 
 @Register('ray')

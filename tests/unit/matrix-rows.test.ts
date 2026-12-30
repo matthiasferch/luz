@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { Matrix2, Matrix3, Matrix4 } from '@luz/math'
+import { Matrix2, Matrix3, Matrix4 } from 'tsm'
 
 describe('Matrix rows and columns', () => {
   it('transposes Matrix2 in place or into an independent destination', () => {

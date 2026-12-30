@@ -1,7 +1,7 @@
 import { expect } from 'chai'
 import type { Entity } from '@luz/core'
 import { Camera } from '@luz/core'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import type { Body } from '@luz/physics'
 import { Scene } from '@luz/scene'
 

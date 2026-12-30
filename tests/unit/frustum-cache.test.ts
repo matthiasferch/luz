@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 import { BoundingBox, Frustum, Transform } from '@luz/core'
-import { Quaternion, Vector3 } from '@luz/math'
+import { Quaternion, Vector3 } from 'tsm'
 
 const createFrustum = () => {
   const frustum = new Frustum()

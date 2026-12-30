@@ -1,7 +1,7 @@
 import type { Cylinder } from '../../volumes/cylinder'
 import type { Collision } from '../../collision'
 import { collideConvexShapes } from '../algorithms/convex-queries'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import { Pool } from '@luz/serialization'
 import { surfaceContactSlop } from '../algorithms/surface-contact'
 

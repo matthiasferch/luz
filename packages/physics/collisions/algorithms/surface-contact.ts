@@ -1,4 +1,4 @@
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 import type { Collision, ContactType } from '../../collision'
 
 export const surfaceContactSlop = 0.005

@@ -7,7 +7,7 @@ const { Model } = require('@luz/graphics')
 const { Body, Cuboid } = require('@luz/physics')
 const { Pool } = require('@luz/serialization')
 const { Scene } = require('@luz/scene')
-const { Vector3 } = require('@luz/math')
+const { Vector3 } = require('tsm')
 const { Culling } = require('@luz/graphics')
 
 const createFixture = () => {

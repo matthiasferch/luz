@@ -1,7 +1,7 @@
 import { expect } from 'chai'
 import { rejects } from 'node:assert/strict'
 import { Light, Transform } from '@luz/core'
-import { Quaternion, Vector3, Vector4 } from '@luz/math'
+import { Quaternion, Vector3, Vector4 } from 'tsm'
 
 describe('Point lights', () => {
   it('serializes point emission without shadow cameras or runtime state', async () => {

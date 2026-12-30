@@ -1,5 +1,5 @@
 import type { Camera } from '@luz/core'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 
 export interface Span {
   start: Vector3

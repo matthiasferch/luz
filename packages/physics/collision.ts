@@ -1,5 +1,5 @@
 import type { Body } from './components/body'
-import { Vector3 } from '@luz/math'
+import { Vector3 } from 'tsm'
 
 const collisionDistanceEpsilon = 1e-4
 const collisionContactEpsilon = 1e-3
