@@ -6,16 +6,16 @@ luz (pronounced [ˈluθ] or [ˈlus], Spanish for _light_) is a 3D game engine fo
 
 [![Hover Tank firing its cannon, with blue thrusters reflected on the floor](docs/assets/hover-tank.jpg)](https://studio.luzjs.dev/hover-tank)
 
-Fire the cannon in **[Hover Tank](https://studio.luzjs.dev/hover-tank)**. The engine’s [signal-based mechanics system](packages/mechanics/README.md) uses an animation sensor to trigger the sound of the shot and a flash of light as the barrel recoils. [Screen-space reflections](packages/graphics/README.md#screen-space-reflections) mirror the blue glow of the thrusters on the floor.
+Try firing the cannon in **[Hover Tank](https://studio.luzjs.dev/hover-tank)**. You’ll see a flash and hear the shot just as the barrel kicks back. An animation sensor in the engine’s [signal-based mechanics system](packages/mechanics/README.md) keeps both in sync with the recoil. Look at the floor and you’ll spot [screen-space reflections](packages/graphics/README.md#screen-space-reflections) of the glowing blue thrusters.
 
 <p align="center">
   <a href="https://studio.luzjs.dev/cell-circuit"><img src="docs/assets/cell-circuit.jpg" width="49%" alt="Cell Circuit — a rotating cradle between pressure plates in The Pivot" /></a>
   <a href="https://studio.luzjs.dev/the-space-between"><img src="docs/assets/the-space-between.jpg" width="49%" alt="The Space Between — a traveler facing two disconnected staircases in The Loop" /></a>
 </p>
 
-**[Cell Circuit](https://studio.luzjs.dev/cell-circuit)** combines rigid-body physics with [signal-based mechanics](packages/mechanics/README.md) authored in Blender. In _The Pivot_, a weight on a pressure plate swings a cradle across the chamber to carry the energy cell.
+How do you get an energy cell across the chamber in **[Cell Circuit](https://studio.luzjs.dev/cell-circuit)**? In _The Pivot_, put a weight on the pressure plate and watch the cradle swing across with the cell on board. The puzzle combines rigid-body physics with [signal-based mechanics](packages/mechanics/README.md) set up in Blender.
 
-**[The Space Between](https://studio.luzjs.dev/the-space-between)** turns an optical illusion into a path. Rotate the camera until two landings line up on screen. A [perspective crossing](packages/mechanics/README.md#walking-and-perspective-crossings) lets the traveler step across the gap even though the stairs remain apart in 3D.
+In **[The Space Between](https://studio.luzjs.dev/the-space-between)**, you can walk across an optical illusion. Rotate the camera until the two landings line up on screen, then guide the traveler from one staircase to the other. With a [perspective crossing](packages/mechanics/README.md#walking-and-perspective-crossings), the stairs only need to meet from your point of view.
 
 ## Overview
 
